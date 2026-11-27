@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "Передача между двумя станками",
+  "products": {
+    "machined-base": {
+      "route": [
+        { "stage": "cutting", "operation": "cut" },
+        { "stage": "finishing", "operation": "finish" }
+      ]
+    }
+  },
+  "stages": [
+    { "id": "cutting", "nodes": [{ "id": "m1", "operations": { "cut": { "duration_ms": 250 } } }] },
+    { "id": "finishing", "nodes": [{ "id": "m2", "operations": { "finish": { "duration_ms": 250 } } }] }
+  ],
+  "orders": [{ "id": "item-1", "product": "machined-base", "at_ms": 0 }]
+}

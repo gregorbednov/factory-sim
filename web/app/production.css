@@ -1,0 +1,50 @@
+/* Styles for the production workspace within the Factory Sim shell. */
+#production-workspace {
+& { --color-muted: var(--color-ink-2); --color-rule: var(--control-stroke); --color-focus: var(--color-accent); --color-error: var(--warning); max-width: 90rem; margin-inline: auto; padding-inline: var(--gutter); padding-block: var(--space-lg) var(--space-xl); }
+h1, h2 { min-width: 0; overflow-wrap: break-word; }
+h1 { font-size: var(--text-2xl); margin: 0 0 var(--space-lg); }
+h2 { font-size: var(--text-lg); margin: 0 0 var(--space-sm); }
+.production-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
+.production-columns > section { min-width: 0; padding-block-start: var(--space-md); border-top: 1px solid var(--color-rule); }
+.experiments { margin-top: var(--space-xl); }
+form { display: grid; gap: var(--space-xs); }
+.actions, .field-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
+.field-row > label { flex: 1 1 11rem; }
+label { display: grid; gap: var(--space-2xs); min-width: 0; }
+button, input, select, textarea {
+  font: inherit;
+  color: var(--color-ink);
+  border: 1px solid var(--color-rule);
+  background: var(--color-paper-2);
+  padding: var(--space-xs) var(--space-sm);
+  min-height: 44px;
+  max-width: 100%;
+}
+select { display: block; width: 100%; min-width: 0; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: var(--color-paper-3); }
+button.primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); font-weight: 700; }
+button.primary:hover:not(:disabled) { background: var(--color-ink); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { cursor: not-allowed; opacity: .55; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+summary:focus-visible, .table-wrap:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+textarea { width: 100%; min-height: 7rem; resize: vertical; }
+input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--color-error); }
+.notice, #seed-hint { margin: 0; min-height: 1.35em; color: var(--color-muted); overflow-wrap: anywhere; }
+.notice.error { color: var(--color-error); }
+.metrics { display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-lg); padding: var(--space-md) 0; margin: 0; }
+.metrics div { display: grid; gap: var(--space-2xs); }
+.metrics dt { color: var(--color-muted); font-size: var(--text-sm); }
+.metrics dd { margin: 0; font-weight: 700; font-size: var(--text-xl); }
+.table-wrap { overflow: auto; margin-block: var(--space-sm); border-block: 1px solid var(--color-rule); }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+th, td { padding: var(--space-xs); text-align: left; white-space: nowrap; }
+th { color: var(--color-muted); border-bottom: 1px solid var(--color-rule); }
+tr:nth-child(even) td { background: var(--color-paper-2); }
+details { margin-top: var(--space-sm); }
+summary { cursor: pointer; min-height: 44px; align-content: center; }
+pre { overflow: auto; margin: 0; padding: var(--space-sm); background: var(--color-paper-2); font-family: var(--font-body); }
+[hidden] { display: none !important; }
+@media (max-width: 58rem) { .production-columns { grid-template-columns: minmax(0, 1fr); } }
+}

@@ -51,6 +51,7 @@ struct Job {
     parcel: String,
     components: Vec<String>,
     elapsed: u64,
+    machining_since: Option<u64>,
     fail_at: Option<u64>,
     phase: JobPhase,
 }
@@ -150,6 +151,30 @@ struct Arm {
 }
 
 impl Simulation {
+    pub fn start_observations(&mut self) {
+        self.observations = Some(Vec::new());
+    }
+
+    pub fn finish_observations(&mut self) -> Vec<crate::des::Sample> {
+        let mut samples = self.observations.take().unwrap_or_default();
+        for (node, center) in &self.cells.machines {
+            if let Some(job) = &center.job
+                && matches!(job.phase, JobPhase::Machining)
+                && let Some(start_tick) = job.machining_since
+            {
+                samples.push(crate::des::Sample {
+                    node: node.clone(),
+                    instance: job.parcel.clone(),
+                    product: center.config.output.clone(),
+                    start_tick,
+                    end_tick: None,
+                    scrap: None,
+                });
+            }
+        }
+        samples
+    }
+
     pub(super) fn cell_insert(&mut self, part: &Part) {
         let base = pose(part.position, part.yaw);
         match &part.kind {
@@ -648,14 +673,14 @@ impl Simulation {
     }
 
     fn nearest(&self, at: Isometry<Real>, within: Vector<Real>) -> Option<String> {
-        self.nearest_matching(at, within, |_| true)
+        self.nearest_matching(at, within, |_, _| true)
     }
 
     fn nearest_matching(
         &self,
         at: Isometry<Real>,
         within: Vector<Real>,
-        accepts: impl Fn(&Parcel) -> bool,
+        accepts: impl Fn(&str, &Parcel) -> bool,
     ) -> Option<String> {
         self.parcels
             .iter()
@@ -664,7 +689,7 @@ impl Simulation {
                 let delta = at.inverse_transform_point(&Point::from(
                     *self.world.bodies[parcel.body].translation(),
                 ));
-                ((0..3).all(|axis| delta[axis].abs() <= within[axis]) && accepts(parcel))
+                ((0..3).all(|axis| delta[axis].abs() <= within[axis]) && accepts(id, parcel))
                     .then_some((id, delta.coords.norm_squared()))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -725,6 +750,7 @@ impl Simulation {
                     let parcel = components.remove(0);
                     buffer.stack_height = 0.0;
                     center.start_job(parcel, components, JobPhase::Machining);
+                    center.job.as_mut().unwrap().machining_since = Some(self.tick + 1);
                 }
             }
             return false;
@@ -733,8 +759,9 @@ impl Simulation {
         let [x, y, z] = configuration.intake;
         let at = center.frame * Isometry::translation(x, y + 0.15, z);
         let within = vector![0.28, 0.35, 0.28];
-        let parcel = self.nearest_matching(at, within, |item| {
-            !item.scrap
+        let parcel = self.nearest_matching(at, within, |instance, item| {
+            self.assigned_intake_allowed(instance, id)
+                && !item.scrap
                 && configuration
                     .assembly
                     .as_ref()
@@ -761,6 +788,7 @@ impl Simulation {
         let destination = center.frame
             * Isometry::translation(0.0, buffer.stack_height + item.size[1] * 0.5 + 0.004, 0.0);
         self.hold(&parcel, id);
+        self.receive_material(&parcel, id, MaterialTerminal::Intake, self.tick + 1);
         buffer.loading = Some((parcel, Transfer::new(current, destination)));
         false
     }
@@ -810,6 +838,7 @@ impl Simulation {
                     JobPhase::Loading(travel) => {
                         if travel.advance(&mut self.world.bodies[item.body]) {
                             job.phase = JobPhase::Machining;
+                            job.machining_since = Some(self.tick + 1);
                         }
                     }
                     JobPhase::Machining if job.fail_at == Some(job.elapsed) => {
@@ -823,6 +852,16 @@ impl Simulation {
                         if job.elapsed == center.cycle_ticks {
                             let scrap = center.quality_rng.gen_range(0.0..100.0)
                                 < configuration.scrap_percent;
+                            if let Some(samples) = &mut self.observations {
+                                samples.push(crate::des::Sample {
+                                    node: id.clone(),
+                                    instance: job.parcel.clone(),
+                                    product: configuration.output.clone(),
+                                    start_tick: job.machining_since.unwrap(),
+                                    end_tick: Some(self.tick + 1),
+                                    scrap: Some(scrap),
+                                });
+                            }
                             let product = if scrap {
                                 configuration
                                     .scrap_product
@@ -839,6 +878,22 @@ impl Simulation {
                             let body = item.body;
                             let input_height = item.size[1];
                             let size = self.finish_machining(&job.parcel, product, scrap);
+                            self.complete_assigned_source(&job.parcel, id, scrap);
+                            if let Some(recorder) = &mut self.transfer_trace {
+                                let terminal = if scrap {
+                                    MaterialTerminal::Reject
+                                } else {
+                                    MaterialTerminal::Outlet
+                                };
+                                recorder.ready(
+                                    &self.project,
+                                    self.tick + 1,
+                                    id,
+                                    terminal,
+                                    &job.parcel,
+                                    product,
+                                );
+                            }
                             let mut current = *self.world.bodies[body].position();
                             if configuration.assembly.is_some() {
                                 // Keep the bottom of the new shape at the same work surface.
@@ -864,8 +919,23 @@ impl Simulation {
                     JobPhase::Unloading { scrap, transfer } => {
                         let shape = self.world.colliders[item.collider].shape();
                         blocked = !self.free(transfer.destination(), shape, Some(&job.parcel));
+                        if let Some(recorder) = &mut self.transfer_trace {
+                            recorder.output_space(&job.parcel, self.tick + 1, !blocked);
+                        }
                         if !blocked && transfer.advance(&mut self.world.bodies[item.body]) {
                             self.release(&job.parcel);
+                            if let Some(recorder) = &mut self.transfer_trace {
+                                recorder.movement(
+                                    &job.parcel,
+                                    self.tick + 1,
+                                    TransferEventKind::SourceReleased,
+                                );
+                                recorder.movement(
+                                    &job.parcel,
+                                    self.tick + 1,
+                                    TransferEventKind::OutputPlaced,
+                                );
+                            }
                             self.change_count(
                                 id,
                                 if *scrap { "scrap_count" } else { "good_count" },
@@ -880,7 +950,11 @@ impl Simulation {
             } else {
                 let [x, y, z] = configuration.intake;
                 let at = base * Isometry::translation(x, y + 0.15, z);
-                if let Some(parcel) = self.nearest(at, vector![0.28, 0.35, 0.28]) {
+                if let Some(parcel) =
+                    self.nearest_matching(at, vector![0.28, 0.35, 0.28], |instance, _| {
+                        self.assigned_intake_allowed(instance, id)
+                    })
+                {
                     let item = &self.parcels[&parcel];
                     input_error =
                         item.product.as_deref() != Some(configuration.input.as_str()) || item.scrap;
@@ -889,6 +963,7 @@ impl Simulation {
                         let workholding =
                             base * Isometry::translation(0.0, item.size[1] * 0.5 + 0.05, 0.0);
                         self.hold(&parcel, id);
+                        self.receive_material(&parcel, id, MaterialTerminal::Intake, self.tick + 1);
                         center.start_job(
                             parcel,
                             Vec::new(),
@@ -1106,10 +1181,20 @@ impl Simulation {
                             let next = travel.next_pose(current, robot.speed);
                             if in_machine && outside_work_zone(shape, center.frame, current) {
                                 center.job = None;
+                                if let Some(recorder) = &mut self.transfer_trace {
+                                    recorder.movement(
+                                        &task.parcel,
+                                        self.tick + 1,
+                                        TransferEventKind::SourceReleased,
+                                    );
+                                }
                             }
                             if travel.next >= 2 {
                                 waiting =
                                     !self.free(travel.destination(), shape, Some(&task.parcel));
+                                if let Some(recorder) = &mut self.transfer_trace {
+                                    recorder.output_space(&task.parcel, self.tick + 1, !waiting);
+                                }
                             }
                             if !waiting {
                                 if let Some(next) = next {
@@ -1122,6 +1207,13 @@ impl Simulation {
                                 } else {
                                     let scrap = item.scrap;
                                     self.release(&task.parcel);
+                                    if let Some(recorder) = &mut self.transfer_trace {
+                                        recorder.movement(
+                                            &task.parcel,
+                                            self.tick + 1,
+                                            TransferEventKind::OutputPlaced,
+                                        );
+                                    }
                                     self.change_count(
                                         &task.machine,
                                         if scrap { "scrap_count" } else { "good_count" },
@@ -1328,6 +1420,7 @@ impl Center {
             parcel,
             components,
             elapsed: 0,
+            machining_since: None,
             fail_at,
             phase,
         });
@@ -1433,7 +1526,14 @@ mod tests {
 
     #[test]
     fn automatic_table_collects_exact_bom_and_unloads_one_product() -> Result<()> {
-        let mut sim = Simulation::new(project(vec![assembly("automatic")]))?;
+        let mut scene = project(vec![assembly("automatic")]);
+        scene.version = crate::project::SCHEMA_VERSION;
+        scene.product_bom.insert(
+            "assembled-product".into(),
+            BTreeMap::from([("machined-lid".into(), 1)]),
+        );
+        let mut sim = Simulation::new(scene)?;
+        sim.start_observations();
         sim.command("table.start", Value::Bool(true))?;
         feed_component(&mut sim, "lid", "machined-lid");
         let body = sim.parcels["lid"].body;
@@ -1461,6 +1561,12 @@ mod tests {
         assert_eq!(result.product.as_deref(), Some("assembled-product"));
         assert!(result.owner.is_none());
         assert!((sim.world.bodies[body].translation().x - 0.85).abs() < 0.05);
+        let samples = sim.finish_observations();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].node, "table");
+        assert_eq!(samples[0].instance, "lid");
+        assert_eq!(samples[0].end_tick.unwrap() - samples[0].start_tick, 30);
+        assert_eq!(samples[0].scrap, Some(false));
         Ok(())
     }
 
@@ -1589,18 +1695,45 @@ mod tests {
         Ok(())
     }
 
+    fn link_cnc(scene: &mut Project, source: &str, receiver: &str, terminal: &str) -> Result<()> {
+        scene.version = crate::project::SCHEMA_VERSION;
+        scene.materials = serde_json::from_value(json!({
+            "ports": {
+                "cnc-out": {"part":"cnc", "terminal":source, "products":["machined-base"]},
+                "receiver-in": {"part":receiver, "terminal":terminal, "products":["machined-base"]}
+            },
+            "links": {"delivery":{"from":"cnc-out","to":"receiver-in"}}
+        }))?;
+        Ok(())
+    }
+
+    fn transfer_events(trace: &TransferTrace, id: usize) -> Vec<TransferEventKind> {
+        trace
+            .events
+            .iter()
+            .filter(|event| event.transfer_id == id)
+            .map(|event| event.kind)
+            .collect()
+    }
+
     #[test]
     fn machining_keeps_body_and_waits_for_clear_outlet() -> Result<()> {
         let mut machine = center("cnc", 0.0);
         machine["machine"]["failure_percent"] = json!(0);
         machine["machine"]["scrap_percent"] = json!(0);
-        let mut sim = Simulation::new(project(vec![
+        let mut scene = project(vec![
             machine,
             blank("blank", 0.0),
             json!({"id":"obstruction","name":"Obstruction","position":[0.85,0.65,0.0],"kind":"crate",
                 "product":"machined-base","size":[0.24,0.08,0.33],"mass":0.83}),
             personnel("op", "operator", "operator"),
-        ]))?;
+            json!({"id":"sink","name":"Sink","position":[0.85,0.65,0.0],"kind":"remover",
+                "size":[0.32,0.25,0.36]}),
+        ]);
+        link_cnc(&mut scene, "outlet", "sink", "exit")?;
+        let mut sim = Simulation::new(scene)?;
+        sim.start_transfer_trace();
+        sim.command("sink.enabled", Value::Bool(false))?;
         sim.tick = u64::from(HZ);
         sim.command("cnc.start", Value::Bool(true))?;
         let body = sim.parcels["blank"].body;
@@ -1627,6 +1760,15 @@ mod tests {
         );
         assert!(sim.world.bodies[body].translation().x.abs() < 0.001);
         assert!((sim.world.colliders[collider].mass() - 0.83).abs() < 0.001);
+
+        use super::super::transfers::TransferOutcome;
+        use TransferEventKind::*;
+        let trace = &sim.transfer_trace.as_ref().unwrap().trace;
+        assert_eq!(trace.transfers[0].outcome, TransferOutcome::Incomplete);
+        assert_eq!(
+            transfer_events(trace, 1),
+            [OperationCompleted, ReadyForTransfer, OutputBlocked]
+        );
 
         sim.remove_parcel("obstruction");
         for _ in 0..24 {
@@ -1660,6 +1802,26 @@ mod tests {
         assert!(item.owner.is_none());
         assert_eq!(sim.tags["cnc.good_count"].value, Value::Int(1));
         assert!((sim.world.bodies[body].translation().x - 0.85).abs() < 0.02);
+        let trace = &sim.transfer_trace.as_ref().unwrap().trace;
+        assert_eq!(trace.transfers[0].outcome, TransferOutcome::Incomplete);
+        assert_eq!(
+            transfer_events(trace, 1),
+            [
+                OperationCompleted,
+                ReadyForTransfer,
+                OutputBlocked,
+                OutputSpaceAvailable,
+                SourceReleased,
+                OutputPlaced,
+            ]
+        );
+        sim.command("sink.enabled", Value::Bool(true))?;
+        sim.step();
+        let trace = sim.finish_transfer_trace();
+        assert_eq!(trace.transfers[0].outcome, TransferOutcome::Accepted);
+        assert_eq!(trace.transfers[0].actual_receiver.as_deref(), Some("sink"));
+        assert_eq!(trace.events.last().unwrap().kind, MaterialAccepted);
+        assert!(!sim.parcels.contains_key("blank"));
         Ok(())
     }
 
@@ -1673,7 +1835,7 @@ mod tests {
             machine["machine"]["outlet"] = json!([1.2, 0.0, 0.0]);
             machine["machine"]["reject"] = json!([1.2, 0.0, 0.46]);
             let outlet_z = if scrap { 0.46 } else { 0.0 };
-            let mut sim = Simulation::new(project(vec![
+            let mut scene = project(vec![
                 json!({"id":"arm","name":"Arm","position":[-0.1,0.5,-0.02],"kind":"robot","robot":{}}),
                 machine,
                 blank("first", 0.0),
@@ -1684,7 +1846,18 @@ mod tests {
                     "size":[0.8,0.22,0.4],"speed":0.6}),
                 json!({"id":"obstruction","name":"Obstruction","position":[1.2,0.645,outlet_z],
                     "kind":"crate","size":[0.24,0.08,0.33],"mass":0.83}),
-            ]))?;
+                json!({"id":"sink","name":"Sink","position":[1.2,0.645,outlet_z],"kind":"remover",
+                    "size":[0.32,0.25,0.36]}),
+            ]);
+            link_cnc(
+                &mut scene,
+                if scrap { "reject" } else { "outlet" },
+                "sink",
+                "exit",
+            )?;
+            let mut sim = Simulation::new(scene)?;
+            sim.start_transfer_trace();
+            sim.command("sink.enabled", Value::Bool(false))?;
             sim.tick = u64::from(HZ);
             for tag in ["good.enabled", "reject.enabled"] {
                 sim.command(tag, Value::Bool(false))?;
@@ -1761,6 +1934,13 @@ mod tests {
             assert!((previous.x - 1.2).abs() < 0.001);
             assert!((previous.z - outlet_z).abs() < 0.001);
 
+            use super::super::transfers::TransferOutcome;
+            use TransferEventKind::*;
+            let trace = &sim.transfer_trace.as_ref().unwrap().trace;
+            assert_eq!(trace.transfers[0].outcome, TransferOutcome::Incomplete);
+            let pending = transfer_events(trace, 1);
+            assert!(pending.contains(&OutputBlocked) && pending.contains(&SourceReleased));
+            assert!(!pending.contains(&OutputPlaced) && !pending.contains(&MaterialAccepted));
             sim.remove_parcel("obstruction");
             for _ in 0..60 {
                 sim.step();
@@ -1771,6 +1951,73 @@ mod tests {
             assert_eq!(first.scrap, scrap);
             assert_eq!(sim.tags[count].value, Value::Int(1));
             assert!((sim.world.bodies[body].translation().z - outlet_z).abs() < 0.001);
+            sim.command("sink.enabled", Value::Bool(true))?;
+            sim.step();
+            let trace = sim.finish_transfer_trace();
+            assert_eq!(trace.transfers[0].outcome, TransferOutcome::Accepted);
+            let at = |kind| {
+                trace
+                    .events
+                    .iter()
+                    .find(|event| event.transfer_id == 1 && event.kind == kind)
+                    .unwrap()
+                    .tick
+            };
+            assert!(at(SourceReleased) < at(OutputPlaced));
+            assert!(at(OutputPlaced) < at(MaterialAccepted));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_machine_receipt_is_recorded_at_the_actual_intake() -> Result<()> {
+        use super::super::transfers::TransferOutcome;
+        for expected in ["downstream", "sink"] {
+            let mut cnc = center("cnc", 0.0);
+            cnc["machine"]["failure_percent"] = json!(0);
+            cnc["machine"]["scrap_percent"] = json!(0);
+            let mut downstream = center("downstream", 1.7);
+            downstream["machine"]["input"] = json!("machined-base");
+            let mut scene = project(vec![
+                cnc,
+                downstream,
+                blank("blank", 0.0),
+                personnel("op", "operator", "operator"),
+                json!({"id":"sink","name":"Sink","position":[5,0.65,0],"kind":"remover","size":[0.32,0.25,0.36]}),
+            ]);
+            link_cnc(
+                &mut scene,
+                "outlet",
+                expected,
+                if expected == "sink" { "exit" } else { "intake" },
+            )?;
+            let mut sim = Simulation::new(scene)?;
+            sim.start_transfer_trace();
+            sim.tick = u64::from(HZ);
+            sim.command("cnc.start", Value::Bool(true))?;
+            sim.command("downstream.start", Value::Bool(true))?;
+            for _ in 0..700 {
+                sim.step();
+                if sim.parcels["blank"].owner.as_deref() == Some("downstream") {
+                    break;
+                }
+            }
+            assert_eq!(sim.parcels["blank"].owner.as_deref(), Some("downstream"));
+            let trace = sim.finish_transfer_trace();
+            assert_eq!(trace.transfers.len(), 1);
+            assert_eq!(
+                trace.transfers[0].actual_receiver.as_deref(),
+                Some("downstream")
+            );
+            assert_eq!(
+                trace.transfers[0].outcome,
+                if expected == "downstream" {
+                    TransferOutcome::Accepted
+                } else {
+                    TransferOutcome::Diverted
+                }
+            );
+            assert_eq!(trace.events.last().unwrap().tick, sim.tick);
         }
         Ok(())
     }

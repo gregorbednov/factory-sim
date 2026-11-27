@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(feature = "studio")]
+#[cfg(any(feature = "mcp", feature = "studio"))]
 use anyhow::ensure;
 use anyhow::{Context, Result, anyhow};
 
@@ -21,7 +21,7 @@ pub enum Action {
     Pause,
     #[cfg(any(feature = "mcp", feature = "studio"))]
     Reset,
-    #[cfg(feature = "studio")]
+    #[cfg(any(feature = "mcp", feature = "studio"))]
     Step(u32),
     #[cfg(feature = "studio")]
     SetPipes(Vec<crate::project::Pipe>),
@@ -207,7 +207,7 @@ fn apply(sim: &mut Simulation, action: Action) -> Result<()> {
         Action::Pause => sim.running = false,
         #[cfg(any(feature = "mcp", feature = "studio"))]
         Action::Reset => sim.reset()?,
-        #[cfg(feature = "studio")]
+        #[cfg(any(feature = "mcp", feature = "studio"))]
         Action::Step(ticks) => {
             ensure!(!sim.running, "pause the simulation before stepping");
             ensure!(

@@ -1,3 +1,7 @@
+mod material;
+
+pub use material::{MaterialTerminal, MaterialTopology};
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -12,7 +16,18 @@ use crate::product::{BOXES, Product, ProductSpec};
 
 use crate::production::{self, Emission, Equipment, Machine, Production, Robot, Staff};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
+pub type CatalogBom = BTreeMap<String, BTreeMap<String, u64>>;
+
+#[cfg(any(feature = "studio", feature = "web"))]
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionSettings {
+    pub production: Production,
+    pub product_bom: CatalogBom,
+    #[serde(default)]
+    pub materials: MaterialTopology,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +41,10 @@ pub struct Project {
     pub pipes: Vec<Pipe>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub products: BTreeMap<String, Product>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub product_bom: CatalogBom,
+    #[serde(default, skip_serializing_if = "MaterialTopology::is_empty")]
+    pub materials: MaterialTopology,
     #[serde(default)]
     pub tag_names: BTreeMap<String, String>,
     #[serde(default)]
@@ -677,6 +696,8 @@ impl Project {
             parts: Vec::new(),
             pipes: Vec::new(),
             products: Default::default(),
+            product_bom: Default::default(),
+            materials: Default::default(),
             tag_names: Default::default(),
             initial_commands: Default::default(),
             drivers: Vec::new(),
@@ -692,6 +713,46 @@ impl Project {
         })
     }
 
+    #[cfg(any(feature = "studio", feature = "web"))]
+    pub fn production_settings(&self) -> ProductionSettings {
+        ProductionSettings {
+            production: self.production.clone(),
+            product_bom: self.product_bom.clone(),
+            materials: self.materials.clone(),
+        }
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn legacy_bom(&self) -> BTreeMap<String, BTreeMap<String, BTreeMap<String, u64>>> {
+        let mut by_product = BTreeMap::<String, BTreeMap<_, _>>::new();
+        for part in &self.parts {
+            if let PartKind::Machine { machine } = &part.kind
+                && let Some(assembly) = &machine.assembly
+                && !self.product_bom.contains_key(&machine.output)
+            {
+                by_product
+                    .entry(machine.output.clone())
+                    .or_default()
+                    .insert(
+                        part.id.clone(),
+                        assembly
+                            .bom
+                            .iter()
+                            .map(|row| (row.product.clone(), u64::from(row.count)))
+                            .collect(),
+                    );
+            }
+        }
+        by_product
+    }
+
+    #[cfg(any(feature = "studio", feature = "web"))]
+    pub fn to_json(&self) -> Result<String> {
+        let mut project = self.clone();
+        project.version = SCHEMA_VERSION;
+        Ok(serde_json::to_string_pretty(&project)?)
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
         let project: Self =
@@ -703,6 +764,7 @@ impl Project {
     #[cfg(feature = "studio")]
     pub fn save(&self, path: &Path) -> Result<()> {
         self.validate()?;
+        let json = self.to_json()?;
         use std::io::Write;
         let parent = path
             .parent()
@@ -710,7 +772,7 @@ impl Project {
             .unwrap_or(Path::new("."));
         let mut temporary = tempfile::NamedTempFile::new_in(parent)
             .with_context(|| format!("create temporary file in {}", parent.display()))?;
-        serde_json::to_writer_pretty(&mut temporary, self)?;
+        temporary.write_all(json.as_bytes())?;
         temporary.write_all(b"\n")?;
         temporary.as_file().sync_all()?;
         temporary
@@ -732,6 +794,7 @@ impl Project {
             return false;
         };
         self.parts.remove(index);
+        self.materials.remove_part(id);
         self.pipes.retain(|pipe| pipe.from != id && pipe.to != id);
         for part in &mut self.parts {
             if let PartKind::Emitter {
@@ -1352,7 +1415,7 @@ impl Project {
 
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.version == SCHEMA_VERSION,
+            matches!(self.version, 1 | SCHEMA_VERSION),
             "unsupported project version {}",
             self.version
         );
@@ -1367,29 +1430,31 @@ impl Project {
                 .with_context(|| format!("invalid product {id}"))?;
         }
         self.production.validate()?;
-        let mut product_recipes = BTreeMap::new();
-        for part in &self.parts {
-            if let PartKind::Machine { machine } = &part.kind {
-                let inputs = match &machine.assembly {
-                    Some(assembly) => assembly
-                        .bom
-                        .iter()
-                        .map(|row| (row.product.as_str(), row.count))
-                        .collect(),
-                    None => BTreeMap::from([(machine.input.as_str(), 1)]),
-                };
-                if let Some(previous) = product_recipes.get(machine.output.as_str()) {
-                    ensure!(
-                        previous == &inputs,
-                        "inconsistent bill of materials for product {} at {}",
-                        machine.output,
-                        part.id,
-                    );
-                } else {
-                    product_recipes.insert(machine.output.as_str(), inputs);
-                }
+        ensure!(
+            self.version >= 2 || self.product_bom.is_empty(),
+            "product BOM requires project version 2"
+        );
+        for (product, bom) in &self.product_bom {
+            ensure!(
+                self.product(product).is_some(),
+                "unknown catalog product {product}"
+            );
+            for (component, quantity) in bom {
+                ensure!(
+                    self.product(component).is_some() && *quantity > 0,
+                    "invalid catalog BOM component {component} for {product}"
+                );
             }
         }
+        crate::des::check_bom_cycles(self.product_bom.iter().map(|(id, bom)| (id.as_str(), bom)))?;
+        let manufactured: BTreeSet<_> = self
+            .parts
+            .iter()
+            .filter_map(|part| match &part.kind {
+                PartKind::Machine { machine } => Some(machine.output.as_str()),
+                _ => None,
+            })
+            .collect();
         let mut ids = BTreeSet::new();
         for part in &self.parts {
             ensure!(
@@ -1455,7 +1520,7 @@ impl Project {
                             part.id
                         );
                         ensure!(
-                            !product_recipes.contains_key(id),
+                            !manufactured.contains(id),
                             "{} cannot emit manufactured product {id}; use its production recipe",
                             part.id
                         );
@@ -1804,7 +1869,7 @@ impl Project {
                 }
             }
         }
-        Ok(())
+        self.materials.validate(self)
     }
 }
 
@@ -1857,7 +1922,7 @@ mod tests {
     }
 
     #[test]
-    fn assembly_tables_for_the_same_product_must_agree_on_component_counts() {
+    fn assembly_recipes_report_conflicting_catalog_suggestions() {
         let mut project = serde_json::json!({"version":1,"name":"BOM","parts":[]});
         let table = |id: &str, mode: &str, bom| {
             serde_json::json!({
@@ -1874,12 +1939,11 @@ mod tests {
         let valid: Project = serde_json::from_value(project.clone()).unwrap();
         valid.validate().unwrap();
         project["parts"][1]["machine"]["assembly"]["bom"][1]["count"] = serde_json::json!(3);
-        let invalid: Project = serde_json::from_value(project).unwrap();
-        let error = invalid.validate().unwrap_err().to_string();
-        assert!(
-            error.contains("inconsistent bill of materials for product assembled-product"),
-            "{error}"
-        );
+        let conflicting: Project = serde_json::from_value(project).unwrap();
+        conflicting.validate().unwrap();
+        let recipes = conflicting.legacy_bom();
+        assert_eq!(recipes["assembled-product"]["manual"]["machined-lid"], 1);
+        assert_eq!(recipes["assembled-product"]["auto"]["machined-base"], 3);
     }
 
     #[test]

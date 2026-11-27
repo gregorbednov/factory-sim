@@ -1,3 +1,8 @@
+mod des;
+mod des_cli;
+mod examples;
+mod exchange;
+mod experiment;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod network;
@@ -15,11 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand};
-use serde::Deserialize;
+use anyhow::{Context, Result};
+use clap::{Args, Parser, Subcommand};
 
-use project::{Project, Value};
+use project::Project;
 use runtime::{Action, Session};
 use sim::Simulation;
 
@@ -45,6 +49,8 @@ enum Commands {
         #[arg(long)]
         run: bool,
     },
+    /// List built-in examples, or print one as JSON.
+    Examples { id: Option<String> },
     /// Check a project and its symbol mappings.
     Validate { project: PathBuf },
     /// Run a project without a window.
@@ -66,21 +72,48 @@ enum Commands {
         #[arg(long)]
         no_io: bool,
     },
+    /// Validate or run a discrete-event production model.
+    Des {
+        #[command(subcommand)]
+        command: des_cli::DesCommands,
+    },
+    /// Measure physical operation times over one or more offline replications.
+    Observe(PhysicalRun),
+    /// Record material transfers over one or more offline replications.
+    TraceTransfers {
+        #[command(flatten)]
+        run: PhysicalRun,
+        /// Also write the journal as CSV.
+        #[arg(long)]
+        events: Option<PathBuf>,
+    },
+    /// Replay a fixed DES assignment on a compatible physical scene.
+    ReplayAssignment {
+        assignment: PathBuf,
+        #[command(flatten)]
+        run: PhysicalRun,
+    },
     /// Start a local Model Context Protocol server over stdin and stdout.
     #[cfg(feature = "mcp")]
     Mcp {
-        project: PathBuf,
+        project: Option<PathBuf>,
         #[arg(long)]
         no_io: bool,
     },
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Event {
-    tick: u64,
-    tag: String,
-    value: Value,
+#[derive(Args)]
+struct PhysicalRun {
+    project: PathBuf,
+    #[arg(long)]
+    ticks: u64,
+    #[arg(long)]
+    script: Option<PathBuf>,
+    /// Optional comma-separated seeds. Defaults to the seed in the scene.
+    #[arg(long, value_delimiter = ',')]
+    seeds: Vec<u64>,
+    #[arg(long)]
+    output: PathBuf,
 }
 
 fn main() -> Result<()> {
@@ -93,6 +126,19 @@ fn main() -> Result<()> {
             fps_limit,
             run,
         } => studio::open(project, backend, fps_limit, run),
+        Commands::Examples { id } => {
+            if let Some(id) = id {
+                let (_, example) = examples::catalog()
+                    .find(|(_, example)| example.id == id)
+                    .with_context(|| format!("unknown example {id}"))?;
+                print!("{}", example.json);
+            } else {
+                for (kind, example) in examples::catalog() {
+                    println!("{}\t{kind}\t{}", example.id, example.title);
+                }
+            }
+            Ok(())
+        }
         Commands::Validate { project } => {
             let project = Project::load(&project)?;
             println!(
@@ -119,8 +165,34 @@ fn main() -> Result<()> {
                 run_realtime(project, seconds, trace_every, !no_io)
             }
         }
+        Commands::Des { command } => des_cli::execute(command),
+        Commands::Observe(run) => des_cli::observe(
+            &run.project,
+            run.script.as_deref(),
+            run.ticks,
+            &run.seeds,
+            &run.output,
+        ),
+        Commands::TraceTransfers { run, events } => des_cli::trace_transfers(
+            &run.project,
+            run.script.as_deref(),
+            run.ticks,
+            &run.seeds,
+            &run.output,
+            events.as_deref(),
+        ),
+        Commands::ReplayAssignment { assignment, run } => des_cli::replay_assignment(
+            &assignment,
+            &run.project,
+            run.script.as_deref(),
+            run.ticks,
+            &run.seeds,
+            &run.output,
+        ),
         #[cfg(feature = "mcp")]
-        Commands::Mcp { project, no_io } => mcp::run(Project::load(&project)?, !no_io),
+        Commands::Mcp { project, no_io } => {
+            mcp::run(project.as_deref().map(Project::load).transpose()?, !no_io)
+        }
     }
 }
 
@@ -130,31 +202,15 @@ fn run_offline(
     script: Option<PathBuf>,
     trace_every: Option<u64>,
 ) -> Result<()> {
-    let events: Vec<Event> = if let Some(path) = script {
-        serde_json::from_slice(
-            &fs::read(&path).with_context(|| format!("read {}", path.display()))?,
-        )
-        .with_context(|| format!("parse {}", path.display()))?
-    } else {
-        Vec::new()
-    };
-    ensure!(
-        events.windows(2).all(|win| win[0].tick <= win[1].tick),
-        "script events must be sorted by tick"
-    );
-    ensure!(
-        events.last().is_none_or(|event| event.tick < ticks),
-        "script event is outside the run"
-    );
+    let script = script
+        .as_ref()
+        .map(|path| fs::read_to_string(path).with_context(|| format!("read {}", path.display())))
+        .transpose()?;
+    let events = experiment::parse_commands(script.as_deref(), ticks)?;
     let mut sim = Simulation::new(project)?;
-    let mut events = events.into_iter().peekable();
-    for tick in 0..ticks {
-        while events.peek().is_some_and(|event| event.tick == tick) {
-            let event = events.next().unwrap();
-            sim.command(&event.tag, event.value)
-                .with_context(|| format!("script at tick {tick}"))?;
-        }
-        sim.step();
+    let mut events = events.iter().peekable();
+    for _ in 0..ticks {
+        experiment::step(&mut sim, &mut events)?;
         if trace_every.is_some_and(|period| sim.tick.is_multiple_of(period)) && sim.tick != ticks {
             println!("{}", serde_json::to_string(&sim.snapshot())?);
         }

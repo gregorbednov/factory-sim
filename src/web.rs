@@ -1,7 +1,12 @@
 #![cfg(all(target_arch = "wasm32", feature = "web"))]
 
+mod des;
+mod exchange;
+mod experiment;
+
 #[path = "studio/editor_ui.rs"]
 mod editor_ui;
+mod examples;
 #[path = "studio/geometry.rs"]
 mod geometry;
 #[path = "studio/i18n.rs"]
@@ -34,8 +39,6 @@ use production::Equipment;
 use project::{Direction, Part, PartKind, Project, Value};
 use sim::{HZ, Simulation, Snapshot};
 use viewport::{Camera, ObjectDrag};
-
-const CELL: &str = include_str!("../examples/production-cell.json");
 
 enum Dialog {
     Production { json: String, error: Option<String> },
@@ -373,7 +376,7 @@ impl Demo {
                     })
                     .and_then(|window| window.inner.flatten());
                 if let Some(settings) = changed {
-                    self.edit().production = settings;
+                    *self.edit() = settings;
                     open = false;
                 }
             }
@@ -490,7 +493,8 @@ impl WebApp {
 
     pub fn show_production(&self) -> Result<(), JsValue> {
         let mut demo = self.demo.borrow_mut();
-        let json = serde_json::to_string_pretty(&demo.project().production).map_err(js_error)?;
+        let json = serde_json::to_string_pretty(&demo.project().production_settings())
+            .map_err(js_error)?;
         demo.dialog = Some(Dialog::Production { json, error: None });
         demo.library = None;
         demo.context.request_repaint();
@@ -544,8 +548,18 @@ impl WebApp {
         self.swap_project(project, true)
     }
 
-    pub fn open_example(&self) -> Result<(), JsValue> {
-        self.swap_project(serde_json::from_str(CELL).map_err(js_error)?, false)
+    pub fn example_names(&self) -> Vec<JsValue> {
+        examples::PROJECTS
+            .iter()
+            .map(|example| JsValue::from_str(Language::Russian.text(example.title)))
+            .collect()
+    }
+
+    pub fn open_example(&self, index: usize) -> Result<(), JsValue> {
+        let example = examples::PROJECTS
+            .get(index)
+            .ok_or_else(|| js_error("Пример не найден"))?;
+        self.swap_project(example.project().map_err(js_error)?, false)
     }
 
     pub fn mark_saved(&self) {
@@ -567,7 +581,7 @@ impl WebApp {
     }
 
     pub fn project_json(&self) -> Result<String, JsValue> {
-        serde_json::to_string_pretty(self.demo.borrow().project()).map_err(js_error)
+        self.demo.borrow().project().to_json().map_err(js_error)
     }
 
     pub fn status(&self) -> String {
@@ -781,7 +795,7 @@ pub async fn start_app(canvas: web_sys::HtmlCanvasElement, webgl: bool) -> Resul
             ..Default::default()
         });
     }
-    let project = serde_json::from_str(CELL).map_err(js_error)?;
+    let project = examples::PRODUCTION_CELL.project().map_err(js_error)?;
     let demo = Rc::new(RefCell::new(Demo::new(project).map_err(js_error)?));
     let state = demo.clone();
     let runner = eframe::WebRunner::new();
@@ -818,4 +832,170 @@ pub async fn start_app(canvas: web_sys::HtmlCanvasElement, webgl: bool) -> Resul
         )
         .await?;
     Ok(WebApp { demo, runner })
+}
+
+#[wasm_bindgen]
+pub fn validate_des(json: &str) -> Result<(), JsValue> {
+    des::Scenario::parse(json).map(|_| ()).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn run_des(json: &str) -> Result<String, JsValue> {
+    let scenario = des::Scenario::parse(json).map_err(js_error)?;
+    let report = des::run(&scenario).map_err(js_error)?;
+    let files = report.files().map_err(js_error)?;
+    serde_json::to_string(&serde_json::json!({
+        "run_id": report.run_id,
+        "scenario_name": scenario.name,
+        "summary": report.summary,
+        "events": report.events,
+        "files": files,
+    }))
+    .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn observe_physics(
+    scene: &str,
+    commands: Option<String>,
+    ticks: &str,
+    seeds: &str,
+    progress: &js_sys::Function,
+) -> Result<String, JsValue> {
+    let (ticks, seeds) = experiment_inputs(ticks, seeds)?;
+    let observations =
+        experiment::observe(scene, commands.as_deref(), ticks, &seeds, |completed| {
+            let _ = progress.call1(&JsValue::NULL, &JsValue::from_f64(completed as f64));
+        })
+        .map_err(js_error)?;
+    serde_json::to_string_pretty(&observations).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn trace_physics_transfers(
+    scene: &str,
+    commands: Option<String>,
+    ticks: &str,
+    seeds: &str,
+    progress: &js_sys::Function,
+) -> Result<String, JsValue> {
+    let (ticks, seeds) = experiment_inputs(ticks, seeds)?;
+    let report =
+        experiment::trace_transfers(scene, commands.as_deref(), ticks, &seeds, |completed| {
+            let _ = progress.call1(&JsValue::NULL, &JsValue::from_f64(completed as f64));
+        })
+        .map_err(js_error)?;
+    serde_json::to_string(&serde_json::json!({
+        "report": serde_json::to_string_pretty(&report).map_err(js_error)?,
+        "events": report.events_csv().map_err(js_error)?,
+    }))
+    .map_err(js_error)
+}
+
+fn experiment_inputs(ticks: &str, seeds: &str) -> Result<(u64, Vec<u64>), JsValue> {
+    let ticks = ticks.trim().parse().map_err(js_error)?;
+    let seeds: Vec<u64> = if seeds.trim().is_empty() {
+        Vec::new()
+    } else {
+        seeds
+            .split(',')
+            .map(|seed| seed.trim().parse())
+            .collect::<Result<_, _>>()
+            .map_err(js_error)?
+    };
+    Ok((ticks, seeds))
+}
+
+#[wasm_bindgen]
+pub fn apply_physics_observations(
+    scenario: &str,
+    observations: &str,
+    physical_node: String,
+    node: &str,
+    operation: &str,
+    mode: &str,
+) -> Result<String, JsValue> {
+    let scenario = des::Scenario::parse(scenario).map_err(js_error)?;
+    let observations = des::ObservationFile::parse(observations).map_err(js_error)?;
+    let mode = mode.parse::<des::SampleMode>().map_err(js_error)?;
+    let updated = des::apply_observations(
+        &scenario,
+        observations,
+        physical_node,
+        node,
+        operation,
+        mode,
+    )
+    .map_err(js_error)?;
+    serde_json::to_string_pretty(&updated).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn export_transfer_assignment(
+    scenario: &str,
+    instance: &str,
+    to_node: &str,
+    from_port: &str,
+    to_port: &str,
+    input_product: &str,
+    within_ms: &str,
+) -> Result<String, JsValue> {
+    let scenario = des::Scenario::parse(scenario).map_err(js_error)?;
+    let report = des::run(&scenario).map_err(js_error)?;
+    let assignment = exchange::export_assignment(
+        &report,
+        exchange::AssignmentRequest {
+            instance,
+            to_node,
+            from_port,
+            to_port,
+            input_product,
+            within_ms: within_ms.parse().map_err(js_error)?,
+        },
+    )
+    .map_err(js_error)?;
+    serde_json::to_string_pretty(&assignment).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn replay_transfer_assignment(
+    assignment: &str,
+    scene: &str,
+    commands: Option<String>,
+    ticks: &str,
+    seeds: &str,
+    progress: &js_sys::Function,
+) -> Result<String, JsValue> {
+    let assignment = exchange::Assignment::parse(assignment).map_err(js_error)?;
+    let (ticks, seeds) = experiment_inputs(ticks, seeds)?;
+    let feedback = experiment::replay_assignment(
+        assignment,
+        scene,
+        commands.as_deref(),
+        ticks,
+        &seeds,
+        |completed| {
+            let _ = progress.call1(&JsValue::NULL, &JsValue::from_f64(completed as f64));
+        },
+    )
+    .map_err(js_error)?;
+    serde_json::to_string_pretty(&feedback).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn apply_transfer_feedback(
+    scenario: &str,
+    feedback: &str,
+    replication: &str,
+) -> Result<String, JsValue> {
+    let scenario = des::Scenario::parse(scenario).map_err(js_error)?;
+    let feedback = exchange::Feedback::parse(feedback).map_err(js_error)?;
+    let result =
+        exchange::apply_feedback(&scenario, &feedback, replication.parse().map_err(js_error)?)
+            .map_err(js_error)?;
+    serde_json::to_string(&serde_json::json!({
+        "scenario": serde_json::to_string_pretty(&result.scenario).map_err(js_error)?,
+        "comparison": serde_json::to_string_pretty(&result.comparison).map_err(js_error)?,
+    }))
+    .map_err(js_error)
 }

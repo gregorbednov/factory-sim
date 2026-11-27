@@ -5,6 +5,12 @@ mod fluid;
 #[cfg(test)]
 mod process_tests;
 mod thermal;
+mod transfers;
+
+pub use transfers::{
+    ReplayFailure, ReplayFailureCause, TransferEvent, TransferEventKind, TransferTrace,
+    material_port_positions,
+};
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -17,7 +23,7 @@ use serde::Serialize;
 
 use crate::{
     production::{self, Emitter},
-    project::{Direction, Part, PartKind, Project, Tag, Value},
+    project::{Direction, MaterialTerminal, Part, PartKind, Project, Tag, Value},
 };
 
 // Current fixed simulation tick rate. Display refresh and PLC polling are independent.
@@ -155,6 +161,9 @@ pub struct Simulation {
     #[cfg(any(feature = "studio", feature = "web"))]
     water_outlet_volume_l: BTreeMap<(String, u8), f64>,
     cell_parts: Arc<[Part]>,
+    observations: Option<Vec<crate::des::Sample>>,
+    transfer_trace: Option<transfers::Recorder>,
+    assigned_handoff: Option<transfers::AssignedHandoff>,
     serial: u64,
     initial: BTreeMap<String, Value>,
 }
@@ -298,6 +307,9 @@ impl Simulation {
             project,
             running: false,
             tick: 0,
+            observations: None,
+            transfer_trace: None,
+            assigned_handoff: None,
             tags,
             drivers: BTreeMap::new(),
             world: World::new(),
@@ -568,7 +580,7 @@ impl Simulation {
         }
     }
 
-    #[cfg(any(feature = "mcp", feature = "studio"))]
+    #[cfg(any(feature = "mcp", feature = "studio", test))]
     pub fn reset(&mut self) -> Result<()> {
         let drivers = self.drivers.clone();
         let stale: Vec<_> = self
@@ -819,7 +831,10 @@ impl Simulation {
                         let local =
                             inverse * Point::from(*self.world.bodies[parcel.body].translation());
                         if (0..3).all(|axis| local[axis].abs() <= size[axis] * 0.5) {
-                            removed.insert(name.clone(), ());
+                            removed.insert(
+                                name.clone(),
+                                self.transfer_trace.as_ref().map(|_| id.clone()),
+                            );
                             current = current.saturating_add(1);
                         }
                     }
@@ -828,7 +843,10 @@ impl Simulation {
                 _ => {}
             }
         }
-        for (id, ()) in removed {
+        for (id, receiver) in removed {
+            if let Some(receiver) = receiver {
+                self.receive_material(&id, &receiver, MaterialTerminal::Exit, self.tick);
+            }
             self.remove_parcel(&id);
         }
         for (id, value) in sensors {

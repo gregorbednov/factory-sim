@@ -2,8 +2,8 @@ use eframe::egui::{self, Color32, RichText, Ui};
 
 use super::{i18n::Language, render::GraphicsQuality};
 use crate::{
-    production::{Calendar, Production, Shift},
-    project::{PartKind, Project},
+    production::{Calendar, Shift},
+    project::{PartKind, ProductionSettings, Project, SCHEMA_VERSION},
 };
 
 pub(super) const PANEL: Color32 = Color32::from_rgb(28, 34, 38);
@@ -78,8 +78,55 @@ pub(super) fn production(
     json: &mut String,
     error: &mut Option<String>,
     editable: bool,
-) -> Option<Production> {
+) -> Option<Project> {
     ui.label(language.text("Initial simulated date, seed and work calendars"));
+    ui.label(language.text("Catalog BOM: product → component → quantity"));
+    ui.label(language.text("Material ports and links"));
+    let legacy = project.legacy_bom();
+    if !legacy.is_empty() {
+        ui.collapsing(language.text("Legacy assembly recipes"), |ui| {
+            let mut suggested = std::collections::BTreeMap::new();
+            for (product, recipes) in legacy {
+                let first = recipes.values().next().unwrap();
+                if recipes.values().all(|recipe| recipe == first) {
+                    ui.label(format!(
+                        "{product}: {}",
+                        serde_json::to_string(first).unwrap()
+                    ));
+                    suggested.insert(product, first.clone());
+                } else {
+                    ui.colored_label(
+                        WARN,
+                        format!("{}: {product}", language.text("Conflicting recipes")),
+                    );
+                    for (node, recipe) in recipes {
+                        ui.label(format!(
+                            "{node}: {}",
+                            serde_json::to_string(&recipe).unwrap()
+                        ));
+                    }
+                }
+            }
+            if ui
+                .add_enabled(
+                    editable && !suggested.is_empty(),
+                    egui::Button::new(language.text("Add compatible BOM suggestions")),
+                )
+                .clicked()
+            {
+                match serde_json::from_str::<ProductionSettings>(json) {
+                    Ok(mut settings) => {
+                        for (product, bom) in suggested {
+                            settings.product_bom.entry(product).or_insert(bom);
+                        }
+                        *json = serde_json::to_string_pretty(&settings).unwrap();
+                        *error = None;
+                    }
+                    Err(err) => *error = Some(err.to_string()),
+                }
+            }
+        });
+    }
     if ui
         .add_enabled(
             editable,
@@ -87,12 +134,17 @@ pub(super) fn production(
         )
         .clicked()
     {
-        match serde_json::from_str::<Production>(json) {
+        match serde_json::from_str::<ProductionSettings>(json) {
             Ok(mut settings) => {
                 let index = (1..)
-                    .find(|i| !settings.calendars.contains_key(&format!("shift-{i}")))
+                    .find(|i| {
+                        !settings
+                            .production
+                            .calendars
+                            .contains_key(&format!("shift-{i}"))
+                    })
                     .unwrap();
-                settings.calendars.insert(
+                settings.production.calendars.insert(
                     format!("shift-{index}"),
                     Calendar {
                         weekly: vec![Shift {
@@ -131,11 +183,14 @@ pub(super) fn production(
         .clicked()
     {
         let result = (|| {
-            let settings: Production = serde_json::from_str(json)?;
+            let settings: ProductionSettings = serde_json::from_str(json)?;
             let mut candidate = project.clone();
-            candidate.production = settings;
+            candidate.version = SCHEMA_VERSION;
+            candidate.production = settings.production;
+            candidate.product_bom = settings.product_bom;
+            candidate.materials = settings.materials;
             candidate.validate()?;
-            Ok::<_, anyhow::Error>(candidate.production)
+            Ok::<_, anyhow::Error>(candidate)
         })();
         match result {
             Ok(settings) => return Some(settings),

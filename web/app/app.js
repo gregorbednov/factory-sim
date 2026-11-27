@@ -1,5 +1,5 @@
 const byId = (id) => document.getElementById(id);
-const projectControls = ["new", "open", "save", "example", "import", "production", "settings"];
+const projectControls = ["new", "open", "save", "import", "production", "settings"];
 const controls = ["playback", "step", "reset", "scene-toggle", "library", "inspector", "remove", ...projectControls];
 const playback = byId("playback");
 const formatTime = new Intl.NumberFormat("ru", { minimumFractionDigits: 1, maximumFractionDigits: 3 });
@@ -32,12 +32,51 @@ async function startGraphics(startApp) {
   }
 }
 
+let physicalBoot;
+let physicalDemo;
+let productionModule;
+
+function showWorkspace() {
+  const production = window.location.hash === "#production-model";
+  byId("physical-workspace").hidden = production;
+  byId("production-workspace").hidden = !production;
+  const active = byId(production ? "production-mode" : "physical-mode");
+  const inactive = byId(production ? "physical-mode" : "production-mode");
+  active.setAttribute("aria-current", "page");
+  inactive.removeAttribute("aria-current");
+  if (production) {
+    productionModule ??= import("./production.js" + new URL(import.meta.url).search)
+      .then((module) => module.setCurrentScene(() => physicalDemo?.project_json(), Boolean(physicalDemo)))
+      .catch((error) => {
+        showProductionError(error);
+        productionModule = undefined;
+      });
+  } else {
+    physicalBoot ??= boot().catch((error) => {
+      controls.forEach((id) => { byId(id).disabled = true; });
+      byId("boot").textContent = `Не удалось запустить Factory Sim. ${errorText(error)}`;
+      byId("state").textContent = "Сцена недоступна";
+    });
+  }
+}
+
+function showProductionError(error) {
+  const status = byId("scenario-status");
+  status.textContent = errorText(error);
+  status.classList.add("error");
+}
+
 async function boot() {
   byId("boot").textContent = "Загружается редактор Factory Sim…";
   const revision = new URL(import.meta.url).search;
   const { default: init, start_app } = await import("./pkg/factory_sim.js" + revision);
   await init({ module_or_path: new URL("./pkg/factory_sim_bg.wasm" + revision, import.meta.url) });
   const { demo, backend } = await startGraphics(start_app);
+  physicalDemo = demo;
+  if (productionModule) {
+    import("./production.js" + revision).then((module) =>
+      module.setCurrentScene(() => physicalDemo?.project_json(), true)).catch(showProductionError);
+  }
   byId("graphics").textContent = backend;
   byId("graphics").hidden = false;
   byId("splash").hidden = true;
@@ -47,7 +86,22 @@ async function boot() {
   let unsaved = false;
   const modelDialog = byId("model-dialog");
   const projectMenu = byId("project-menu");
-  const allowReplace = () => !unsaved || confirm("Заменить проект с несохранёнными изменениями?");
+  const examplesMenu = byId("examples-menu");
+  const exampleButtons = demo.example_names().map((name, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.addEventListener("click", action(() => {
+      examplesMenu.open = false;
+      examplesMenu.querySelector("summary").focus();
+      if (allowReplace()) demo.open_example(index);
+    }));
+    return button;
+  });
+  byId("example-actions").append(...exampleButtons);
+  examplesMenu.hidden = false;
+  const allowReplace = () => !JSON.parse(demo.status()).unsaved
+    || confirm("Заменить проект с несохранёнными изменениями?");
   const openModelDialog = () => {
     if (!running && !modelDialog.open) {
       byId("model-form").reset();
@@ -88,6 +142,7 @@ async function boot() {
     byId("inspector").setAttribute("aria-pressed", inspector_open);
     byId("remove").disabled = !can_remove;
     for (const id of projectControls) byId(id).disabled = running && id !== "settings";
+    for (const button of exampleButtons) button.disabled = running;
     byId("state").textContent = running ? "В работе" : edited ? "Пауза. Пуск или шаг применит изменения" : "На паузе";
     byId("project-name").textContent = name === "Production cell" ? "Производственная ячейка" : name;
     byId("time").textContent = `${formatTime.format(seconds)} с`;
@@ -118,7 +173,6 @@ async function boot() {
     byId(id).addEventListener("click", () => { projectMenu.open = false; });
   }
   byId("new").addEventListener("click", action(() => { if (allowReplace()) demo.new_project(); }));
-  byId("example").addEventListener("click", action(() => { if (allowReplace()) demo.open_example(); }));
   byId("production").addEventListener("click", action(() => demo.show_production()));
   byId("settings").addEventListener("click", action(() => demo.show_settings()));
   byId("open").addEventListener("click", () => byId("file").click());
@@ -174,8 +228,5 @@ async function boot() {
   update();
 }
 
-boot().catch((error) => {
-  controls.forEach((id) => { byId(id).disabled = true; });
-  byId("boot").textContent = `Не удалось запустить Factory Sim. ${errorText(error)}`;
-  byId("state").textContent = "Сцена недоступна";
-});
+window.addEventListener("hashchange", showWorkspace);
+showWorkspace();

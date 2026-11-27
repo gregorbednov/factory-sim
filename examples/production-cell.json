@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "Production cell",
   "production": {
     "seed": 274,
@@ -9,6 +9,19 @@
         "weekly": [{"days": [1, 2, 3, 4, 5], "start_minute": 480, "end_minute": 960}],
         "overrides": {"2026-01-07": []}
       }
+    }
+  },
+  "materials": {
+    "ports": {
+      "cnc-in": { "part": "cnc", "terminal": "intake", "products": ["raw-blank"] },
+      "cnc-good": { "part": "cnc", "terminal": "outlet", "products": ["machined-base"] },
+      "cnc-reject": { "part": "cnc", "terminal": "reject", "products": ["machined-base"] },
+      "good-in": { "part": "good_exit", "terminal": "exit", "products": ["machined-base"] },
+      "reject-in": { "part": "reject_exit", "terminal": "exit", "products": ["machined-base"] }
+    },
+    "links": {
+      "to-good-exit": { "from": "cnc-good", "to": "good-in" },
+      "to-reject-exit": { "from": "cnc-reject", "to": "reject-in" }
     }
   },
   "parts": [

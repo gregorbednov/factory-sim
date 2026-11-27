@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "name": "Два станка и конечный буфер",
+  "seed": 0,
+  "parameters": { "minute": 60000 },
+  "products": {
+    "part": {
+      "route": [
+        { "stage": "first", "operation": "cut" },
+        { "stage": "second", "operation": "finish" }
+      ]
+    }
+  },
+  "stages": [
+    {
+      "id": "first",
+      "buffer_capacity": 1,
+      "nodes": [{ "id": "m1", "operations": { "cut": { "duration_ms": "2 * minute" } } }]
+    },
+    {
+      "id": "second",
+      "nodes": [{ "id": "m2", "operations": { "finish": { "duration_ms": "5 * minute" } } }]
+    }
+  ],
+  "orders": [
+    { "id": "part-1", "product": "part", "at_ms": 0 },
+    { "id": "part-2", "product": "part", "at_ms": 0 },
+    { "id": "part-3", "product": "part", "at_ms": 0 }
+  ]
+}

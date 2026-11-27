@@ -3,6 +3,7 @@ mod geometry;
 mod i18n;
 mod inspector;
 mod library;
+mod model_workspace;
 mod production_ui;
 mod render;
 mod snap;
@@ -29,6 +30,7 @@ use library::placement_height;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    examples,
     product::{self, Product, UpAxis},
     project::{Direction, Driver, Part, PartKind, Project, Tag},
     runtime::{Action, Session},
@@ -156,6 +158,8 @@ pub fn open(
                 shown: false,
                 fps_limit,
                 rates: Rates::default(),
+                show_model: false,
+                model: model_workspace::ModelWorkspace::default(),
             }))
         }),
     )
@@ -170,7 +174,7 @@ enum Dialog {
         path: String,
         error: Option<String>,
     },
-    ConfirmOpen(PathBuf),
+    OpenProject(OpenTarget),
     Drivers {
         json: String,
         error: Option<String>,
@@ -185,10 +189,24 @@ enum Dialog {
 
 enum FileAction {
     Open,
-    Save { then_open: Option<PathBuf> },
+    Save { then_open: Option<OpenTarget> },
 }
 
-const PROJECT_COMMANDS: [&str; 6] = ["New", "Open", "Save", "I/O", "Production", "Settings"];
+#[derive(Clone)]
+enum OpenTarget {
+    File(PathBuf),
+    Example(&'static examples::Example),
+}
+
+const PROJECT_COMMANDS: [&str; 7] = [
+    "New",
+    "Open",
+    "Examples",
+    "Save",
+    "I/O",
+    "Production",
+    "Settings",
+];
 
 struct ImportProduct {
     path: String,
@@ -378,6 +396,8 @@ struct Studio {
     shown: bool,
     fps_limit: Option<u32>,
     rates: Rates,
+    show_model: bool,
+    model: model_workspace::ModelWorkspace,
 }
 
 #[derive(Default)]
@@ -579,21 +599,37 @@ impl Studio {
                 if compact {
                     ui.menu_button(language.text("Menu"), |ui| {
                         for command in PROJECT_COMMANDS {
-                            if ui.button(language.text(command)).clicked() {
-                                self.project_command(command);
-                                ui.close();
-                            }
+                            self.project_command_ui(ui, command, snapshot.running);
                         }
                     });
                 } else {
                     for command in PROJECT_COMMANDS.into_iter().rev() {
-                        if ui.button(language.text(command)).clicked() {
-                            self.project_command(command);
-                        }
+                        self.project_command_ui(ui, command, snapshot.running);
                     }
                 }
             });
         });
+    }
+
+    fn project_command_ui(&mut self, ui: &mut Ui, command: &str, running: bool) {
+        let language = self.settings.language;
+        if command == "Examples" {
+            ui.add_enabled_ui(!running, |ui| {
+                ui.menu_button(language.text(command), |ui| {
+                    for example in examples::PROJECTS {
+                        if ui.button(language.text(example.title)).clicked() {
+                            self.dialog = Some(Dialog::OpenProject(OpenTarget::Example(example)));
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        } else if ui.button(language.text(command)).clicked() {
+            self.project_command(command);
+            if egui::containers::menu::is_in_menu(ui) {
+                ui.close();
+            }
+        }
     }
 
     fn project_command(&mut self, command: &str) {
@@ -610,7 +646,7 @@ impl Studio {
                 error: None,
             },
             "Production" => Dialog::Production {
-                json: serde_json::to_string_pretty(&self.project.production).unwrap(),
+                json: serde_json::to_string_pretty(&self.project.production_settings()).unwrap(),
                 error: None,
             },
             "Settings" => Dialog::Settings,
@@ -624,7 +660,7 @@ impl Studio {
             .map_or_else(|| fallback.to_owned(), |path| path.display().to_string())
     }
 
-    fn save_dialog(&self, then_open: Option<PathBuf>) -> Dialog {
+    fn save_dialog(&self, then_open: Option<OpenTarget>) -> Dialog {
         Dialog::File {
             action: FileAction::Save { then_open },
             path: self.project_path_text("line.json"),
@@ -640,11 +676,14 @@ impl Studio {
     }
 
     fn open_project(&mut self, path: &Path) -> Result<()> {
-        let project = Project::load(path)?;
+        self.replace_project(Project::load(path)?, Some(path.to_owned()))
+    }
+
+    fn replace_project(&mut self, project: Project, path: Option<PathBuf>) -> Result<()> {
         let session = Session::new(project.clone(), true)?;
         self.project = project;
         self.session = session;
-        self.path = Some(path.to_owned());
+        self.path = path;
         self.selection = None;
         self.dirty = false;
         self.unsaved = false;
@@ -653,13 +692,21 @@ impl Studio {
         Ok(())
     }
 
-    fn resume_open(&mut self, path: PathBuf) {
-        if let Err(error) = self.open_project(&path) {
-            self.dialog = Some(Dialog::File {
-                action: FileAction::Open,
-                path: path.display().to_string(),
-                error: Some(error.to_string()),
-            });
+    fn resume_open(&mut self, target: OpenTarget) {
+        match target {
+            OpenTarget::File(path) => {
+                if let Err(error) = self.open_project(&path) {
+                    self.dialog = Some(Dialog::File {
+                        action: FileAction::Open,
+                        path: path.display().to_string(),
+                        error: Some(error.to_string()),
+                    });
+                }
+            }
+            OpenTarget::Example(example) => {
+                let result = (|| self.replace_project(example.project()?, None))();
+                self.set_error(result);
+            }
         }
     }
 
@@ -997,7 +1044,7 @@ impl Studio {
                     let path = PathBuf::from(path.trim());
                     match action {
                         FileAction::Open if self.unsaved => {
-                            self.dialog = Some(Dialog::ConfirmOpen(path));
+                            self.dialog = Some(Dialog::OpenProject(OpenTarget::File(path)));
                             done = true;
                         }
                         FileAction::Open => match self.open_project(&path) {
@@ -1016,20 +1063,28 @@ impl Studio {
                     }
                 }
             }
-            Dialog::ConfirmOpen(path) => {
+            Dialog::OpenProject(target) if !self.unsaved => {
+                self.resume_open(target.clone());
+                done = true;
+            }
+            Dialog::OpenProject(target) => {
                 let response =
                     egui::Modal::new(egui::Id::unique("confirm open project")).show(ctx, |ui| {
                         ui.set_width(430.0);
                         ui.heading(language.text("Unsaved project"));
                         ui.label(language.text("Save changes before opening the other project?"));
-                        ui.label(RichText::new(path.display().to_string()).color(MUTE));
+                        let destination = match target {
+                            OpenTarget::File(path) => path.display().to_string(),
+                            OpenTarget::Example(example) => language.text(example.title).to_owned(),
+                        };
+                        ui.label(RichText::new(destination).color(MUTE));
                         ui.horizontal(|ui| {
                             if ui.button(language.text("Save…")).clicked() {
-                                self.dialog = Some(self.save_dialog(Some(path.clone())));
+                                self.dialog = Some(self.save_dialog(Some(target.clone())));
                                 done = true;
                             }
                             if ui.button(language.text("Open without saving")).clicked() {
-                                self.resume_open(path.clone());
+                                self.resume_open(target.clone());
                                 done = true;
                             }
                             if ui.button(language.text("Cancel")).clicked() {
@@ -1070,7 +1125,7 @@ impl Studio {
                             error,
                             !snapshot.running,
                         ) {
-                            self.project.production = settings;
+                            self.project = settings;
                             self.edit();
                             done = true;
                         }
@@ -1212,6 +1267,25 @@ impl eframe::App for Studio {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let language = self.settings.language;
+        egui::Panel::top("workspaces").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(
+                    &mut self.show_model,
+                    false,
+                    language.text("Physical testbed"),
+                );
+                ui.selectable_value(
+                    &mut self.show_model,
+                    true,
+                    language.text("Production model"),
+                );
+            });
+        });
+        if self.show_model {
+            egui::CentralPanel::default().show(ui, |ui| self.model.ui(ui, language, &self.project));
+            return;
+        }
         let frame_start = Instant::now();
         let snapshot = self.session.runtime.handle.snapshot();
         self.rates.sample(&snapshot, frame_start);
