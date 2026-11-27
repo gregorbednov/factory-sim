@@ -36,14 +36,25 @@ let physicalBoot;
 let physicalDemo;
 let productionModule;
 
+function applyPhysicalView() {
+  const diagram = window.location.hash === "#process-diagram";
+  physicalDemo?.set_process_diagram(diagram);
+  byId("physical-stage").setAttribute("aria-label", diagram ? "Схема процесса" : "Трёхмерная сцена");
+  byId("scene").setAttribute("aria-label", diagram
+    ? "Схема водяного контура. Выбирайте и перемещайте оборудование и линии."
+    : "Производственная линия. Перетаскивайте оборудование на паузе.");
+}
+
 function showWorkspace() {
-  const production = window.location.hash === "#production-model";
+  const hash = window.location.hash;
+  const production = hash === "#production-model";
   byId("physical-workspace").hidden = production;
   byId("production-workspace").hidden = !production;
-  const active = byId(production ? "production-mode" : "physical-mode");
-  const inactive = byId(production ? "physical-mode" : "production-mode");
-  active.setAttribute("aria-current", "page");
-  inactive.removeAttribute("aria-current");
+  const active = production ? "production-mode" : hash === "#process-diagram" ? "process-mode" : "physical-mode";
+  for (const id of ["physical-mode", "production-mode", "process-mode"]) {
+    if (id === active) byId(id).setAttribute("aria-current", "page");
+    else byId(id).removeAttribute("aria-current");
+  }
   if (production) {
     productionModule ??= import("./production.js" + new URL(import.meta.url).search)
       .then((module) => module.setCurrentScene(() => physicalDemo?.project_json(), Boolean(physicalDemo)))
@@ -52,6 +63,7 @@ function showWorkspace() {
         productionModule = undefined;
       });
   } else {
+    applyPhysicalView();
     physicalBoot ??= boot().catch((error) => {
       controls.forEach((id) => { byId(id).disabled = true; });
       byId("boot").textContent = `Не удалось запустить Factory Sim. ${errorText(error)}`;
@@ -73,6 +85,7 @@ async function boot() {
   await init({ module_or_path: new URL("./pkg/factory_sim_bg.wasm" + revision, import.meta.url) });
   const { demo, backend } = await startGraphics(start_app);
   physicalDemo = demo;
+  applyPhysicalView();
   if (productionModule) {
     import("./production.js" + revision).then((module) =>
       module.setCurrentScene(() => physicalDemo?.project_json(), true)).catch(showProductionError);

@@ -14,6 +14,7 @@
     <a class="home" href="../">Factory Sim</a>
     <a id="physical-mode" href="#physical" aria-current="page">Физический стенд</a>
     <a id="production-mode" href="#production-model">Модель производства</a>
+    <a id="process-mode" href="#process-diagram">Схема процесса</a>
   </nav>
   <main id="physical-workspace" class="workbench">
     <header class="toolbar">
@@ -62,7 +63,7 @@
         <input id="file" type="file" accept=".json,application/json" hidden>
       </div>
     </header>
-    <section class="stage" aria-label="Трёхмерная сцена">
+    <section id="physical-stage" class="stage" aria-label="Трёхмерная сцена">
       <canvas id="scene" aria-label="Производственная линия. Перетаскивайте оборудование на паузе."></canvas>
       <div id="splash" class="splash">
         <img src="../assets/production-cell.webp" alt=""

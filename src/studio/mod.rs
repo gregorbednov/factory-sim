@@ -4,6 +4,7 @@ mod i18n;
 mod inspector;
 mod library;
 mod model_workspace;
+mod process_ui;
 mod production_ui;
 mod render;
 mod snap;
@@ -32,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     examples,
     product::{self, Product, UpAxis},
-    project::{Direction, Driver, Part, PartKind, Project, Tag},
+    project::{Direction, Driver, Part, PartKind, Pipe, Project, Tag},
     runtime::{Action, Session},
     sim::{HZ, Quality, Snapshot},
 };
@@ -148,6 +149,7 @@ pub fn open(
                 gpu,
                 selection: None,
                 camera: viewport::Camera::default(),
+                process: process_ui::View::default(),
                 object_drag: None,
                 dirty: false,
                 unsaved: false,
@@ -158,7 +160,7 @@ pub fn open(
                 shown: false,
                 fps_limit,
                 rates: Rates::default(),
-                show_model: false,
+                workspace: Workspace::Physical,
                 model: model_workspace::ModelWorkspace::default(),
             }))
         }),
@@ -376,6 +378,13 @@ impl ImportProduct {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Workspace {
+    Physical,
+    Production,
+    ProcessDiagram,
+}
+
 struct Studio {
     project: Project,
     session: Session,
@@ -386,6 +395,7 @@ struct Studio {
     gpu: String,
     selection: Option<String>,
     camera: viewport::Camera,
+    process: process_ui::View,
     object_drag: Option<viewport::ObjectDrag>,
     dirty: bool,
     unsaved: bool,
@@ -396,7 +406,7 @@ struct Studio {
     shown: bool,
     fps_limit: Option<u32>,
     rates: Rates,
-    show_model: bool,
+    workspace: Workspace,
     model: model_workspace::ModelWorkspace,
 }
 
@@ -450,6 +460,23 @@ impl Studio {
             self.dirty = false;
         }
         Ok(())
+    }
+
+    fn update_pipes(&mut self, pipes: Vec<Pipe>) {
+        if self.dirty {
+            self.project.replace_pipes(pipes);
+        } else {
+            let result = self
+                .session
+                .runtime
+                .handle
+                .execute(Action::SetPipes(pipes.clone()));
+            if result.is_ok() {
+                self.project.replace_pipes(pipes);
+                self.unsaved = true;
+            }
+            self.set_error(result);
+        }
     }
 
     fn action(&mut self, action: Action) {
@@ -688,6 +715,7 @@ impl Studio {
         self.dirty = false;
         self.unsaved = false;
         self.camera = viewport::Camera::default();
+        self.process = process_ui::View::default();
         self.object_drag = None;
         Ok(())
     }
@@ -794,20 +822,7 @@ impl Studio {
             if let Some(pipes) =
                 inspector::pipes(ui, language, &self.project, &id, !snapshot.running)
             {
-                if self.dirty {
-                    self.project.pipes = pipes;
-                } else {
-                    let result = self
-                        .session
-                        .runtime
-                        .handle
-                        .execute(Action::SetPipes(pipes.clone()));
-                    if result.is_ok() {
-                        self.project.pipes = pipes;
-                        self.unsaved = true;
-                    }
-                    self.set_error(result);
-                }
+                self.update_pipes(pipes);
             }
             let prefix = format!("{id}.");
             for (tag_id, tag) in self.project.tags().range(prefix.clone()..) {
@@ -996,6 +1011,7 @@ impl Studio {
                                     self.dirty = false;
                                     self.unsaved = true;
                                     self.camera = viewport::Camera::default();
+                                    self.process = process_ui::View::default();
                                     done = true;
                                 }
                                 Err(error) => self.set_error(Err(error)),
@@ -1269,20 +1285,20 @@ impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let language = self.settings.language;
         egui::Panel::top("workspaces").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(
-                    &mut self.show_model,
-                    false,
-                    language.text("Physical testbed"),
-                );
-                ui.selectable_value(
-                    &mut self.show_model,
-                    true,
-                    language.text("Production model"),
-                );
+            ui.horizontal_wrapped(|ui| {
+                for (workspace, label) in [
+                    (Workspace::Physical, "Physical testbed"),
+                    (Workspace::Production, "Production model"),
+                    (Workspace::ProcessDiagram, "Process diagram"),
+                ] {
+                    ui.selectable_value(&mut self.workspace, workspace, language.text(label));
+                }
             });
         });
-        if self.show_model {
+        if self.workspace != Workspace::ProcessDiagram {
+            self.process.cancel_drag();
+        }
+        if self.workspace == Workspace::Production {
             egui::CentralPanel::default().show(ui, |ui| self.model.ui(ui, language, &self.project));
             return;
         }
@@ -1306,6 +1322,28 @@ impl eframe::App for Studio {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
+                if self.workspace == Workspace::ProcessDiagram {
+                    self.object_drag = None;
+                    let mut edit = self.process.show(
+                        ui,
+                        &self.project,
+                        (!self.dirty).then_some(snapshot.as_ref()),
+                        self.selection.as_deref(),
+                        !snapshot.running && self.dialog.is_none(),
+                        self.settings.language,
+                    );
+                    if edit.apply_diagram(&mut self.project) {
+                        self.unsaved = true;
+                    }
+                    if let Some(selection) = edit.selection {
+                        self.selection = selection;
+                        self.show_tags = false;
+                    }
+                    if let Some(pipes) = edit.pipes {
+                        self.update_pipes(pipes);
+                    }
+                    return;
+                }
                 let interaction = viewport::draw(
                     ui,
                     self.settings.language,
