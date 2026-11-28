@@ -197,8 +197,12 @@ pub enum InstrumentFunction {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Quantity {
     Flow,
+    MassFlow,
     Level,
     Pressure,
+    AbsolutePressure,
+    Position,
+    Power,
     Temperature,
 }
 
@@ -209,9 +213,17 @@ impl Quantity {
             "flow_l_s" | "inflow_l_s" | "outflow_l_s" | "outlet_1_l_s" | "outlet_2_l_s" => {
                 Some(Self::Flow)
             }
+            "mass_flow_g_s" | "exhaust_flow_g_s" => Some(Self::MassFlow),
             "level_pct" => Some(Self::Level),
             "pressure_kpa" => Some(Self::Pressure),
-            "temperature_c" | "liquid_temp_c" | "outlet_2_temperature_c" => Some(Self::Temperature),
+            "pressure_kpa_abs" => Some(Self::AbsolutePressure),
+            "position" => Some(Self::Position),
+            "heat_removed_w" | "heat_w" => Some(Self::Power),
+            "temperature_c"
+            | "liquid_temp_c"
+            | "outlet_2_temperature_c"
+            | "supply_temperature_c"
+            | "return_temperature_c" => Some(Self::Temperature),
             _ => None,
         }
     }

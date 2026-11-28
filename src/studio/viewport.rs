@@ -13,7 +13,11 @@ use super::{
 use crate::{
     product::{Mesh, ProductSpec},
     production::{Equipment, StaffRole},
-    project::{Part, PartKind, Pipe, Project, Value, WaterMeasurement, water_pipe_points},
+    project::{
+        Part, PartKind, Pipe, Project, Value, WaterMeasurement,
+        media::{AirDevice, GlycolDevice, Medium},
+        water_pipe_points,
+    },
     sim::Snapshot,
 };
 
@@ -344,7 +348,10 @@ impl<'a> Scene<'a> {
                     Vec3::from(at.map(|value| value as f32)),
                     Vec3::new(0.105, 0.045, 0.105),
                     Quat::from_rotation_arc(Vec3::Y, Vec3::from(outward.map(|value| value as f32))),
-                    if outlet { WATER_PIPE } else { STEEL },
+                    match part.kind.port_medium(outlet, index) {
+                        Some(Medium::Water) if !outlet => STEEL,
+                        medium => pipe_color(medium),
+                    },
                     METAL,
                     highlight,
                 );
@@ -358,15 +365,27 @@ impl<'a> Scene<'a> {
         };
         let points = points.map(|point| Vec3::from(point.map(|value| value as f32)));
         let length: f32 = points.windows(2).map(|leg| leg[0].distance(leg[1])).sum();
-        let volume_l = snapshot
-            .water_outlet_volume_l
-            .get(&(from.id.clone(), pipe.from_port))
-            .copied()
-            .unwrap_or(0.0);
-        let mut markers = PipeMarkers::new(
-            length,
-            PIPE_DIAMETER_M,
-            if from.kind.water_port_count(true) > 1 {
+        let medium = from.kind.port_medium(true, pipe.from_port);
+        let color = pipe_color(medium);
+        let key = (from.id.clone(), pipe.from_port);
+        let (rate, throughput) = if medium == Some(Medium::Air) {
+            let role = if pipe.from_port == 0 {
+                "mass_flow_g_s"
+            } else {
+                "exhaust_flow_g_s"
+            };
+            // Visual travel uses standard litres of air. PLC tags retain mass flow in g/s.
+            (
+                water_number(from, snapshot, role) / 1.204,
+                snapshot
+                    .air_outlet_mass_g
+                    .get(&key)
+                    .copied()
+                    .unwrap_or_default()
+                    / 1.204,
+            )
+        } else {
+            let rate = if from.kind.water_port_count(true) > 1 {
                 water_number(
                     from,
                     snapshot,
@@ -378,9 +397,17 @@ impl<'a> Scene<'a> {
                 )
             } else {
                 water_flow(from, snapshot)
-            },
-            volume_l,
-        );
+            };
+            (
+                rate,
+                snapshot
+                    .water_outlet_volume_l
+                    .get(&key)
+                    .copied()
+                    .unwrap_or_default(),
+            )
+        };
+        let mut markers = PipeMarkers::new(length, PIPE_DIAMETER_M, rate.abs(), throughput);
         for leg in points.windows(2) {
             let delta = leg[1] - leg[0];
             let Some(direction) = delta.try_normalize() else {
@@ -392,7 +419,7 @@ impl<'a> Scene<'a> {
                 (leg[0] + leg[1]) * 0.5,
                 Vec3::new(PIPE_DIAMETER_M, length + 0.01, PIPE_DIAMETER_M),
                 angle,
-                WATER_PIPE,
+                color,
                 POLYMER,
                 false,
             );
@@ -402,7 +429,11 @@ impl<'a> Scene<'a> {
                         leg[0] + direction * markers.next_m,
                         markers.size,
                         angle,
-                        FLOW_MARKER,
+                        if medium == Some(Medium::Water) {
+                            FLOW_MARKER
+                        } else {
+                            Color32::WHITE
+                        },
                         POLYMER,
                         false,
                     );
@@ -553,7 +584,11 @@ impl<'a> Scene<'a> {
                     );
                 }
             }
-            PartKind::Pusher { .. } => {
+            PartKind::Pusher { .. }
+            | PartKind::Air {
+                device: AirDevice::Cylinder { .. },
+                ..
+            } => {
                 let p = if preview {
                     0.0
                 } else {
@@ -1901,6 +1936,51 @@ impl<'a> Scene<'a> {
                     }
                 }
             }
+            PartKind::Glycol {
+                size: [x, y, z],
+                device,
+            } => {
+                let color = pipe_color(Some(Medium::PropyleneGlycol30));
+                match device {
+                    GlycolDevice::Buffer { .. } => {
+                        cylinder_at(self, [0.0; 3], [x, y, z], Quat::IDENTITY, color, METAL)
+                    }
+                    GlycolDevice::Pump { .. } => {
+                        cylinder_at(self, [0.0; 3], [y, x, z], along_x, DRIVE, METAL)
+                    }
+                    GlycolDevice::Cooler { .. } => {
+                        box_at(self, [0.0; 3], [x, y, z], color);
+                        for n in -3..=3 {
+                            box_at(
+                                self,
+                                [n as f32 * x / 9.0, 0.0, z * 0.51],
+                                [x * 0.045, y * 0.75, 0.025],
+                                DARK,
+                            );
+                        }
+                    }
+                }
+            }
+            PartKind::Air {
+                size: [x, y, z],
+                device,
+            } => {
+                let color = pipe_color(Some(Medium::Air));
+                match device {
+                    AirDevice::Receiver { .. } | AirDevice::Exhaust => {
+                        cylinder_at(self, [0.0; 3], [x, y, z], Quat::IDENTITY, color, METAL)
+                    }
+                    _ => {
+                        box_at(self, [0.0; 3], [x, y, z], color);
+                        box_at(
+                            self,
+                            [0.0, y * 0.52, 0.0],
+                            [x * 0.60, y * 0.12, z * 0.75],
+                            DARK,
+                        );
+                    }
+                }
+            }
             PartKind::Crate { size, .. } if preview => self.parcel(
                 center,
                 Vec3::from(product.map_or(size, |(_, spec)| spec.size)),
@@ -1911,6 +1991,14 @@ impl<'a> Scene<'a> {
             PartKind::Crate { .. } => {}
         }
         self.water_ports(part, highlight);
+    }
+}
+
+pub(super) fn pipe_color(medium: Option<Medium>) -> Color32 {
+    match medium {
+        Some(Medium::PropyleneGlycol30) => Color32::from_rgb(153, 110, 222),
+        Some(Medium::Air) => Color32::from_rgb(218, 156, 61),
+        _ => WATER_PIPE,
     }
 }
 

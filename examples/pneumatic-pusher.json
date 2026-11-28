@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "name": "Пневматический толкатель",
+  "parts": [
+    {
+      "id": "compressor",
+      "name": "Источник сжатого воздуха",
+      "kind": "air",
+      "position": [
+        -3,
+        0.32,
+        0
+      ],
+      "size": [
+        0.48,
+        0.42,
+        0.4
+      ],
+      "device": {
+        "type": "source",
+        "max_pressure_kpa_abs": 650,
+        "max_flow_g_s": 12
+      }
+    },
+    {
+      "id": "receiver",
+      "name": "Ресивер",
+      "kind": "air",
+      "position": [
+        -1.9,
+        0.45,
+        0
+      ],
+      "size": [
+        0.44,
+        0.7,
+        0.44
+      ],
+      "device": {
+        "type": "receiver",
+        "volume_l": 2,
+        "initial_pressure_kpa_abs": 101.325
+      }
+    },
+    {
+      "id": "valve",
+      "name": "Распределитель 3/2",
+      "kind": "air",
+      "position": [
+        -0.8,
+        0.34,
+        0
+      ],
+      "size": [
+        0.38,
+        0.28,
+        0.3
+      ],
+      "device": {
+        "type": "valve",
+        "supply_area_mm2": 1.4,
+        "exhaust_area_mm2": 1.8
+      }
+    },
+    {
+      "id": "exhaust",
+      "name": "Выхлоп в атмосферу",
+      "kind": "air",
+      "position": [
+        0.3,
+        0.18,
+        -1.1
+      ],
+      "size": [
+        0.24,
+        0.24,
+        0.24
+      ],
+      "device": {
+        "type": "exhaust"
+      }
+    },
+    {
+      "id": "cylinder",
+      "name": "Цилиндр с пружинным возвратом",
+      "kind": "air",
+      "position": [
+        0.5,
+        0.16,
+        0
+      ],
+      "size": [
+        0.64,
+        0.32,
+        0.44
+      ],
+      "device": {
+        "type": "cylinder",
+        "stroke": 0.45,
+        "bore_m": 0.032,
+        "dead_volume_l": 0.035,
+        "spring_preload_n": 24,
+        "spring_n_m": 150,
+        "damping_n_s_m": 95
+      }
+    },
+    {
+      "id": "parcel",
+      "name": "Коробка",
+      "kind": "crate",
+      "position": [
+        0.5,
+        0.16,
+        0.23
+      ],
+      "size": [
+        0.3,
+        0.3,
+        0.34
+      ],
+      "mass": 2.0
+    }
+  ],
+  "pipes": [
+    {
+      "from": "compressor",
+      "to": "receiver"
+    },
+    {
+      "from": "receiver",
+      "to": "valve"
+    },
+    {
+      "from": "valve",
+      "to": "cylinder"
+    },
+    {
+      "from": "valve",
+      "to": "exhaust",
+      "from_port": 1
+    }
+  ],
+  "initial_commands": {
+    "compressor.enabled": true,
+    "valve.extend": true
+  },
+  "drivers": [
+    {
+      "id": "process_modbus",
+      "enabled": false,
+      "protocol": "modbus_server",
+      "address": "127.0.0.1:1504",
+      "on_disconnect": "reset",
+      "bindings": [
+        {
+          "tag": "compressor.enabled",
+          "area": "coil",
+          "address": 0
+        },
+        {
+          "tag": "valve.extend",
+          "area": "coil",
+          "address": 1
+        },
+        {
+          "tag": "cylinder.front",
+          "area": "discrete_input",
+          "address": 0
+        },
+        {
+          "tag": "cylinder.back",
+          "area": "discrete_input",
+          "address": 1
+        },
+        {
+          "tag": "receiver.pressure_kpa_abs",
+          "area": "input_register",
+          "address": 0,
+          "scale": 10
+        },
+        {
+          "tag": "cylinder.pressure_kpa_abs",
+          "area": "input_register",
+          "address": 1,
+          "scale": 10
+        },
+        {
+          "tag": "cylinder.position",
+          "area": "input_register",
+          "address": 2,
+          "scale": 10000
+        },
+        {
+          "tag": "exhaust.mass_flow_g_s",
+          "area": "input_register",
+          "address": 3,
+          "scale": 100
+        }
+      ]
+    }
+  ]
+}

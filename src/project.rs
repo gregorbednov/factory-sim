@@ -1,3 +1,6 @@
+pub mod media;
+use media::{AirDevice, GlycolDevice, Medium};
+
 pub mod diagram;
 mod material;
 
@@ -214,6 +217,16 @@ pub enum PartKind {
         size: [f32; 3],
         conductance_w_k: f32,
         resistance: f32,
+        #[serde(default, skip_serializing_if = "Medium::is_water")]
+        secondary_medium: Medium,
+    },
+    Glycol {
+        size: [f32; 3],
+        device: GlycolDevice,
+    },
+    Air {
+        size: [f32; 3],
+        device: AirDevice,
     },
     WaterFiller {
         size: [f32; 3],
@@ -371,6 +384,18 @@ impl Part {
             PartKind::WaterFiller {
                 size: [x, y, _], ..
             } => (-0.5 * x, 0.25 * y, -1.0, 0.0),
+            PartKind::Glycol { size: [x, ..], .. } | PartKind::Air { size: [x, ..], .. } => {
+                if matches!(
+                    self.kind,
+                    PartKind::Air {
+                        device: AirDevice::Valve { .. },
+                        ..
+                    }
+                ) {
+                    z = if port == 0 { -0.08 } else { 0.08 };
+                }
+                (side * x * 0.5, 0.0, f64::from(side), 0.0)
+            }
             _ => return None,
         };
         let (sin, cos) = f64::from(self.yaw).to_radians().sin_cos();
@@ -427,6 +452,19 @@ impl PartKind {
                 }
             }
             Self::WaterHeatExchanger { .. } => 2,
+            Self::Glycol { .. } => 1,
+            Self::Air { device, .. } => match device {
+                AirDevice::Source { .. } => u8::from(outlet),
+                AirDevice::Receiver { .. } => 1,
+                AirDevice::Valve { .. } => {
+                    if outlet {
+                        2
+                    } else {
+                        1
+                    }
+                }
+                AirDevice::Cylinder { .. } | AirDevice::Exhaust => u8::from(!outlet),
+            },
             Self::HeatedTank(tank) => u8::from(tank.networked),
             Self::WaterPump { .. }
             | Self::WaterValve { .. }
@@ -435,6 +473,17 @@ impl PartKind {
             | Self::WaterHeater { .. } => 1,
             _ => 0,
         }
+    }
+
+    pub fn port_medium(&self, outlet: bool, port: u8) -> Option<Medium> {
+        (port < self.water_port_count(outlet)).then(|| match self {
+            Self::Air { .. } => Medium::Air,
+            Self::Glycol { .. } => Medium::PropyleneGlycol30,
+            Self::WaterHeatExchanger {
+                secondary_medium, ..
+            } if port == 1 => *secondary_medium,
+            _ => Medium::Water,
+        })
     }
 
     pub fn has_water_inlet(&self) -> bool {
@@ -455,7 +504,9 @@ impl PartKind {
             | Self::WaterFilter { size, .. }
             | Self::WaterHeater { size, .. }
             | Self::WaterHeatExchanger { size, .. }
-            | Self::WaterFiller { size, .. } => Some(size),
+            | Self::WaterFiller { size, .. }
+            | Self::Glycol { size, .. }
+            | Self::Air { size, .. } => Some(size),
             Self::HeatedTank(tank) => Some(tank.size),
             _ => None,
         }
@@ -520,6 +571,18 @@ impl PartKind {
             Self::WaterHeater { .. } => "Inline water heater",
             Self::WaterHeatExchanger { .. } => "Water heat exchanger",
             Self::WaterFiller { .. } => "Liquid filler",
+            Self::Glycol { device, .. } => match device {
+                GlycolDevice::Buffer { .. } => "Glycol buffer",
+                GlycolDevice::Pump { .. } => "Circulation pump",
+                GlycolDevice::Cooler { .. } => "Glycol cooler",
+            },
+            Self::Air { device, .. } => match device {
+                AirDevice::Source { .. } => "Compressed air source",
+                AirDevice::Receiver { .. } => "Air receiver",
+                AirDevice::Valve { .. } => "3/2 air valve",
+                AirDevice::Exhaust => "Air exhaust",
+                AirDevice::Cylinder { .. } => "Pneumatic cylinder",
+            },
         }
     }
 }
@@ -970,30 +1033,139 @@ impl Project {
 
     fn check_pipe(&self, pipe: &Pipe, existing: &[Pipe]) -> Result<()> {
         let (from, to) = (pipe.from.as_str(), pipe.to.as_str());
-        ensure!(from != to, "a water pipe cannot connect {from} to itself");
-        let sizes = |id, outlet| {
+        ensure!(from != to, "a pipe cannot connect {from} to itself");
+        let kind = |id| {
             self.parts
                 .iter()
                 .find(|part| part.id == id)
-                .map_or(0, |part| part.kind.water_port_count(outlet))
+                .map(|part| &part.kind)
         };
+        let origin = kind(from).with_context(|| format!("unknown pipe endpoint {from}"))?;
+        let destination = kind(to).with_context(|| format!("unknown pipe endpoint {to}"))?;
+        let medium = origin.port_medium(true, pipe.from_port).with_context(|| {
+            format!(
+                "{from} has no water outlet or other process outlet {}",
+                u16::from(pipe.from_port) + 1
+            )
+        })?;
         ensure!(
-            pipe.from_port < sizes(from, true),
-            "{from} has no water outlet {}",
-            u16::from(pipe.from_port) + 1
-        );
-        ensure!(
-            pipe.to_port < sizes(to, false),
-            "{to} has no water inlet {}",
-            u16::from(pipe.to_port) + 1
+            destination.port_medium(false, pipe.to_port) == Some(medium),
+            "incompatible pipe ports in {from} → {to}"
         );
         ensure!(
             !existing.iter().any(
                 |other| (other.from == from && other.from_port == pipe.from_port)
                     || (other.to == to && other.to_port == pipe.to_port)
             ),
-            "water port already connected in {from} → {to}"
+            "pipe port already connected in {from} → {to}"
         );
+        use {AirDevice as A, GlycolDevice as G, PartKind as K};
+        match medium {
+            Medium::Air => {
+                ensure!(
+                    match (origin, destination) {
+                        (
+                            K::Air {
+                                device: A::Source { .. },
+                                ..
+                            },
+                            K::Air {
+                                device: A::Receiver { .. },
+                                ..
+                            },
+                        )
+                        | (
+                            K::Air {
+                                device: A::Receiver { .. },
+                                ..
+                            },
+                            K::Air {
+                                device: A::Valve { .. },
+                                ..
+                            },
+                        ) => true,
+                        (
+                            K::Air {
+                                device: A::Valve { .. },
+                                ..
+                            },
+                            K::Air {
+                                device: A::Cylinder { .. },
+                                ..
+                            },
+                        ) => pipe.from_port == 0,
+                        (
+                            K::Air {
+                                device: A::Valve { .. },
+                                ..
+                            },
+                            K::Air {
+                                device: A::Exhaust, ..
+                            },
+                        ) => pipe.from_port == 1,
+                        _ => false,
+                    },
+                    "unsupported pneumatic connection {from} → {to}"
+                );
+                return Ok(());
+            }
+            Medium::PropyleneGlycol30 => {
+                ensure!(
+                    matches!(
+                        (origin, destination),
+                        (
+                            K::Glycol {
+                                device: G::Buffer { .. },
+                                ..
+                            },
+                            K::Glycol {
+                                device: G::Pump { .. },
+                                ..
+                            }
+                        ) | (
+                            K::Glycol {
+                                device: G::Pump { .. },
+                                ..
+                            },
+                            K::WaterHeatExchanger { .. }
+                        ) | (
+                            K::WaterHeatExchanger { .. },
+                            K::Glycol {
+                                device: G::Cooler { .. },
+                                ..
+                            }
+                        ) | (
+                            K::Glycol {
+                                device: G::Cooler { .. },
+                                ..
+                            },
+                            K::Glycol {
+                                device: G::Buffer { .. },
+                                ..
+                            }
+                        )
+                    ),
+                    "unsupported glycol connection {from} → {to}"
+                );
+                let mut node = to;
+                for count in 1..=existing.len() {
+                    let Some(link) = existing.iter().find(|link| {
+                        link.from == node
+                            && kind(node).and_then(|kind| kind.port_medium(true, link.from_port))
+                                == Some(medium)
+                    }) else {
+                        break;
+                    };
+                    node = &link.to;
+                    if node == from {
+                        ensure!(count == 3, "a glycol ring must have exactly four devices");
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+            Medium::Water => {}
+        }
         let mut pending = vec![to];
         let mut visited = BTreeSet::new();
         while let Some(node) = pending.pop() {
@@ -1005,7 +1177,11 @@ impl Project {
                 pending.extend(
                     existing
                         .iter()
-                        .filter(|p| p.from == node)
+                        .filter(|p| {
+                            p.from == node
+                                && kind(node).and_then(|kind| kind.port_medium(true, p.from_port))
+                                    == Some(Medium::Water)
+                        })
                         .map(|p| p.to.as_str()),
                 );
             }
@@ -1529,6 +1705,89 @@ impl Project {
                     );
                     role("dose_done", "Dose complete", Sensor, Bool(false), None);
                 }
+                PartKind::Glycol { device, .. } => match device {
+                    GlycolDevice::Buffer {
+                        initial_temperature_c,
+                        ..
+                    } => {
+                        role(
+                            "supply_temperature_c",
+                            "Glycol supply temperature (°C)",
+                            Sensor,
+                            Float(initial_temperature_c),
+                            None,
+                        );
+                        role(
+                            "return_temperature_c",
+                            "Glycol return temperature (°C)",
+                            Sensor,
+                            Float(initial_temperature_c),
+                            None,
+                        );
+                    }
+                    GlycolDevice::Pump { .. } => {
+                        role("enabled", "Enable", Actuator, Bool(false), None)
+                    }
+                    GlycolDevice::Cooler { .. } => {
+                        role("enabled", "Enable", Actuator, Bool(false), None);
+                        role(
+                            "heat_removed_w",
+                            "Heat removed (W)",
+                            Sensor,
+                            Float(0.0),
+                            None,
+                        );
+                    }
+                },
+                PartKind::Air { device, .. } => {
+                    role("mass_flow_g_s", "Mass flow (g/s)", Sensor, Float(0.0), None);
+                    match device {
+                        AirDevice::Source { .. } => {
+                            role("enabled", "Enable", Actuator, Bool(false), None)
+                        }
+                        AirDevice::Receiver {
+                            initial_pressure_kpa_abs,
+                            ..
+                        } => {
+                            role(
+                                "pressure_kpa_abs",
+                                "Absolute pressure (kPa)",
+                                Sensor,
+                                Float(initial_pressure_kpa_abs),
+                                None,
+                            );
+                        }
+                        AirDevice::Valve { .. } => {
+                            role("extend", "Extend", Actuator, Bool(false), None);
+                            role(
+                                "exhaust_flow_g_s",
+                                "Exhaust flow (g/s)",
+                                Sensor,
+                                Float(0.0),
+                                None,
+                            );
+                        }
+                        AirDevice::Cylinder { stroke, .. } => {
+                            role(
+                                "pressure_kpa_abs",
+                                "Absolute pressure (kPa)",
+                                Sensor,
+                                Float(media::ATMOSPHERE_KPA),
+                                None,
+                            );
+                            role(
+                                "position",
+                                "Stroke",
+                                Sensor,
+                                Float(0.0),
+                                Some([0.0, stroke]),
+                            );
+                            role("front", "Front limit", Sensor, Bool(false), None);
+                            role("back", "Back limit", Sensor, Bool(true), None);
+                        }
+                        AirDevice::Exhaust => {}
+                    }
+                }
                 PartKind::Crate { .. }
                 | PartKind::Barrier { .. }
                 | PartKind::FlowGuide { .. }
@@ -1536,7 +1795,12 @@ impl Project {
                 | PartKind::WaterSource { .. }
                 | PartKind::WaterDrain { .. } => {}
             }
-            if part.kind.has_water_inlet() || part.kind.has_water_outlet() {
+            if matches!(part.kind, PartKind::Glycol { .. }) {
+                role("flow_l_s", "Actual flow (L/s)", Sensor, Float(0.0), None);
+            }
+            if part.kind.port_medium(false, 0) == Some(Medium::Water)
+                || part.kind.port_medium(true, 0) == Some(Medium::Water)
+            {
                 role("flow_l_s", "Actual flow (L/s)", Sensor, Float(0.0), None);
                 role("dirt_mg_l", "Water dirt (mg/L)", Sensor, Float(0.0), None);
                 role(
@@ -1547,7 +1811,7 @@ impl Project {
                     None,
                 );
             }
-            if part.kind.water_port_count(true) > 1 {
+            if part.kind.water_port_count(true) > 1 && !matches!(part.kind, PartKind::Air { .. }) {
                 role(
                     "outlet_1_l_s",
                     "First outlet flow (L/s)",
@@ -1774,12 +2038,83 @@ impl Project {
                     size,
                     conductance_w_k,
                     resistance,
+                    secondary_medium,
                 } => {
-                    positive(&size)
+                    secondary_medium != Medium::Air
+                        && positive(&size)
                         && conductance_w_k.is_finite()
                         && conductance_w_k > 0.0
                         && resistance.is_finite()
                         && resistance >= 0.0
+                }
+                PartKind::Glycol { size, device } => {
+                    positive(&size)
+                        && match device {
+                            GlycolDevice::Buffer {
+                                volume_l,
+                                initial_temperature_c,
+                            } => {
+                                (0.001..=1e5).contains(&volume_l)
+                                    && (-10.0..=95.0).contains(&initial_temperature_c)
+                            }
+                            GlycolDevice::Pump {
+                                shutoff_head_m,
+                                max_flow_l_s,
+                            } => {
+                                (0.01..=1000.0).contains(&shutoff_head_m)
+                                    && (0.0001..=1000.0).contains(&max_flow_l_s)
+                            }
+                            GlycolDevice::Cooler {
+                                ambient_temperature_c,
+                                conductance_w_k,
+                                max_power_w,
+                            } => {
+                                (-10.0..=95.0).contains(&ambient_temperature_c)
+                                    && (0.01..=1e8).contains(&conductance_w_k)
+                                    && (0.01..=1e8).contains(&max_power_w)
+                            }
+                        }
+                }
+                PartKind::Air { size, device } => {
+                    positive(&size)
+                        && match device {
+                            AirDevice::Source {
+                                max_pressure_kpa_abs,
+                                max_flow_g_s,
+                            } => {
+                                (media::ATMOSPHERE_KPA..=10000.0).contains(&max_pressure_kpa_abs)
+                                    && (0.001..=1e5).contains(&max_flow_g_s)
+                            }
+                            AirDevice::Receiver {
+                                volume_l,
+                                initial_pressure_kpa_abs,
+                            } => {
+                                (0.001..=1e5).contains(&volume_l)
+                                    && (0.001..=10000.0).contains(&initial_pressure_kpa_abs)
+                            }
+                            AirDevice::Valve {
+                                supply_area_mm2,
+                                exhaust_area_mm2,
+                            } => [supply_area_mm2, exhaust_area_mm2]
+                                .into_iter()
+                                .all(|value| (0.0..=10000.0).contains(&value)),
+                            AirDevice::Cylinder {
+                                stroke,
+                                bore_m,
+                                dead_volume_l,
+                                spring_preload_n,
+                                spring_n_m,
+                                damping_n_s_m,
+                            } => {
+                                (0.001..=10.0).contains(&stroke)
+                                    && (0.001..=2.0).contains(&bore_m)
+                                    && (0.001..=100.0).contains(&dead_volume_l)
+                                    && [spring_preload_n, spring_n_m, damping_n_s_m]
+                                        .into_iter()
+                                        .all(|value| (0.0..=1e5).contains(&value))
+                            }
+                            AirDevice::Exhaust => true,
+                        }
                 }
                 PartKind::WaterFiller {
                     size,

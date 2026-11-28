@@ -434,6 +434,7 @@ impl View {
                 route,
                 active,
                 pipe_flow(snapshot, outlet, route.pipe.from_port),
+                outlet.kind.port_medium(true, route.pipe.from_port),
                 sheet.kind,
                 language,
                 &routes,
@@ -554,6 +555,18 @@ fn positions<'a>(
     let mut incoming: BTreeMap<_, Vec<_>> = parts.keys().map(|&id| (id, Vec::new())).collect();
     let mut outgoing = incoming.clone();
     for pipe in &project.pipes {
+        // The return pipe closes the glycol ring. The other edges determine the node columns.
+        if parts.get(pipe.from.as_str()).is_some_and(|part| {
+            matches!(
+                part.kind,
+                PartKind::Glycol {
+                    device: crate::project::media::GlycolDevice::Cooler { .. },
+                    ..
+                }
+            )
+        }) {
+            continue;
+        }
         if let Some(inputs) = incoming.get_mut(pipe.to.as_str())
             && let Some(outputs) = outgoing.get_mut(pipe.from.as_str())
         {
@@ -990,9 +1003,11 @@ impl InstrumentFunction {
 impl Quantity {
     fn letter(self) -> char {
         match self {
-            Self::Flow => 'F',
+            Self::Flow | Self::MassFlow => 'F',
             Self::Level => 'L',
-            Self::Pressure => 'P',
+            Self::Pressure | Self::AbsolutePressure => 'P',
+            Self::Position => 'Z',
+            Self::Power => 'Q',
             Self::Temperature => 'T',
         }
     }
@@ -1001,9 +1016,17 @@ impl Quantity {
         match (self, language) {
             (Self::Flow, Language::Russian) => "л/с",
             (Self::Flow, Language::English) => "L/s",
+            (Self::MassFlow, Language::Russian) => "г/с",
+            (Self::MassFlow, Language::English) => "g/s",
             (Self::Level, _) => "%",
             (Self::Pressure, Language::Russian) => "кПа",
             (Self::Pressure, Language::English) => "kPa",
+            (Self::AbsolutePressure, Language::Russian) => "кПа абс.",
+            (Self::AbsolutePressure, Language::English) => "kPa abs.",
+            (Self::Position, Language::Russian) => "м",
+            (Self::Position, Language::English) => "m",
+            (Self::Power, Language::Russian) => "Вт",
+            (Self::Power, Language::English) => "W",
             (Self::Temperature, _) => "°C",
         }
     }
@@ -1029,13 +1052,25 @@ fn draw_route(
     canvas: Canvas,
     route: &Route<'_>,
     selected: bool,
-    flow: bool,
+    flow: f32,
+    medium: Option<crate::project::media::Medium>,
     kind: DiagramKind,
     language: Language,
     routes: &[Route<'_>],
 ) {
     let points = route.points.map(|point| canvas.point(point));
-    let color = if flow { ACCENT } else { MUTE };
+    let color = match medium {
+        Some(crate::project::media::Medium::Water) | None => {
+            if flow > 0.0 {
+                ACCENT
+            } else {
+                MUTE
+            }
+        }
+        _ => {
+            super::viewport::pipe_color(medium).gamma_multiply(if flow == 0.0 { 0.65 } else { 1.0 })
+        }
+    };
     let width = if kind == DiagramKind::Functional {
         1.65
     } else if route.secondary() {
@@ -1051,13 +1086,17 @@ fn draw_route(
             draw_iso_segment(painter, canvas, [edge[0], edge[1]], route, routes, stroke);
         }
     }
-    let tip = points[6] - vec2(2.0, 0.0);
+    let (tip, direction) = if flow < 0.0 {
+        (points[0] + vec2(2.0, 0.0), 1.0)
+    } else {
+        (points[6] - vec2(2.0, 0.0), -1.0)
+    };
     let size = (8.0 * canvas.scale).clamp(4.0, 12.0);
     painter.add(Shape::convex_polygon(
         vec![
             tip,
-            tip + vec2(-size, -size * 0.49),
-            tip + vec2(-size, size * 0.49),
+            tip + vec2(direction * size, -size * 0.49),
+            tip + vec2(direction * size, size * 0.49),
         ],
         color,
         Stroke::NONE,
@@ -1190,17 +1229,24 @@ fn iso_crossings([start, end]: [Pos2; 2], route: &Route<'_>, routes: &[Route<'_>
     crossings
 }
 
-fn pipe_flow(snapshot: Option<&Snapshot>, part: &Part, port: u8) -> bool {
-    let role = match (part.kind.water_port_count(true), port) {
-        (2, 0) => "outlet_1_l_s",
-        (2, _) => "outlet_2_l_s",
-        (_, _) => "flow_l_s",
+fn pipe_flow(snapshot: Option<&Snapshot>, part: &Part, port: u8) -> f32 {
+    use crate::project::media::Medium;
+    let role = match (
+        part.kind.port_medium(true, port),
+        part.kind.water_port_count(true),
+        port,
+    ) {
+        (Some(Medium::Air), _, 0) => "mass_flow_g_s",
+        (Some(Medium::Air), _, _) => "exhaust_flow_g_s",
+        (_, 2, 0) => "outlet_1_l_s",
+        (_, 2, _) => "outlet_2_l_s",
+        _ => "flow_l_s",
     };
     snapshot
         .and_then(|snapshot| snapshot.tags.get(&format!("{}.{role}", part.id)))
-        .is_some_and(|tag| {
-            tag.quality == Quality::Good
-                && matches!(tag.value, Value::Float(flow) if flow > 0.00001)
+        .map_or(0.0, |tag| match tag.value {
+            Value::Float(flow) if tag.quality == Quality::Good && flow.abs() > 0.00001 => flow,
+            _ => 0.0,
         })
 }
 
@@ -1344,7 +1390,14 @@ fn live_value(
 ) -> Option<(String, Color32)> {
     let (precision, unit) = match Quantity::for_tag(id) {
         Some(quantity) => (
-            if quantity == Quantity::Flow { 3 } else { 1 },
+            if matches!(
+                quantity,
+                Quantity::Flow | Quantity::MassFlow | Quantity::Position
+            ) {
+                3
+            } else {
+                1
+            },
             quantity.unit(language),
         ),
         None if id.ends_with(".opening_pct") => (0, "%"),
@@ -1432,11 +1485,18 @@ fn draw_node(
             }
         }
     }
+    use crate::project::media::{AirDevice, GlycolDevice};
     match part.kind {
-        PartKind::WaterSource { .. } => {
-            line(&[(-17.0, -10.0), (18.0, 0.0), (-17.0, 10.0), (-17.0, -10.0)])
-        }
-        PartKind::WaterDrain { .. } => {
+        PartKind::WaterSource { .. }
+        | PartKind::Air {
+            device: AirDevice::Source { .. },
+            ..
+        } => line(&[(-17.0, -10.0), (18.0, 0.0), (-17.0, 10.0), (-17.0, -10.0)]),
+        PartKind::WaterDrain { .. }
+        | PartKind::Air {
+            device: AirDevice::Exhaust,
+            ..
+        } => {
             line(&[
                 (-18.0, 0.0),
                 (0.0, 0.0),
@@ -1446,11 +1506,19 @@ fn draw_node(
             ]);
             line(&[(-8.0, 15.0), (8.0, 15.0)]);
         }
-        PartKind::WaterPump { .. } if iso => {
+        PartKind::WaterPump { .. }
+        | PartKind::Glycol {
+            device: GlycolDevice::Pump { .. },
+            ..
+        } if iso => {
             painter.circle_stroke(at(0.0, 0.0), 18.0 * canvas.scale, stroke);
             line(&[(-13.0, 12.0), (11.0, -14.0)]);
         }
-        PartKind::WaterPump { .. } => {
+        PartKind::WaterPump { .. }
+        | PartKind::Glycol {
+            device: GlycolDevice::Pump { .. },
+            ..
+        } => {
             painter.circle_stroke(at(0.0, 0.0), 18.0 * canvas.scale, stroke);
             line(&[(-9.0, -9.0), (12.0, 0.0), (-9.0, 9.0), (-9.0, -9.0)]);
         }
@@ -1541,6 +1609,44 @@ fn draw_node(
                 (8.0, 15.0),
                 (0.0, 6.0),
             ]);
+        }
+        PartKind::Glycol {
+            device: GlycolDevice::Buffer { .. },
+            ..
+        }
+        | PartKind::Air {
+            device: AirDevice::Receiver { .. },
+            ..
+        } => box_outline(18.0, 13.0, 6.0 * canvas.scale),
+        PartKind::Glycol {
+            device: GlycolDevice::Cooler { .. },
+            ..
+        } => {
+            box_outline(18.0, 13.0, 0.0);
+            line(&[
+                (-18.0, 0.0),
+                (-9.0, -7.0),
+                (0.0, 7.0),
+                (9.0, -7.0),
+                (18.0, 0.0),
+            ]);
+        }
+        PartKind::Air {
+            device: AirDevice::Cylinder { .. },
+            ..
+        } => {
+            box_outline(18.0, 12.0, 0.0);
+            line(&[(-2.0, -12.0), (-2.0, 12.0)]);
+            line(&[(-2.0, 0.0), (25.0, 0.0)]);
+        }
+        PartKind::Air {
+            device: AirDevice::Valve { .. },
+            ..
+        } => {
+            box_outline(18.0, 13.0, 0.0);
+            line(&[(0.0, -13.0), (0.0, 13.0)]);
+            line(&[(-18.0, 0.0), (0.0, -9.0)]);
+            line(&[(0.0, -9.0), (18.0, 9.0)]);
         }
         _ => {}
     }

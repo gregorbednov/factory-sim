@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rapier3d::na::{DMatrix, DVector};
 
-use crate::project::{Part, PartKind, Project, water_distance, water_pipe_points};
+use crate::project::{Part, PartKind, Project, media::Medium, water_distance, water_pipe_points};
 
 const HEAT_CAPACITY: f64 = 4180.0;
 const KPA_PER_M: f64 = 9.80665;
@@ -165,13 +165,16 @@ impl Network {
         let pipes: BTreeMap<_, _> = project
             .pipes
             .iter()
+            .filter(|p| {
+                parts[p.from.as_str()].kind.port_medium(true, p.from_port) == Some(Medium::Water)
+            })
             .map(|p| ((p.from.as_str(), p.from_port), p))
             .collect();
         let mut boundaries = Vec::new();
         let mut indexes = BTreeMap::new();
         // The project validates the directed graph as acyclic. Build its parts in topological order.
         let mut indegree: BTreeMap<_, _> = parts.keys().map(|&id| (id, 0)).collect();
-        for pipe in &project.pipes {
+        for pipe in pipes.values() {
             *indegree.get_mut(pipe.to.as_str()).unwrap() += 1;
         }
         let mut ready: BTreeSet<_> = indegree
@@ -511,6 +514,7 @@ impl Network {
         command: impl Fn(&str, &str) -> f64,
         storage: impl Fn(&str) -> Storage,
         filler_limit: impl Fn(&str) -> f64,
+        glycol_supply: &BTreeMap<&str, Flow>,
     ) -> BTreeMap<String, PortFlows> {
         if dt > 0.0 {
             for (id, service) in &mut self.services {
@@ -625,9 +629,16 @@ impl Network {
             );
             for (id, &ua) in &self.exchangers {
                 let [a, b] = inputs.get(id).copied().unwrap_or_default();
-                let c_min = HEAT_CAPACITY * a.rate_l_s.min(b.rate_l_s);
+                let (b, secondary_capacity) = glycol_supply
+                    .get(id.as_str())
+                    .map_or((b, HEAT_CAPACITY), |&flow| {
+                        (flow, super::media::GLYCOL_HEAT_CAPACITY)
+                    });
+                let a_capacity = HEAT_CAPACITY * a.rate_l_s;
+                let b_capacity = secondary_capacity * b.rate_l_s;
+                let c_min = a_capacity.min(b_capacity);
                 if c_min > 0.0 {
-                    let c_max = HEAT_CAPACITY * a.rate_l_s.max(b.rate_l_s);
+                    let c_max = a_capacity.max(b_capacity);
                     let ratio = c_min / c_max;
                     let ntu = ua / c_min;
                     let effectiveness = if (1.0 - ratio).abs() < 1e-8 {
