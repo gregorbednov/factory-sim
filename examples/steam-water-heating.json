@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "name": "Нагрев воды паром",
+  "parts": [
+    {
+      "id": "water", "name": "Подача воды", "kind": "water_source",
+      "position": [-3.1, 0.45, 0], "size": [0.5, 0.9, 0.5],
+      "temperature_c": 20, "max_flow_l_s": 0.25
+    },
+    {
+      "id": "pump", "name": "Насос воды", "kind": "water_pump",
+      "position": [-1.7, 0.32, 0], "size": [0.42, 0.32, 0.32],
+      "max_flow_l_s": 0.4, "shutoff_head_m": 10
+    },
+    {
+      "id": "exchanger", "name": "Паровой теплообменник", "kind": "water_heat_exchanger",
+      "position": [0, 0.42, 0], "size": [0.7, 0.48, 0.74],
+      "conductance_w_k": 1000, "resistance": 4,
+      "secondary_medium": "steam",
+      "steam": { "pressure_kpa_abs": 300, "condensate_capacity_kg": 0.3 }
+    },
+    {
+      "id": "water_drain", "name": "Слив нагретой воды", "kind": "water_drain",
+      "position": [3.1, 0.12, 0], "size": [0.42, 0.24, 0.42], "max_flow_l_s": 0.4
+    },
+    {
+      "id": "steam_source", "name": "Источник пара", "kind": "steam",
+      "position": [-3.1, 0.58, 1.55], "size": [0.52, 0.75, 0.45],
+      "device": { "type": "source", "pressure_kpa_abs": 600, "max_flow_kg_s": 0.04 }
+    },
+    {
+      "id": "steam_valve", "name": "Паровой клапан", "kind": "steam",
+      "position": [-1.55, 0.55, 1.1], "size": [0.32, 0.32, 0.24],
+      "device": { "type": "valve", "max_flow_kg_s": 0.035 }
+    },
+    {
+      "id": "trap", "name": "Конденсатоотводчик", "kind": "steam",
+      "position": [1.45, 0.28, 1.1], "size": [0.32, 0.25, 0.27],
+      "device": { "type": "trap", "max_flow_kg_s": 0.06 }
+    },
+    {
+      "id": "receiver", "name": "Приёмник конденсата", "kind": "steam",
+      "position": [3.1, 0.32, 1.55], "size": [0.55, 0.55, 0.46],
+      "device": { "type": "receiver", "pressure_kpa_abs": 120 }
+    }
+  ],
+  "pipes": [
+    { "from": "water", "to": "pump" },
+    { "from": "pump", "to": "exchanger" },
+    { "from": "exchanger", "to": "water_drain" },
+    { "from": "steam_source", "to": "steam_valve", "resistance_per_m": 0.2 },
+    { "from": "steam_valve", "to": "exchanger", "to_port": 1, "resistance_per_m": 0.2 },
+    { "from": "exchanger", "from_port": 1, "to": "trap", "resistance_per_m": 0.2 },
+    { "from": "trap", "to": "receiver", "resistance_per_m": 0.2 }
+  ],
+  "initial_commands": {
+    "pump.target_l_s": 0.4,
+    "steam_valve.opening_pct": 55,
+    "trap.enabled": true
+  },
+  "drivers": [
+    {
+      "id": "process_modbus", "enabled": false, "protocol": "modbus_server",
+      "address": "127.0.0.1:1505", "on_disconnect": "reset",
+      "bindings": [
+        { "tag": "steam_valve.opening_pct", "area": "holding_register", "address": 0, "scale": 100 },
+        { "tag": "trap.enabled", "area": "coil", "address": 0 },
+        { "tag": "exchanger.condensate_high", "area": "discrete_input", "address": 0 },
+        { "tag": "trap.backpressure_high", "area": "discrete_input", "address": 1 },
+        { "tag": "exchanger.water_out_temperature_c", "area": "input_register", "address": 0, "scale": 100 },
+        { "tag": "exchanger.steam_pressure_kpa_abs", "area": "input_register", "address": 1, "scale": 10 },
+        { "tag": "exchanger.steam_flow_kg_s", "area": "input_register", "address": 2, "scale": 100000 },
+        { "tag": "exchanger.heat_w", "area": "input_register", "address": 3, "scale": 0.1 },
+        { "tag": "exchanger.condensate_level_pct", "area": "input_register", "address": 4, "scale": 100 },
+        { "tag": "trap.flow_kg_s", "area": "input_register", "address": 5, "scale": 100000 }
+      ]
+    }
+  ]
+}

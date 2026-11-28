@@ -7,6 +7,7 @@ mod media;
 mod media_tests;
 #[cfg(test)]
 mod process_tests;
+mod steam;
 mod thermal;
 mod transfers;
 
@@ -28,7 +29,7 @@ use crate::{
     production::{self, Emitter},
     project::{
         Direction, MaterialTerminal, Part, PartKind, Project, Tag, Value,
-        media::{AirDevice, GlycolDevice},
+        media::{AirDevice, GlycolDevice, SteamDevice},
     },
 };
 
@@ -86,6 +87,9 @@ pub struct Snapshot {
     #[cfg(any(feature = "studio", feature = "web"))]
     #[serde(skip)]
     pub water_outlet_volume_l: BTreeMap<(String, u8), f64>,
+    #[cfg(any(feature = "studio", feature = "web"))]
+    #[serde(skip)]
+    pub steam_outlet_mass_kg: BTreeMap<String, f64>,
     #[cfg(any(feature = "studio", feature = "web"))]
     #[serde(skip)]
     pub air_outlet_mass_g: BTreeMap<(String, u8), f64>,
@@ -172,8 +176,11 @@ pub struct Simulation {
     heated_tanks: BTreeMap<String, thermal::Tank>,
     water: fluid::Network,
     media: media::Media,
+    steam: steam::Steam,
     #[cfg(any(feature = "studio", feature = "web"))]
     water_outlet_volume_l: BTreeMap<(String, u8), f64>,
+    #[cfg(any(feature = "studio", feature = "web"))]
+    steam_outlet_mass_kg: BTreeMap<String, f64>,
     #[cfg(any(feature = "studio", feature = "web"))]
     air_outlet_mass_g: BTreeMap<(String, u8), f64>,
     cell_parts: Arc<[Part]>,
@@ -319,8 +326,11 @@ impl Simulation {
         let mut simulation = Self {
             water: fluid::Network::new(&project),
             media: media::Media::new(&project),
+            steam: steam::Steam::default(),
             #[cfg(any(feature = "studio", feature = "web"))]
             water_outlet_volume_l: BTreeMap::new(),
+            #[cfg(any(feature = "studio", feature = "web"))]
+            steam_outlet_mass_kg: BTreeMap::new(),
             #[cfg(any(feature = "studio", feature = "web"))]
             air_outlet_mass_g: BTreeMap::new(),
             project,
@@ -395,6 +405,7 @@ impl Simulation {
             | PartKind::WaterInstrument { size, .. }
             | PartKind::WaterHeater { size, .. }
             | PartKind::WaterHeatExchanger { size, .. }
+            | PartKind::Steam { size, .. }
             | PartKind::Glycol { size, .. }
             | PartKind::Air {
                 size,
@@ -1021,6 +1032,11 @@ impl Simulation {
             .iter()
             .map(|ring| (ring.exchanger.id.as_str(), ring.supply))
             .collect();
+        let steam_exchangers = self.steam.exchangers(
+            &self.project,
+            |id| f64::from(number(&self.tags, id, "opening_pct")),
+            |id| flag(&self.tags, id, "enabled"),
+        );
         let mut flows = self.water.solve(
             dt,
             |id, role| {
@@ -1034,7 +1050,7 @@ impl Simulation {
             },
             |id| self.heated_tanks[id].storage(),
             |id| filler_batches.get(id).map_or(0.0, |batch| batch.limit_l_s),
-            &glycol_supply,
+            (&glycol_supply, &steam_exchangers),
         );
         let mut glycol = BTreeMap::new();
         for ring in rings {
@@ -1055,9 +1071,58 @@ impl Simulation {
             glycol.insert(ring.pump.id.as_str(), (hot.rate_l_s, 0.0));
             glycol.insert(ring.cooler.id.as_str(), (hot.rate_l_s, removed));
         }
+        let mut steam_flows = BTreeMap::new();
+        let mut trap_backpressure = BTreeMap::new();
+        for (id, exchanger) in steam_exchangers {
+            let ports = flows.entry(id.to_owned()).or_default();
+            let (steam, condensate, level) = self.steam.finish(&exchanger, ports.power_w, dt);
+            ports.second_outlet = fluid::Flow {
+                rate_l_s: exchanger.condensate_l_s(condensate),
+                temperature_c: exchanger.temperature_c,
+                ..fluid::Flow::default()
+            };
+            if let Some((source, valve)) = exchanger.supply {
+                steam_flows.extend([(source, steam), (valve, steam)]);
+            }
+            if let Some((trap, receiver)) = exchanger.discharge {
+                steam_flows.extend([(trap, condensate), (receiver, condensate)]);
+                trap_backpressure.insert(trap, exchanger.backpressure_high);
+            }
+            sensors.extend([
+                (
+                    tag_id(id, "water_out_temperature_c"),
+                    Value::Float(ports.outlet.temperature_c as f32),
+                ),
+                (tag_id(id, "steam_flow_kg_s"), Value::Float(steam as f32)),
+                (
+                    tag_id(id, "condensate_flow_kg_s"),
+                    Value::Float(condensate as f32),
+                ),
+                (
+                    tag_id(id, "condensate_level_pct"),
+                    Value::Float(level as f32),
+                ),
+                (tag_id(id, "condensate_high"), Value::Bool(level >= 80.0)),
+            ]);
+        }
         for part in &self.project.parts {
             let id = &part.id;
             if matches!(part.kind, PartKind::Air { .. }) {
+                continue;
+            }
+            if let PartKind::Steam { device, .. } = part.kind {
+                let rate = steam_flows.get(id.as_str()).copied().unwrap_or_default();
+                sensors.push((tag_id(id, "flow_kg_s"), Value::Float(rate as f32)));
+                if matches!(device, SteamDevice::Trap { .. }) {
+                    sensors.push((
+                        tag_id(id, "backpressure_high"),
+                        Value::Bool(trap_backpressure.get(id.as_str()).copied().unwrap_or(true)),
+                    ));
+                }
+                #[cfg(any(feature = "studio", feature = "web"))]
+                if dt > 0.0 && rate > 0.0 && part.kind.has_water_outlet() {
+                    *self.steam_outlet_mass_kg.entry(id.clone()).or_default() += rate * dt;
+                }
                 continue;
             }
             if let PartKind::Glycol { device, .. } = part.kind {
@@ -1303,6 +1368,8 @@ impl Simulation {
             drivers: self.drivers.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]
             water_outlet_volume_l: self.water_outlet_volume_l.clone(),
+            #[cfg(any(feature = "studio", feature = "web"))]
+            steam_outlet_mass_kg: self.steam_outlet_mass_kg.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]
             air_outlet_mass_g: self.air_outlet_mass_g.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]

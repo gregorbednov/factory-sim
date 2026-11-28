@@ -198,6 +198,7 @@ pub enum InstrumentFunction {
 pub enum Quantity {
     Flow,
     MassFlow,
+    MassFlowKg,
     Level,
     Pressure,
     AbsolutePressure,
@@ -214,12 +215,14 @@ impl Quantity {
                 Some(Self::Flow)
             }
             "mass_flow_g_s" | "exhaust_flow_g_s" => Some(Self::MassFlow),
-            "level_pct" => Some(Self::Level),
+            "flow_kg_s" | "steam_flow_kg_s" | "condensate_flow_kg_s" => Some(Self::MassFlowKg),
+            "level_pct" | "condensate_level_pct" => Some(Self::Level),
             "pressure_kpa" => Some(Self::Pressure),
-            "pressure_kpa_abs" => Some(Self::AbsolutePressure),
+            "pressure_kpa_abs" | "steam_pressure_kpa_abs" => Some(Self::AbsolutePressure),
             "position" => Some(Self::Position),
             "heat_removed_w" | "heat_w" => Some(Self::Power),
             "temperature_c"
+            | "water_out_temperature_c"
             | "liquid_temp_c"
             | "outlet_2_temperature_c"
             | "supply_temperature_c"

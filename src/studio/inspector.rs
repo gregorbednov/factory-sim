@@ -5,7 +5,7 @@ use crate::{
     production::Equipment,
     project::{
         Part, PartKind, Pipe, Project, Tag, Value,
-        media::{AirDevice, GlycolDevice, Medium},
+        media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger},
     },
 };
 
@@ -456,6 +456,7 @@ pub(super) fn properties(
                 conductance_w_k,
                 resistance,
                 secondary_medium,
+                steam,
             } => {
                 changed |= dimensions(ui, size, 0.02..=1000.0);
                 changed |= parameter(
@@ -479,10 +480,10 @@ pub(super) fn properties(
                 ui.add_enabled_ui(!connected, |ui| {
                     let before = *secondary_medium;
                     egui::ComboBox::new("secondary-medium", language.text("Secondary medium"))
-                        .selected_text(language.text(if before == Medium::Water {
-                            "Water"
-                        } else {
-                            "Propylene glycol 30%"
+                        .selected_text(language.text(match before {
+                            Medium::Steam => "Steam to condensate",
+                            Medium::PropyleneGlycol30 => "Propylene glycol 30%",
+                            _ => "Water",
                         }))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
@@ -495,9 +496,61 @@ pub(super) fn properties(
                                 Medium::PropyleneGlycol30,
                                 language.text("Propylene glycol 30%"),
                             );
+                            ui.selectable_value(
+                                secondary_medium,
+                                Medium::Steam,
+                                language.text("Steam to condensate"),
+                            );
                         });
-                    changed |= before != *secondary_medium;
+                    if before != *secondary_medium {
+                        *steam = (*secondary_medium == Medium::Steam).then(SteamExchanger::default);
+                        changed = true;
+                    }
                 });
+                if let Some(steam) = steam {
+                    changed |= parameter(
+                        ui,
+                        language.text("Condensation pressure (kPa abs)"),
+                        &mut steam.pressure_kpa_abs,
+                        SteamExchanger::PRESSURE_RANGE,
+                        1.0,
+                    );
+                    changed |= parameter(
+                        ui,
+                        language.text("Condensate capacity (kg)"),
+                        &mut steam.condensate_capacity_kg,
+                        0.001..=f32::MAX,
+                        0.01,
+                    );
+                }
+            }
+            PartKind::Steam { size, device } => {
+                changed |= dimensions(ui, size, 0.02..=1000.0);
+                if let SteamDevice::Source {
+                    pressure_kpa_abs, ..
+                }
+                | SteamDevice::Receiver { pressure_kpa_abs } = device
+                {
+                    changed |= parameter(
+                        ui,
+                        language.text("Boundary pressure (kPa abs)"),
+                        pressure_kpa_abs,
+                        crate::project::media::ATMOSPHERE_KPA..=1000.0,
+                        1.0,
+                    );
+                }
+                if let SteamDevice::Source { max_flow_kg_s, .. }
+                | SteamDevice::Valve { max_flow_kg_s }
+                | SteamDevice::Trap { max_flow_kg_s } = device
+                {
+                    changed |= parameter(
+                        ui,
+                        language.text("Rated mass flow (kg/s)"),
+                        max_flow_kg_s,
+                        0.00001..=f32::MAX,
+                        0.001,
+                    );
+                }
             }
             PartKind::Glycol { size, device } => {
                 changed |= dimensions(ui, size, 0.02..=1000.0);
@@ -664,6 +717,10 @@ pub(super) fn pipes(
                 (Some(Medium::Air), false, _) => "Air inlet",
                 (Some(Medium::PropyleneGlycol30), true, _) => "Glycol outlet",
                 (Some(Medium::PropyleneGlycol30), false, _) => "Glycol inlet",
+                (Some(Medium::Steam), true, _) => "Steam outlet",
+                (Some(Medium::Steam), false, _) => "Steam inlet",
+                (Some(Medium::Condensate), true, _) => "Condensate outlet",
+                (Some(Medium::Condensate), false, _) => "Condensate inlet",
                 (_, true, _) => "Water outlet",
                 (_, false, _) => "Water inlet",
             };

@@ -53,6 +53,11 @@ pub const PROJECTS: &[Example] = &[
         title: "Pneumatic pusher",
         json: include_str!("../examples/pneumatic-pusher.json"),
     },
+    Example {
+        id: "steam-water-heating",
+        title: "Steam water heating",
+        json: include_str!("../examples/steam-water-heating.json"),
+    },
 ];
 
 #[cfg(any(feature = "studio", feature = "web"))]
@@ -65,6 +70,7 @@ pub fn project_description(id: &str) -> &'static str {
         "heated-tank" => "Control water level and temperature",
         "water-treatment-filling" => "Treat, heat and bottle water",
         "glycol-cooling" => "Cool water with a closed glycol loop",
+        "steam-water-heating" => "Heat water with steam and drain condensate",
         "pneumatic-pusher" => "Charge a receiver and operate a spring-return cylinder",
         _ => "",
     }

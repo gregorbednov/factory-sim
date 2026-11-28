@@ -1003,7 +1003,7 @@ impl InstrumentFunction {
 impl Quantity {
     fn letter(self) -> char {
         match self {
-            Self::Flow | Self::MassFlow => 'F',
+            Self::Flow | Self::MassFlow | Self::MassFlowKg => 'F',
             Self::Level => 'L',
             Self::Pressure | Self::AbsolutePressure => 'P',
             Self::Position => 'Z',
@@ -1018,6 +1018,8 @@ impl Quantity {
             (Self::Flow, Language::English) => "L/s",
             (Self::MassFlow, Language::Russian) => "г/с",
             (Self::MassFlow, Language::English) => "g/s",
+            (Self::MassFlowKg, Language::Russian) => "кг/с",
+            (Self::MassFlowKg, Language::English) => "kg/s",
             (Self::Level, _) => "%",
             (Self::Pressure, Language::Russian) => "кПа",
             (Self::Pressure, Language::English) => "kPa",
@@ -1238,6 +1240,8 @@ fn pipe_flow(snapshot: Option<&Snapshot>, part: &Part, port: u8) -> f32 {
     ) {
         (Some(Medium::Air), _, 0) => "mass_flow_g_s",
         (Some(Medium::Air), _, _) => "exhaust_flow_g_s",
+        (Some(Medium::Condensate), 2, _) => "condensate_flow_kg_s",
+        (Some(Medium::Steam | Medium::Condensate), _, _) => "flow_kg_s",
         (_, 2, 0) => "outlet_1_l_s",
         (_, 2, _) => "outlet_2_l_s",
         _ => "flow_l_s",
@@ -1392,7 +1396,7 @@ fn live_value(
         Some(quantity) => (
             if matches!(
                 quantity,
-                Quantity::Flow | Quantity::MassFlow | Quantity::Position
+                Quantity::Flow | Quantity::MassFlow | Quantity::MassFlowKg | Quantity::Position
             ) {
                 3
             } else {
@@ -1485,9 +1489,13 @@ fn draw_node(
             }
         }
     }
-    use crate::project::media::{AirDevice, GlycolDevice};
+    use crate::project::media::{AirDevice, GlycolDevice, SteamDevice};
     match part.kind {
         PartKind::WaterSource { .. }
+        | PartKind::Steam {
+            device: SteamDevice::Source { .. },
+            ..
+        }
         | PartKind::Air {
             device: AirDevice::Source { .. },
             ..
@@ -1522,7 +1530,11 @@ fn draw_node(
             painter.circle_stroke(at(0.0, 0.0), 18.0 * canvas.scale, stroke);
             line(&[(-9.0, -9.0), (12.0, 0.0), (-9.0, 9.0), (-9.0, -9.0)]);
         }
-        PartKind::WaterValve { .. } => {
+        PartKind::WaterValve { .. }
+        | PartKind::Steam {
+            device: SteamDevice::Valve { .. },
+            ..
+        } => {
             line(&[
                 (-18.0, -11.0),
                 (18.0, 11.0),
@@ -1610,7 +1622,18 @@ fn draw_node(
                 (0.0, 6.0),
             ]);
         }
-        PartKind::Glycol {
+        PartKind::Steam {
+            device: SteamDevice::Trap { .. },
+            ..
+        } => {
+            box_outline(13.0, 9.0, 2.0);
+            line(&[(-9.0, 5.0), (0.0, -5.0), (9.0, 5.0)]);
+        }
+        PartKind::Steam {
+            device: SteamDevice::Receiver { .. },
+            ..
+        }
+        | PartKind::Glycol {
             device: GlycolDevice::Buffer { .. },
             ..
         }
@@ -1682,7 +1705,11 @@ fn draw_node(
     );
     let role = match part.kind {
         PartKind::HeatedTank(_) => "level_pct",
-        PartKind::WaterValve { .. } => "opening_pct",
+        PartKind::WaterValve { .. }
+        | PartKind::Steam {
+            device: SteamDevice::Valve { .. },
+            ..
+        } => "opening_pct",
         PartKind::WaterInstrument {
             measurement: WaterMeasurement::Temperature,
             ..
