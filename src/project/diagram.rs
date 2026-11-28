@@ -5,6 +5,9 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::{Direction, Pipe, Project, Tag};
 
+mod spds;
+pub use spds::*;
+
 pub const COORDINATE_LIMIT: f32 = 1_000_000.0;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -13,6 +16,8 @@ pub struct ProcessDiagram {
     pub kind: DiagramKind,
     #[serde(skip_serializing_if = "is_default")]
     pub notation: InstrumentNotation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spds_view: Option<SpdsView>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub nodes: BTreeMap<String, DiagramNode>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -28,6 +33,7 @@ pub struct ProcessDiagram {
 struct SavedDiagram {
     kind: DiagramKind,
     notation: InstrumentNotation,
+    spds_view: Option<SpdsView>,
     nodes: BTreeMap<String, DiagramNode>,
     routes: Vec<DiagramRoute>,
     instruments: BTreeMap<String, SavedInstrument>,
@@ -73,6 +79,7 @@ impl<'de> Deserialize<'de> for ProcessDiagram {
         Ok(Self {
             kind: saved.kind,
             notation: saved.notation,
+            spds_view: saved.spds_view,
             nodes: saved.nodes,
             routes: saved.routes,
             instruments,
@@ -236,6 +243,7 @@ impl ProcessDiagram {
     pub fn is_empty(&self) -> bool {
         is_default(&self.kind)
             && is_default(&self.notation)
+            && self.spds_view.is_none()
             && self.nodes.is_empty()
             && self.routes.is_empty()
             && self.instruments.is_empty()
@@ -311,9 +319,25 @@ impl ProcessDiagram {
             .retain(|input, output| !input.starts_with(&prefix) && !output.starts_with(&prefix));
     }
 
+    pub(super) fn validate_automation(
+        project: &Project,
+        tags: &BTreeMap<String, Tag>,
+    ) -> Result<()> {
+        AutomationLoop::validate_all(&project.automation_loops, project, tags)
+    }
+
     pub(super) fn validate(&self, project: &Project, tags: &BTreeMap<String, Tag>) -> Result<()> {
         if self.is_empty() {
             return Ok(());
+        }
+        if self.spds_view.is_some() {
+            ensure!(
+                self.kind == DiagramKind::Functional
+                    && self.notation == InstrumentNotation::Gost
+                    && self.instruments.is_empty()
+                    && self.control_links.is_empty(),
+                "SPDS sheet must use the shared automation loops and GOST notation"
+            );
         }
         let water_parts: BTreeSet<_> = project
             .parts
