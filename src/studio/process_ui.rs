@@ -1,3 +1,6 @@
+#[path = "process_ui/spds.rs"]
+mod spds;
+
 #[path = "process_ui/variants.rs"]
 mod variants;
 
@@ -309,6 +312,9 @@ impl View {
         let rect = response.rect;
         let sheet = edit.diagram.as_ref().unwrap_or(current_sheet);
         let mut routes = routes(project, sheet, &layout);
+        let page = sheet
+            .spds_view
+            .map(|view| spds::Page::new(&layout, project.automation_loops.len(), view));
         if self.scale == 0.0 || std::mem::take(&mut self.fit) {
             let mut bounds = Rect::NOTHING;
             for &point in layout.values() {
@@ -317,6 +323,9 @@ impl View {
             }
             for route in &routes {
                 bounds.extend_with(route.bend);
+            }
+            if let Some(page) = &page {
+                bounds = bounds.union(page.bounds);
             }
             let scale = rect.size() / (bounds.size() + Vec2::splat(32.0));
             self.scale = scale.x.min(scale.y).clamp(0.08, 1.25);
@@ -421,8 +430,13 @@ impl View {
             route.bend = *point;
             route.points = route_points(route.points[0], route.points[6], *point);
         }
+        let page = sheet
+            .spds_view
+            .map(|view| spds::Page::new(&layout, project.automation_loops.len(), view));
         let selected = edit.selection.as_ref().map_or(selected, |id| id.as_deref());
-        if !self.hide_grid {
+        if let Some(page) = &page {
+            page.background(&painter, canvas);
+        } else if !self.hide_grid {
             draw_grid(&painter, rect, canvas);
         }
         for route in &routes {
@@ -433,14 +447,21 @@ impl View {
                 canvas,
                 route,
                 active,
-                pipe_flow(snapshot, outlet, route.pipe.from_port),
+                if page.is_some() {
+                    0.0
+                } else {
+                    pipe_flow(snapshot, outlet, route.pipe.from_port)
+                },
                 outlet.kind.port_medium(true, route.pipe.from_port),
                 sheet.kind,
                 language,
                 &routes,
+                page.is_some(),
             );
         }
-        draw_instruments(&painter, canvas, sheet, snapshot, &layout, language);
+        if page.is_none() {
+            draw_instruments(&painter, canvas, sheet, snapshot, &layout, language);
+        }
         for (id, part) in parts {
             let label = sheet
                 .nodes
@@ -461,7 +482,11 @@ impl View {
                 selected == Some(id),
                 snapshot,
                 language,
+                page.is_some(),
             );
+        }
+        if let (Some(page), Some(view)) = (&page, sheet.spds_view) {
+            page.draw(&painter, canvas, project, view, &layout, &routes, language);
         }
 
         if !ui.input(|input| input.pointer.button_down(primary))
@@ -726,7 +751,7 @@ fn node_properties(
             {
                 node.label = (!label.trim().is_empty()).then_some(label);
             }
-            if sheet.kind != DiagramKind::Functional {
+            if sheet.kind != DiagramKind::Functional || sheet.spds_view.is_some() {
                 ui.label(language.text("Equipment reference"));
                 let mut reference = node.reference.clone().unwrap_or_default();
                 if ui
@@ -755,6 +780,9 @@ fn node_properties(
         }
     }
 
+    if sheet.spds_view.is_some() {
+        return;
+    }
     let tags = project.tags();
     let prefix = format!("{}.", part.id);
     let measurements: Vec<_> = tags
@@ -1059,21 +1087,30 @@ fn draw_route(
     kind: DiagramKind,
     language: Language,
     routes: &[Route<'_>],
+    document: bool,
 ) {
     let points = route.points.map(|point| canvas.point(point));
-    let color = match medium {
-        Some(crate::project::media::Medium::Water) | None => {
-            if flow > 0.0 {
-                ACCENT
-            } else {
-                MUTE
+    let color = if document {
+        Color32::BLACK
+    } else {
+        match medium {
+            Some(crate::project::media::Medium::Water) | None => {
+                if flow > 0.0 {
+                    ACCENT
+                } else {
+                    MUTE
+                }
             }
-        }
-        _ => {
-            super::viewport::pipe_color(medium).gamma_multiply(if flow == 0.0 { 0.65 } else { 1.0 })
+            _ => super::viewport::pipe_color(medium).gamma_multiply(if flow == 0.0 {
+                0.65
+            } else {
+                1.0
+            }),
         }
     };
-    let width = if kind == DiagramKind::Functional {
+    let width = if document {
+        2.2
+    } else if kind == DiagramKind::Functional {
         1.65
     } else if route.secondary() {
         1.15
@@ -1081,7 +1118,7 @@ fn draw_route(
         2.3
     };
     let stroke = Stroke::new(width + if selected { 0.9 } else { 0.0 }, color);
-    if kind == DiagramKind::Functional {
+    if kind == DiagramKind::Functional && !document {
         painter.add(Shape::line(points.to_vec(), stroke));
     } else {
         for edge in route.points.windows(2) {
@@ -1103,7 +1140,7 @@ fn draw_route(
         color,
         Stroke::NONE,
     ));
-    if selected {
+    if selected && !document {
         painter.circle(
             canvas.point(route.bend),
             5.0,
@@ -1430,17 +1467,30 @@ fn draw_node(
     selected: bool,
     snapshot: Option<&Snapshot>,
     language: Language,
+    document: bool,
 ) {
     let at = |x, y| canvas.point(center + vec2(x, y));
     let rect = Rect::from_center_size(canvas.point(center), NODE_SIZE * canvas.scale);
-    let color = if selected { ACCENT } else { TEXT };
+    let color = if document {
+        Color32::BLACK
+    } else if selected {
+        ACCENT
+    } else {
+        TEXT
+    };
     let stroke = Stroke::new(1.6, color);
     painter.rect_filled(
         rect.shrink(1.0),
         4.0,
-        if selected { PANEL } else { BACKGROUND },
+        if document {
+            Color32::WHITE
+        } else if selected {
+            PANEL
+        } else {
+            BACKGROUND
+        },
     );
-    if selected {
+    if selected && !document {
         painter.rect_stroke(rect, 4.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
     }
 
@@ -1542,7 +1592,9 @@ fn draw_node(
                 (-18.0, 11.0),
                 (-18.0, -11.0),
             ]);
-            line(&[(0.0, 0.0), (0.0, -16.0), (-8.0, -16.0), (8.0, -16.0)]);
+            if !document {
+                line(&[(0.0, 0.0), (0.0, -16.0), (-8.0, -16.0), (8.0, -16.0)]);
+            }
         }
         PartKind::HeatedTank(_) => {
             box_outline(18.0, 21.0, 6.0 * canvas.scale);
@@ -1676,9 +1728,21 @@ fn draw_node(
     if canvas.scale < 0.26 {
         return;
     }
-    if iso {
+    if iso || document {
+        let reference_offset = if document
+            && matches!(
+                part.kind,
+                PartKind::Steam {
+                    device: SteamDevice::Valve { .. },
+                    ..
+                }
+            ) {
+            (-32.0, -42.0)
+        } else {
+            (0.0, -29.0)
+        };
         painter.text(
-            at(0.0, -29.0),
+            at(reference_offset.0, reference_offset.1),
             Align2::CENTER_BOTTOM,
             reference.unwrap_or(&part.id),
             FontId::monospace((11.5 * canvas.scale).max(7.0)),
@@ -1703,6 +1767,9 @@ fn draw_node(
         galley,
         color,
     );
+    if document {
+        return;
+    }
     let role = match part.kind {
         PartKind::HeatedTank(_) => "level_pct",
         PartKind::WaterValve { .. }

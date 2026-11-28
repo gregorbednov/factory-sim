@@ -44,7 +44,7 @@ impl Controls {
                     language,
                 ))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.active, None, language.text("Main variant"));
+                    ui.selectable_value(&mut self.active, None, name(project, "", language));
                     for (id, variant) in &project.diagram_variants {
                         ui.selectable_value(&mut self.active, Some(id.clone()), &variant.name);
                     }
@@ -143,6 +143,9 @@ impl Controls {
         language: Language,
         edit: &mut Edit,
     ) {
+        if sheet.spds_view.is_some() {
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             let mut kind = sheet.kind;
             let mut notation = sheet.notation;
@@ -168,7 +171,12 @@ impl Controls {
                     |id| name(project, id, language),
                 ))
                 .show_ui(ui, |ui| {
-                    for id in choices.filter(|&id| id != target) {
+                    for id in choices.filter(|&id| {
+                        id != target
+                            && project
+                                .diagram((!id.is_empty()).then_some(id))
+                                .is_some_and(|sheet| sheet.spds_view.is_none())
+                    }) {
                         ui.selectable_value(
                             &mut self.source,
                             Some(id.to_owned()),
@@ -235,10 +243,17 @@ impl Controls {
 }
 
 fn name<'a>(project: &'a Project, id: &str, language: Language) -> &'a str {
-    project
-        .diagram_variants
-        .get(id)
-        .map_or(language.text("Main variant"), |variant| &variant.name)
+    project.diagram_variants.get(id).map_or_else(
+        || {
+            project
+                .process_diagram
+                .spds_view
+                .map_or(language.text("Main variant"), |view| {
+                    super::spds::label(view, language)
+                })
+        },
+        |variant| &variant.name,
+    )
 }
 
 fn kind_picker(ui: &mut Ui, language: Language, kind: &mut DiagramKind) {

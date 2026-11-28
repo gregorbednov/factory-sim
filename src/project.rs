@@ -37,6 +37,8 @@ pub struct Project {
     pub process_diagram: diagram::ProcessDiagram,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub diagram_variants: BTreeMap<String, diagram::DiagramVariant>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automation_loops: Vec<diagram::AutomationLoop>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub products: BTreeMap<String, Product>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -803,6 +805,7 @@ impl Project {
             pipes: Vec::new(),
             process_diagram: Default::default(),
             diagram_variants: Default::default(),
+            automation_loops: Vec::new(),
             products: Default::default(),
             product_bom: Default::default(),
             materials: Default::default(),
@@ -1015,6 +1018,8 @@ impl Project {
         }
         self.pipes.retain(|pipe| pipe.from != id && pipe.to != id);
         self.process_diagram.remove_part(id, &self.pipes);
+        self.automation_loops
+            .retain(|circuit| !circuit.uses_part(id));
         for variant in self.diagram_variants.values_mut() {
             variant.sheet.remove_part(id, &self.pipes);
         }
@@ -2363,6 +2368,7 @@ impl Project {
             );
         }
         let tags = self.tags();
+        diagram::ProcessDiagram::validate_automation(self, &tags)?;
         self.process_diagram.validate(self, &tags)?;
         for (id, variant) in &self.diagram_variants {
             ensure!(

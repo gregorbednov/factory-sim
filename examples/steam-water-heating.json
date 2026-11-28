@@ -53,6 +53,57 @@
     { "from": "exchanger", "from_port": 1, "to": "trap", "resistance_per_m": 0.2 },
     { "from": "trap", "to": "receiver", "resistance_per_m": 0.2 }
   ],
+  "process_diagram": {
+    "spds_view": "simplified",
+    "nodes": {
+      "water": {"position": [-420, -115], "reference": "Е-1", "label": "Подача воды"},
+      "pump": {"position": [-240, -115], "reference": "Н-1", "label": "Насос воды"},
+      "exchanger": {"position": [0, -106], "reference": "ТО-1", "label": "Теплообменник"},
+      "water_drain": {"position": [420, -115], "reference": "Е-2", "label": "Нагретая вода"},
+      "steam_source": {"position": [-420, 12], "reference": "ИП-1", "label": "Подача пара"},
+      "steam_valve": {"position": [-240, 12], "reference": "КР-1", "label": "Паровой клапан"},
+      "trap": {"position": [252, 12], "reference": "КО-1", "label": "Конденсатоотводчик"},
+      "receiver": {"position": [420, 12], "reference": "Е-3", "label": "Приёмник конденсата"}
+    },
+    "routes": [
+      {"pipe": {"from": "steam_valve", "from_port": 0, "to": "exchanger", "to_port": 1}, "bend": [-115, -97]},
+      {"pipe": {"from": "exchanger", "from_port": 1, "to": "trap", "to_port": 0}, "bend": [105, 12]}
+    ]
+  },
+  "diagram_variants": {
+    "spds-expanded": {
+      "name": "ФСА СПДС · развёрнутая",
+      "sheet": {
+        "spds_view": "expanded",
+        "nodes": {
+          "water": {"position": [-420, -115], "reference": "Е-1", "label": "Подача воды"},
+          "pump": {"position": [-240, -115], "reference": "Н-1", "label": "Насос воды"},
+          "exchanger": {"position": [0, -106], "reference": "ТО-1", "label": "Теплообменник"},
+          "water_drain": {"position": [420, -115], "reference": "Е-2", "label": "Нагретая вода"},
+          "steam_source": {"position": [-420, 12], "reference": "ИП-1", "label": "Подача пара"},
+          "steam_valve": {"position": [-240, 12], "reference": "КР-1", "label": "Паровой клапан"},
+          "trap": {"position": [252, 12], "reference": "КО-1", "label": "Конденсатоотводчик"},
+          "receiver": {"position": [420, 12], "reference": "Е-3", "label": "Приёмник конденсата"}
+        },
+        "routes": [
+          {"pipe": {"from": "steam_valve", "from_port": 0, "to": "exchanger", "to_port": 1}, "bend": [-115, -97]},
+          {"pipe": {"from": "exchanger", "from_port": 1, "to": "trap", "to_port": 0}, "bend": [105, 12]}
+        ]
+      }
+    }
+  },
+  "automation_loops": [
+    {
+      "number": 1,
+      "measurement": {"tag": "exchanger.water_out_temperature_c", "point": {"type": "outlet", "port": 0}, "working_max": 95},
+      "function": {"type": "temperature_control", "command_tag": "steam_valve.opening_pct"}
+    },
+    {
+      "number": 2,
+      "measurement": {"tag": "exchanger.condensate_level_pct", "point": {"type": "vessel"}, "working_max": 100},
+      "function": {"type": "high_level_alarm", "alarm_tag": "exchanger.condensate_high", "threshold_pct": 80}
+    }
+  ],
   "initial_commands": {
     "pump.target_l_s": 0.4,
     "steam_valve.opening_pct": 55,
