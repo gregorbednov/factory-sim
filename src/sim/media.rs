@@ -20,14 +20,14 @@ pub(super) struct Media {
     air_mass: BTreeMap<String, f64>,
 }
 
-struct Connections<'a> {
-    parts: BTreeMap<&'a str, &'a Part>,
+pub(super) struct Connections<'a> {
+    pub(super) parts: BTreeMap<&'a str, &'a Part>,
     outgoing: BTreeMap<(&'a str, u8), &'a Pipe>,
     incoming: BTreeMap<&'a str, &'a Pipe>,
 }
 
 impl<'a> Connections<'a> {
-    fn new(project: &'a Project) -> Self {
+    pub(super) fn new(project: &'a Project) -> Self {
         let parts: BTreeMap<_, _> = project
             .parts
             .iter()
@@ -50,12 +50,12 @@ impl<'a> Connections<'a> {
         }
     }
 
-    fn next(&self, part: &Part, port: u8) -> Option<(&'a Part, &'a Pipe)> {
+    pub(super) fn next(&self, part: &Part, port: u8) -> Option<(&'a Part, &'a Pipe)> {
         let pipe = *self.outgoing.get(&(part.id.as_str(), port))?;
         Some((self.parts[pipe.to.as_str()], pipe))
     }
 
-    fn resistance(&self, pipe: &Pipe) -> f64 {
+    pub(super) fn resistance(&self, pipe: &Pipe) -> f64 {
         let points = water_pipe_points(
             self.parts[pipe.from.as_str()],
             pipe.from_port,

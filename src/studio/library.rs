@@ -13,7 +13,7 @@ use crate::{
     project::{
         HeatedTank, Part, PartKind, Project, default_drain_flow, default_open_valve_resistance,
         default_pump_head,
-        media::{ATMOSPHERE_KPA, AirDevice, GlycolDevice, Medium},
+        media::{ATMOSPHERE_KPA, AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger},
     },
     sim::Snapshot,
 };
@@ -82,6 +82,39 @@ pub(super) fn presets() -> impl Iterator<Item = PartKind> {
                 conductance_w_k: 1000.0,
                 resistance: 8.0,
                 secondary_medium: Medium::Water,
+                steam: None,
+            },
+            PartKind::Steam {
+                size: [0.52, 0.75, 0.45],
+                device: SteamDevice::Source {
+                    pressure_kpa_abs: 600.0,
+                    max_flow_kg_s: 0.040,
+                },
+            },
+            PartKind::Steam {
+                size: [0.32, 0.32, 0.24],
+                device: SteamDevice::Valve {
+                    max_flow_kg_s: 0.035,
+                },
+            },
+            PartKind::Steam {
+                size: [0.32, 0.25, 0.27],
+                device: SteamDevice::Trap {
+                    max_flow_kg_s: 0.060,
+                },
+            },
+            PartKind::Steam {
+                size: [0.55, 0.55, 0.46],
+                device: SteamDevice::Receiver {
+                    pressure_kpa_abs: 120.0,
+                },
+            },
+            PartKind::WaterHeatExchanger {
+                size: [0.50, 0.42, 0.48],
+                conductance_w_k: 1000.0,
+                resistance: 8.0,
+                secondary_medium: Medium::Steam,
+                steam: Some(SteamExchanger::default()),
             },
             PartKind::Glycol {
                 size: [0.46, 0.68, 0.46],
@@ -273,10 +306,11 @@ pub(super) enum Category {
     Glycol,
     Pneumatics,
     Products,
+    Steam,
 }
 
 impl Category {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Transport,
         Self::Sensors,
         Self::Flow,
@@ -286,6 +320,7 @@ impl Category {
         Self::Products,
         Self::Glycol,
         Self::Pneumatics,
+        Self::Steam,
     ];
 
     #[cfg(feature = "studio")]
@@ -299,12 +334,16 @@ impl Category {
             Self::Water => "Water circuit",
             Self::Glycol => "Glycol circuit",
             Self::Pneumatics => "Pneumatics",
+            Self::Steam => "Steam and condensate",
             Self::Products => "Products",
         }
     }
 
     fn for_part(kind: &PartKind) -> Self {
         match kind {
+            PartKind::Steam { .. } | PartKind::WaterHeatExchanger { steam: Some(_), .. } => {
+                Self::Steam
+            }
             PartKind::Conveyor { .. } => Self::Transport,
             PartKind::Equipment { equipment, .. } => match equipment {
                 Equipment::Roller

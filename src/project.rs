@@ -1,5 +1,5 @@
 pub mod media;
-use media::{AirDevice, GlycolDevice, Medium};
+use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
 pub mod diagram;
 mod material;
@@ -219,6 +219,12 @@ pub enum PartKind {
         resistance: f32,
         #[serde(default, skip_serializing_if = "Medium::is_water")]
         secondary_medium: Medium,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steam: Option<SteamExchanger>,
+    },
+    Steam {
+        size: [f32; 3],
+        device: SteamDevice,
     },
     Glycol {
         size: [f32; 3],
@@ -384,7 +390,9 @@ impl Part {
             PartKind::WaterFiller {
                 size: [x, y, _], ..
             } => (-0.5 * x, 0.25 * y, -1.0, 0.0),
-            PartKind::Glycol { size: [x, ..], .. } | PartKind::Air { size: [x, ..], .. } => {
+            PartKind::Steam { size: [x, ..], .. }
+            | PartKind::Glycol { size: [x, ..], .. }
+            | PartKind::Air { size: [x, ..], .. } => {
                 if matches!(
                     self.kind,
                     PartKind::Air {
@@ -453,6 +461,7 @@ impl PartKind {
             }
             Self::WaterHeatExchanger { .. } => 2,
             Self::Glycol { .. } => 1,
+            Self::Steam { device, .. } => u8::from(device.port(outlet).is_some()),
             Self::Air { device, .. } => match device {
                 AirDevice::Source { .. } => u8::from(outlet),
                 AirDevice::Receiver { .. } => 1,
@@ -478,6 +487,11 @@ impl PartKind {
     pub fn port_medium(&self, outlet: bool, port: u8) -> Option<Medium> {
         (port < self.water_port_count(outlet)).then(|| match self {
             Self::Air { .. } => Medium::Air,
+            Self::Steam { device, .. } => device.port(outlet).unwrap(),
+            Self::WaterHeatExchanger {
+                secondary_medium: Medium::Steam,
+                ..
+            } if port == 1 && outlet => Medium::Condensate,
             Self::Glycol { .. } => Medium::PropyleneGlycol30,
             Self::WaterHeatExchanger {
                 secondary_medium, ..
@@ -505,6 +519,7 @@ impl PartKind {
             | Self::WaterHeater { size, .. }
             | Self::WaterHeatExchanger { size, .. }
             | Self::WaterFiller { size, .. }
+            | Self::Steam { size, .. }
             | Self::Glycol { size, .. }
             | Self::Air { size, .. } => Some(size),
             Self::HeatedTank(tank) => Some(tank.size),
@@ -569,8 +584,15 @@ impl PartKind {
             },
             Self::WaterFilter { .. } => "Water filter",
             Self::WaterHeater { .. } => "Inline water heater",
+            Self::WaterHeatExchanger { steam: Some(_), .. } => "Steam heat exchanger",
             Self::WaterHeatExchanger { .. } => "Water heat exchanger",
             Self::WaterFiller { .. } => "Liquid filler",
+            Self::Steam { device, .. } => match device {
+                SteamDevice::Source { .. } => "Steam source",
+                SteamDevice::Valve { .. } => "Steam control valve",
+                SteamDevice::Trap { .. } => "Steam trap",
+                SteamDevice::Receiver { .. } => "Condensate receiver",
+            },
             Self::Glycol { device, .. } => match device {
                 GlycolDevice::Buffer { .. } => "Glycol buffer",
                 GlycolDevice::Pump { .. } => "Circulation pump",
@@ -1059,8 +1081,48 @@ impl Project {
             ),
             "pipe port already connected in {from} → {to}"
         );
-        use {AirDevice as A, GlycolDevice as G, PartKind as K};
+        use {AirDevice as A, GlycolDevice as G, PartKind as K, SteamDevice as S};
         match medium {
+            Medium::Steam | Medium::Condensate => {
+                ensure!(
+                    matches!(
+                        (origin, destination),
+                        (
+                            K::Steam {
+                                device: S::Source { .. },
+                                ..
+                            },
+                            K::Steam {
+                                device: S::Valve { .. },
+                                ..
+                            }
+                        ) | (
+                            K::Steam {
+                                device: S::Valve { .. },
+                                ..
+                            },
+                            K::WaterHeatExchanger { .. }
+                        ) | (
+                            K::WaterHeatExchanger { .. },
+                            K::Steam {
+                                device: S::Trap { .. },
+                                ..
+                            }
+                        ) | (
+                            K::Steam {
+                                device: S::Trap { .. },
+                                ..
+                            },
+                            K::Steam {
+                                device: S::Receiver { .. },
+                                ..
+                            }
+                        )
+                    ),
+                    "unsupported steam circuit connection {from} → {to}"
+                );
+                return Ok(());
+            }
             Medium::Air => {
                 ensure!(
                     match (origin, destination) {
@@ -1657,10 +1719,40 @@ impl Project {
                         Some([0.0, max_power_w]),
                     );
                 }
-                PartKind::WaterHeatExchanger { .. } => {
+                PartKind::WaterHeatExchanger { steam, .. } => {
+                    if let Some(config) = steam {
+                        for (id, label, initial) in [
+                            (
+                                "water_out_temperature_c",
+                                "Water outlet temperature (°C)",
+                                0.0,
+                            ),
+                            (
+                                "steam_pressure_kpa_abs",
+                                "Condensation pressure (kPa abs)",
+                                config.pressure_kpa_abs,
+                            ),
+                            ("steam_flow_kg_s", "Steam flow (kg/s)", 0.0),
+                            ("condensate_flow_kg_s", "Condensate flow (kg/s)", 0.0),
+                            ("condensate_level_pct", "Condensate level (%)", 0.0),
+                        ] {
+                            role(id, label, Sensor, Float(initial), None);
+                        }
+                        role(
+                            "condensate_high",
+                            "Condensate level high",
+                            Sensor,
+                            Bool(false),
+                            None,
+                        );
+                    }
                     role(
                         "heat_w",
-                        "Heat to second circuit (W)",
+                        if steam.is_some() {
+                            "Water heating (W)"
+                        } else {
+                            "Heat to second circuit (W)"
+                        },
                         Sensor,
                         Float(0.0),
                         None,
@@ -1704,6 +1796,35 @@ impl Project {
                         None,
                     );
                     role("dose_done", "Dose complete", Sensor, Bool(false), None);
+                }
+                PartKind::Steam { device, .. } => {
+                    match device {
+                        SteamDevice::Valve { .. } => role(
+                            "opening_pct",
+                            "Valve opening (%)",
+                            Actuator,
+                            Float(0.0),
+                            Some([0.0, 100.0]),
+                        ),
+                        SteamDevice::Trap { .. } => {
+                            role(
+                                "enabled",
+                                "Condensate drain enabled",
+                                Actuator,
+                                Bool(true),
+                                None,
+                            );
+                            role(
+                                "backpressure_high",
+                                "Insufficient drain pressure difference",
+                                Sensor,
+                                Bool(false),
+                                None,
+                            );
+                        }
+                        _ => {}
+                    }
+                    role("flow_kg_s", "Mass flow (kg/s)", Sensor, Float(0.0), None);
                 }
                 PartKind::Glycol { device, .. } => match device {
                     GlycolDevice::Buffer {
@@ -2039,14 +2160,19 @@ impl Project {
                     conductance_w_k,
                     resistance,
                     secondary_medium,
+                    steam,
                 } => {
-                    secondary_medium != Medium::Air
-                        && positive(&size)
+                    (match secondary_medium {
+                        Medium::Water | Medium::PropyleneGlycol30 => steam.is_none(),
+                        Medium::Steam => steam.is_some_and(SteamExchanger::valid),
+                        _ => false,
+                    }) && positive(&size)
                         && conductance_w_k.is_finite()
                         && conductance_w_k > 0.0
                         && resistance.is_finite()
                         && resistance >= 0.0
                 }
+                PartKind::Steam { size, device } => positive(&size) && device.valid(),
                 PartKind::Glycol { size, device } => {
                     positive(&size)
                         && match device {

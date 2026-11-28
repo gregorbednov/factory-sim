@@ -15,7 +15,7 @@ use crate::{
     production::{Equipment, StaffRole},
     project::{
         Part, PartKind, Pipe, Project, Value, WaterMeasurement,
-        media::{AirDevice, GlycolDevice, Medium},
+        media::{AirDevice, GlycolDevice, Medium, SteamDevice},
         water_pipe_points,
     },
     sim::Snapshot,
@@ -383,6 +383,22 @@ impl<'a> Scene<'a> {
                     .copied()
                     .unwrap_or_default()
                     / 1.204,
+            )
+        } else if matches!(from.kind, PartKind::Steam { .. }) {
+            // Keep steam markers readable at the default camera scale. PLC tags use kg/s.
+            let visual_l_per_kg = if medium == Some(Medium::Steam) {
+                10.0
+            } else {
+                1.0
+            };
+            (
+                water_number(from, snapshot, "flow_kg_s") * visual_l_per_kg,
+                snapshot
+                    .steam_outlet_mass_kg
+                    .get(&from.id)
+                    .copied()
+                    .unwrap_or_default()
+                    * f64::from(visual_l_per_kg),
             )
         } else {
             let rate = if from.kind.water_port_count(true) > 1 {
@@ -1677,13 +1693,27 @@ impl<'a> Scene<'a> {
                 }
             }
             PartKind::WaterHeatExchanger {
-                size: [x, y, z], ..
+                size: [x, y, z],
+                steam,
+                ..
             } => {
                 for left in [-0.34, -0.17, 0.0, 0.17, 0.34] {
                     box_at(self, [x * left, 0.0, 0.0], [x * 0.12, y, z], STEEL);
                 }
                 box_at(self, [-0.46 * x, 0.0, 0.0], [x * 0.08, y * 0.86, z], DRIVE);
                 box_at(self, [0.46 * x, 0.0, 0.0], [x * 0.08, y * 0.86, z], DRIVE);
+                if steam.is_some() {
+                    let fraction = water_number(part, snapshot, "condensate_level_pct") / 100.0;
+                    box_at(self, [0.0, 0.0, z * 0.52], [x * 0.17, y * 0.9, 0.028], DARK);
+                    if fraction > 0.0 {
+                        box_at(
+                            self,
+                            [0.0, y * (fraction - 1.0) * 0.45, z * 0.55],
+                            [x * 0.12, y * 0.9 * fraction, 0.018],
+                            pipe_color(Some(Medium::Condensate)),
+                        );
+                    }
+                }
             }
             PartKind::WaterFiller {
                 size: [x, y, z], ..
@@ -1936,6 +1966,24 @@ impl<'a> Scene<'a> {
                     }
                 }
             }
+            PartKind::Steam {
+                size: [x, y, z],
+                device,
+            } => {
+                let color = pipe_color(device.port(true).or(device.port(false)));
+                match device {
+                    SteamDevice::Valve { .. } | SteamDevice::Trap { .. } => {
+                        cylinder_at(self, [0.0; 3], [y * 0.75, x, z], along_x, color, METAL);
+                        box_at(
+                            self,
+                            [0.0, y * 0.39, 0.0],
+                            [x * 0.45, y * 0.28, z * 0.72],
+                            DARK,
+                        );
+                    }
+                    _ => cylinder_at(self, [0.0; 3], [x, y, z], Quat::IDENTITY, color, METAL),
+                }
+            }
             PartKind::Glycol {
                 size: [x, y, z],
                 device,
@@ -1998,6 +2046,8 @@ pub(super) fn pipe_color(medium: Option<Medium>) -> Color32 {
     match medium {
         Some(Medium::PropyleneGlycol30) => Color32::from_rgb(153, 110, 222),
         Some(Medium::Air) => Color32::from_rgb(218, 156, 61),
+        Some(Medium::Steam) => Color32::from_rgb(221, 105, 86),
+        Some(Medium::Condensate) => Color32::from_rgb(67, 182, 158),
         _ => WATER_PIPE,
     }
 }

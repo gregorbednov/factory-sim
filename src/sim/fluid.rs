@@ -514,8 +514,12 @@ impl Network {
         command: impl Fn(&str, &str) -> f64,
         storage: impl Fn(&str) -> Storage,
         filler_limit: impl Fn(&str) -> f64,
-        glycol_supply: &BTreeMap<&str, Flow>,
+        secondary: (
+            &BTreeMap<&str, Flow>,
+            &BTreeMap<&str, super::steam::Exchanger<'_>>,
+        ),
     ) -> BTreeMap<String, PortFlows> {
+        let (glycol_supply, steam) = secondary;
         if dt > 0.0 {
             for (id, service) in &mut self.services {
                 let reset = command(id, "reset_fault") > 0.0 || command(id, "replace") > 0.0;
@@ -624,17 +628,21 @@ impl Network {
                 &command,
                 &storage,
                 &BTreeMap::new(),
+                steam,
                 &mut inputs,
                 false,
             );
             for (id, &ua) in &self.exchangers {
                 let [a, b] = inputs.get(id).copied().unwrap_or_default();
+                if steam.contains_key(id.as_str()) {
+                    continue;
+                }
+                let a_capacity = HEAT_CAPACITY * a.rate_l_s;
                 let (b, secondary_capacity) = glycol_supply
                     .get(id.as_str())
                     .map_or((b, HEAT_CAPACITY), |&flow| {
                         (flow, super::media::GLYCOL_HEAT_CAPACITY)
                     });
-                let a_capacity = HEAT_CAPACITY * a.rate_l_s;
                 let b_capacity = secondary_capacity * b.rate_l_s;
                 let c_min = a_capacity.min(b_capacity);
                 if c_min > 0.0 {
@@ -661,6 +669,7 @@ impl Network {
             &command,
             &storage,
             &transfer,
+            steam,
             &mut BTreeMap::new(),
             true,
         )
@@ -675,6 +684,7 @@ impl Network {
         command: &impl Fn(&str, &str) -> f64,
         storage: &impl Fn(&str) -> Storage,
         transfer: &BTreeMap<String, f64>,
+        steam: &BTreeMap<&str, super::steam::Exchanger<'_>>,
         exchanger_inputs: &mut BTreeMap<String, [Flow; 2]>,
         publish: bool,
     ) -> BTreeMap<String, PortFlows> {
@@ -753,6 +763,23 @@ impl Network {
                             .min((95.0 - flow.temperature_c).max(0.0) * HEAT_CAPACITY * rate_l_s);
                         flow.temperature_c += heating / (HEAT_CAPACITY * rate_l_s);
                         heating
+                    }
+                    PartKind::WaterHeatExchanger {
+                        conductance_w_k,
+                        steam: Some(_),
+                        ..
+                    } => {
+                        let water_capacity = HEAT_CAPACITY * rate_l_s;
+                        let heat = steam[device.id.as_str()].heat_w(
+                            f64::from(conductance_w_k),
+                            water_capacity,
+                            flow.temperature_c,
+                            dt,
+                        );
+                        if water_capacity > 0.0 {
+                            flow.temperature_c += heat / water_capacity;
+                        }
+                        heat
                     }
                     PartKind::WaterHeatExchanger { .. } => {
                         if !publish {
