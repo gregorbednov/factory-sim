@@ -286,7 +286,7 @@ pub fn replay_assignment(
         progress,
         |sim| {
             sim.start_transfer_trace();
-            sim.lock_handoff(&handoff.instance, &handoff.from_node, &handoff.to_node);
+            sim.lock_handoff(&handoff.instance, handoff.sender(), handoff.receiver());
         },
         |sim| {
             let trace = sim.finish_transfer_trace();

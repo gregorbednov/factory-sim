@@ -20,6 +20,28 @@ use crate::{
 #[path = "thumbnail.rs"]
 mod thumbnail;
 
+pub(super) fn project_thumbnail(
+    project: &Project,
+    snapshot: &Snapshot,
+) -> eframe::egui::ColorImage {
+    let mut scene = Scene::default();
+    for part in &project.parts {
+        scene.part(project, part, snapshot, false, true);
+    }
+    let parts: BTreeMap<_, _> = project
+        .parts
+        .iter()
+        .map(|part| (part.id.as_str(), part))
+        .collect();
+    for pipe in &project.pipes {
+        if let (Some(from), Some(to)) = (parts.get(pipe.from.as_str()), parts.get(pipe.to.as_str()))
+        {
+            scene.water_pipe(pipe, from, to, snapshot);
+        }
+    }
+    thumbnail::render(&scene)
+}
+
 pub(super) fn part_thumbnail(
     project: &Project,
     part: &Part,
@@ -2098,6 +2120,7 @@ pub fn draw(
     }
     let primary = egui::PointerButton::Primary;
     if response.clicked_by(primary) {
+        response.request_focus();
         let nearest = response
             .interact_pointer_pos()
             .and_then(|pos| pick(project, snapshot, preview, view, pos));

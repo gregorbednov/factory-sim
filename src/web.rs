@@ -3,6 +3,7 @@
 mod des;
 mod exchange;
 mod experiment;
+mod history;
 
 #[path = "studio/editor_ui.rs"]
 mod editor_ui;
@@ -30,64 +31,150 @@ mod snap;
 #[path = "studio/viewport.rs"]
 mod viewport;
 
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
 use eframe::egui;
 use egui::Context;
 use wasm_bindgen::prelude::*;
 
+use editor_ui::{PanelVisibility, SidePanel};
 use i18n::Language;
 use production::Equipment;
 use project::{Direction, Part, PartKind, Pipe, Project, Value};
 use sim::{HZ, Simulation, Snapshot};
 use viewport::{Camera, ObjectDrag};
 
-enum Dialog {
-    Production { json: String, error: Option<String> },
-    Settings,
+#[derive(Clone)]
+enum EditSnapshot {
+    Scene(Project),
+    Model(String),
+}
+
+#[wasm_bindgen]
+pub struct BrowserHistory(Rc<RefCell<history::History<EditSnapshot>>>);
+
+#[wasm_bindgen]
+impl BrowserHistory {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self(Rc::new(RefCell::new(history::History::default())))
+    }
+
+    pub fn share(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    pub fn clear(&self) {
+        *self.0.borrow_mut() = history::History::default();
+    }
+
+    pub fn can_step(&self, redo: bool) -> bool {
+        self.0.borrow().can_step(redo)
+    }
+
+    pub fn record_model(&self, before: String, after: String) {
+        if before != after {
+            self.0
+                .borrow_mut()
+                .record(EditSnapshot::Model(before), EditSnapshot::Model(after));
+        }
+    }
+
+    pub fn record_scene(&self, before: &str, after: &str) -> Result<(), JsValue> {
+        let before = serde_json::from_str(before).map_err(js_error)?;
+        let after = serde_json::from_str(after).map_err(js_error)?;
+        self.0
+            .borrow_mut()
+            .record(EditSnapshot::Scene(before), EditSnapshot::Scene(after));
+        Ok(())
+    }
+
+    pub fn step(&self, redo: bool) -> Result<Option<String>, JsValue> {
+        self.0
+            .borrow_mut()
+            .step(redo)
+            .map(|state| match state {
+                EditSnapshot::Scene(project) => Ok(
+                    serde_json::json!({"scene": project.to_json().map_err(js_error)?}).to_string(),
+                ),
+                EditSnapshot::Model(scenario) => {
+                    Ok(serde_json::json!({"model": scenario}).to_string())
+                }
+            })
+            .transpose()
+    }
+}
+
+#[derive(Default)]
+struct DocumentView {
+    camera: Camera,
+    process: process_ui::View,
+    object_drag: Option<ObjectDrag>,
 }
 
 struct Demo {
+    view: Rc<RefCell<DocumentView>>,
     sim: Simulation,
+    history: BrowserHistory,
+    history_base: Project,
+    scene_changed: bool,
     draft: Option<Project>,
     show_process_diagram: bool,
+    diagram_tools: Vec<process_ui::Tool>,
+    diagram_sheets_visible: bool,
+    diagram_grid_visible: bool,
+    diagram_panel: Option<&'static str>,
     unsaved: bool,
-    dialog: Option<Dialog>,
-    scene_open: bool,
-    import_requested: bool,
+    panels: [PanelVisibility; 2],
+    drawer: [Option<SidePanel>; 2],
+    compact: bool,
     reset_view: bool,
     library: Option<library::Library>,
     selection: Option<String>,
-    inspector_open: bool,
+    clipboard: Option<crate::project::PartCopy>,
     show_tags: bool,
     tag_error: Option<String>,
     snapshot: Snapshot,
     context: Context,
     last_frame: Option<f64>,
     pending_ticks: f64,
+    playback_speed: f64,
 }
 
 impl Demo {
-    fn new(project: Project) -> anyhow::Result<Self> {
-        let sim = Simulation::new(project)?;
+    fn new(project: Project, history: BrowserHistory) -> anyhow::Result<Self> {
+        let sim = Simulation::new(project.clone())?;
         Ok(Self {
+            view: Rc::new(RefCell::new(DocumentView::default())),
             snapshot: sim.snapshot(),
             sim,
+            history,
+            history_base: project,
+            scene_changed: false,
             draft: None,
             show_process_diagram: false,
+            diagram_tools: Vec::new(),
+            diagram_sheets_visible: false,
+            diagram_grid_visible: true,
+            diagram_panel: None,
             unsaved: false,
-            dialog: None,
-            scene_open: false,
-            import_requested: false,
+            panels: [PanelVisibility::default(); 2],
+            drawer: [None; 2],
+            compact: false,
             reset_view: false,
             library: None,
             selection: None,
-            inspector_open: true,
+            clipboard: None,
             show_tags: false,
             tag_error: None,
             context: Context::default(),
             last_frame: None,
             pending_ticks: 0.0,
+            playback_speed: 1.0,
         })
     }
 
@@ -104,23 +191,43 @@ impl Demo {
         Ok(())
     }
 
-    fn edit(&mut self) -> &mut Project {
+    fn mark_scene_changed(&mut self) {
         self.unsaved = true;
+        self.scene_changed = true;
+    }
+
+    fn record_scene_history(&mut self) {
+        if self.scene_changed {
+            self.scene_changed = false;
+            let after = self.project().clone();
+            let before = std::mem::replace(&mut self.history_base, after.clone());
+            self.history
+                .0
+                .borrow_mut()
+                .record(EditSnapshot::Scene(before), EditSnapshot::Scene(after));
+        }
+    }
+
+    fn edit(&mut self) -> &mut Project {
+        self.mark_scene_changed();
         self.draft.get_or_insert_with(|| self.sim.project.clone())
     }
 
     fn update_diagram(&mut self, edit: &mut process_ui::Edit) {
         let project = self.draft.as_mut().unwrap_or(&mut self.sim.project);
-        self.unsaved |= edit.apply_diagram(project);
+        if edit.apply_diagram(project) {
+            self.mark_scene_changed();
+        }
     }
 
     fn update_pipes(&mut self, pipes: Vec<Pipe>) {
         if let Some(project) = &mut self.draft {
             project.replace_pipes(pipes);
+            self.mark_scene_changed();
         } else {
             match self.sim.set_pipes(pipes) {
                 Ok(()) => {
-                    self.unsaved = true;
+                    self.mark_scene_changed();
                     self.tag_error = None;
                     self.refresh();
                 }
@@ -134,7 +241,7 @@ impl Demo {
         let project = self.edit();
         let (serial, id) = (1..)
             .map(|serial| (serial, format!("part-{serial}")))
-            .find(|(_, id)| project.parts.iter().all(|part| part.id != *id))
+            .find(|(_, id)| !project.part_id_reserved(id))
             .unwrap();
         let y = entry.height(project);
         let [x, z] = at.unwrap_or([
@@ -167,13 +274,69 @@ impl Demo {
             position: [x, y, z],
             yaw: 0.0,
             product: entry.product,
+            accumulator_capacity: None,
             kind: entry.kind,
         });
         id
     }
 
+    fn panel_index(&self) -> usize {
+        usize::from(self.show_process_diagram)
+    }
+
+    fn panel_visible(&self, panel: SidePanel) -> bool {
+        let index = self.panel_index();
+        if self.compact {
+            self.drawer[index] == Some(panel)
+        } else {
+            self.panels[index].get(panel)
+        }
+    }
+
+    fn set_panel(&mut self, panel: SidePanel, visible: bool) {
+        let index = self.panel_index();
+        if self.compact {
+            if visible {
+                self.drawer[index] = Some(panel);
+            } else if self.drawer[index] == Some(panel) {
+                self.drawer[index] = None;
+            }
+        } else {
+            self.panels[index].set(panel, visible);
+        }
+        self.context.request_repaint();
+    }
+
+    fn toggle_panel(&mut self, panel: SidePanel) {
+        self.set_panel(panel, !self.panel_visible(panel));
+    }
+
+    fn copy_equipment(&mut self, shortcut: bool, cut: bool) -> bool {
+        if !self.can_remove_selection() || (shortcut && !self.can_delete_with_key()) {
+            return false;
+        }
+        let Some(copy) = self
+            .selection
+            .as_deref()
+            .and_then(|id| self.project().copy_part(id))
+        else {
+            return false;
+        };
+        if cut {
+            self.remove_selection();
+        }
+        self.clipboard = Some(copy);
+        true
+    }
+
+    fn can_delete_with_key(&self) -> bool {
+        self.can_remove_selection()
+            && !self.context.text_edit_focused()
+            && !self.context.any_popup_open()
+    }
+
     fn can_remove_selection(&self) -> bool {
-        !self.sim.running && self.library.is_none() && self.selection.is_some()
+        !self.show_process_diagram && !self.sim.running && self.selection.is_some()
     }
 
     fn remove_selection(&mut self) {
@@ -185,27 +348,16 @@ impl Demo {
         }
     }
 
-    fn show_tags(
-        &self,
-        ui: &mut egui::Ui,
-        language: Language,
-        id: &str,
-        writes: &mut Vec<(String, Value)>,
-    ) {
+    fn show_tags(&self, ui: &mut egui::Ui, language: Language, writes: &mut Vec<(String, Value)>) {
         if self.draft.is_some() {
             ui.label(language.text("Run or step to apply scene changes and read live tags."));
             return;
         }
 
-        let prefix = format!("{id}.");
-        let states = || {
-            self.snapshot
-                .tags
-                .range(prefix.clone()..)
-                .take_while(|(tag_id, _)| tag_id.starts_with(&prefix))
-        };
-        if states().next().is_none() {
-            ui.label(language.text("No tags for this object"));
+        if self.snapshot.tags.is_empty()
+            || self.show_process_diagram && !process_ui::View::has_nodes(self.project())
+        {
+            ui.label(language.text("No tags available"));
             return;
         }
         if let Some(error) = &self.tag_error {
@@ -218,9 +370,11 @@ impl Demo {
             (Direction::Actuator, "Commands"),
             (Direction::Sensor, "Sensors"),
         ] {
-            let tags = states()
-                .map(|(_, state)| state)
-                .filter(|state| state.tag.direction == direction);
+            let tags = self.snapshot.tags.values().filter(|state| {
+                state.tag.direction == direction
+                    && (!self.show_process_diagram
+                        || process_ui::displays_tag(self.project(), &state.tag.id))
+            });
             let mut tags = tags.peekable();
             if tags.peek().is_none() {
                 continue;
@@ -230,8 +384,12 @@ impl Demo {
                 let tag = &state.tag;
                 ui.push_id(&tag.id, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(inspector::tag_label(language, self.project(), tag))
-                            .on_hover_text(&tag.id);
+                        ui.label(format!(
+                            "{} · {}",
+                            tag.name.split(" · ").next().unwrap_or(&tag.name),
+                            inspector::tag_label(language, self.project(), tag)
+                        ))
+                        .on_hover_text(&tag.id);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if direction == Direction::Actuator {
                                 let mut value = state.value;
@@ -260,61 +418,67 @@ impl Demo {
         }
     }
 
-    fn inspector_ui(&mut self, ui: &mut egui::Ui) {
+    fn inspector_ui(&mut self, ui: &mut egui::Ui, close_button: bool) {
         let language = Language::Russian;
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.show_tags, false, language.text("Inspector"));
-            ui.selectable_value(&mut self.show_tags, true, language.text("Tags"));
+            ui.selectable_value(&mut self.show_tags, true, language.text("All tags"));
+            if close_button && editor_ui::panel_close(ui, language, SidePanel::Inspector) {
+                self.set_panel(SidePanel::Inspector, false);
+            }
         });
         ui.separator();
 
-        let Some(id) = self.selection.as_ref() else {
-            ui.label(
-                language.text("Select a scene object to edit its properties and watch its tags."),
-            );
-            return;
-        };
-        let Some(index) = self.project().parts.iter().position(|part| part.id == *id) else {
-            return;
-        };
         let mut writes = Vec::new();
         let mut pipes = None;
-        let changed = egui::ScrollArea::vertical()
-            .id_salt(self.show_tags)
-            .max_height(ui.available_height())
-            .show(ui, |ui| {
-                ui.push_id(id, |ui| {
+        let changed =
+            egui::ScrollArea::vertical()
+                .id_salt(self.show_tags)
+                .max_height(ui.available_height())
+                .show(ui, |ui| {
                     if self.show_tags {
-                        ui.label(&self.project().parts[index].name);
-                        self.show_tags(ui, language, id, &mut writes);
-                        None
-                    } else {
+                        self.show_tags(ui, language, &mut writes);
+                        return None;
+                    }
+                    let Some(id) = self.selection.as_ref() else {
+                        ui.label(language.text(
+                            "Select a scene object to edit its properties and watch its tags.",
+                        ));
+                        return None;
+                    };
+                    let index = self
+                        .project()
+                        .parts
+                        .iter()
+                        .position(|part| part.id == *id)?;
+                    ui.push_id(id, |ui| {
                         if self.snapshot.running {
                             ui.label(language.text("Pause to edit properties"));
                         }
-                        let part = inspector::properties(
+                        let changed = inspector::properties(
                             ui,
                             language,
                             self.project(),
                             index,
                             !self.snapshot.running,
                         );
-                        pipes = inspector::pipes(
-                            ui,
-                            language,
-                            self.project(),
-                            id,
-                            !self.snapshot.running,
-                        );
+                        if !self.show_process_diagram {
+                            pipes = inspector::pipes(
+                                ui,
+                                language,
+                                self.project(),
+                                id,
+                                !self.snapshot.running,
+                            );
+                        }
                         if let Some(error) = &self.tag_error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                         }
-                        part
-                    }
+                        changed.map(|part| (index, part))
+                    })
+                    .inner
                 })
-                .inner
-            })
-            .inner;
+                .inner;
         if !writes.is_empty() {
             self.tag_error = self
                 .sim
@@ -323,7 +487,7 @@ impl Demo {
                 .map(|error| error.to_string());
             self.refresh();
         }
-        if let Some(part) = changed {
+        if let Some((index, part)) = changed {
             self.edit().parts[index] = part;
             ui.ctx().request_repaint();
         }
@@ -332,82 +496,36 @@ impl Demo {
         }
     }
 
-    fn scene_ui(&mut self, ui: &mut egui::Ui) {
+    fn scene_ui(&mut self, ui: &mut egui::Ui, close_button: bool) {
         let language = Language::Russian;
         let running = self.snapshot.running;
-        ui.horizontal(|ui| {
-            ui.heading(language.text("Scene"));
-            if ui
-                .add_enabled(!running, egui::Button::new(language.text("+ Add")))
-                .clicked()
-            {
-                self.library = Some(library::Library::new(self.project(), language));
-                self.scene_open = false;
-            }
-        });
-        ui.separator();
-        let mut selection = self.selection.clone();
-        let remove = editor_ui::scene_list(ui, language, self.project(), &mut selection, running);
-        if self.scene_open && selection != self.selection {
-            self.scene_open = false;
-            self.inspector_open = true;
+        if close_button {
+            ui.horizontal(|ui| {
+                ui.heading(language.text("Scene"));
+                if editor_ui::panel_close(ui, language, SidePanel::Scene) {
+                    self.set_panel(SidePanel::Scene, false);
+                }
+            });
+            ui.separator();
         }
-        self.selection = selection;
+        let mut selection = self.selection.clone();
+        let remove = editor_ui::scene_list(
+            ui,
+            language,
+            self.project(),
+            &mut selection,
+            running,
+            self.show_process_diagram,
+        );
+        if selection != self.selection {
+            self.show_tags = false;
+            self.selection = selection;
+        }
         if let Some(id) = remove {
             self.edit().remove_part(&id);
             if self.selection.as_deref() == Some(&id) {
                 self.selection = None;
             }
-        }
-    }
-
-    fn show_dialog(
-        &mut self,
-        ctx: &Context,
-        quality: &mut render::GraphicsQuality,
-        camera: &mut Camera,
-    ) {
-        let Some(mut dialog) = self.dialog.take() else {
-            return;
-        };
-        let mut open = true;
-        let language = Language::Russian;
-        match &mut dialog {
-            Dialog::Production { json, error } => {
-                let changed = egui::Window::new(language.text("Production"))
-                    .open(&mut open)
-                    .default_width((ctx.content_rect().width() - 30.0).clamp(230.0, 580.0))
-                    .show(ctx, |ui| {
-                        editor_ui::production(
-                            ui,
-                            language,
-                            self.project(),
-                            json,
-                            error,
-                            !self.snapshot.running,
-                        )
-                    })
-                    .and_then(|window| window.inner.flatten());
-                if let Some(settings) = changed {
-                    *self.edit() = settings;
-                    open = false;
-                }
-            }
-            Dialog::Settings => {
-                egui::Window::new(language.text("Settings"))
-                    .open(&mut open)
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        editor_ui::graphics_quality(ui, language, quality);
-                        ui.separator();
-                        if ui.button(language.text("Reset view")).clicked() {
-                            *camera = Camera::default();
-                        }
-                    });
-            }
-        }
-        if open {
-            self.dialog = Some(dialog);
         }
     }
 
@@ -422,8 +540,10 @@ impl Demo {
         }
         let previous = self.last_frame.replace(now).unwrap_or(now);
         // Drop time spent in a suspended tab while keeping a fixed physics step.
-        self.pending_ticks += (now - previous).clamp(0.0, 0.10) * f64::from(HZ);
-        let due = self.pending_ticks.floor() as u32;
+        self.pending_ticks = (self.pending_ticks
+            + (now - previous).clamp(0.0, 0.10) * f64::from(HZ) * self.playback_speed)
+            .min(128.0);
+        let due = (self.pending_ticks.floor() as u32).min(64);
         self.pending_ticks -= f64::from(due);
         for _ in 0..due {
             self.sim.step();
@@ -436,9 +556,13 @@ impl Demo {
 }
 
 #[wasm_bindgen]
+pub struct ParkedDocument(Option<Demo>);
+
+#[wasm_bindgen]
 pub struct WebApp {
     demo: Rc<RefCell<Demo>>,
     runner: eframe::WebRunner,
+    quality: Rc<Cell<render::GraphicsQuality>>,
 }
 
 #[wasm_bindgen]
@@ -467,6 +591,48 @@ impl WebApp {
         Ok(())
     }
 
+    pub fn set_playback_speed(&self, speed: f64) -> Result<(), JsValue> {
+        if !sim::PLAYBACK_SPEED_RANGE.contains(&speed) {
+            return Err(js_error("Введите множитель от 0,01 до 16."));
+        }
+        let mut demo = self.demo.borrow_mut();
+        demo.playback_speed = speed;
+        demo.last_frame = None;
+        demo.pending_ticks = 0.0;
+        demo.context.request_repaint();
+        Ok(())
+    }
+
+    pub fn set_library_category(&self, category: usize) -> Result<(), JsValue> {
+        let mut demo = self.demo.borrow_mut();
+        if demo.sim.running {
+            return Err(js_error("Поставьте имитационный стенд на паузу."));
+        }
+        let category = if category == 0 {
+            None
+        } else {
+            Some(
+                *library::Category::ALL
+                    .get(category - 1)
+                    .ok_or_else(|| js_error("Неизвестная категория."))?,
+            )
+        };
+        if demo.library.is_none() {
+            demo.library = Some(library::Library::new(demo.project(), Language::Russian));
+        }
+        if let Some(library) = &mut demo.library {
+            library.set_category(category);
+        }
+        demo.context.request_repaint();
+        Ok(())
+    }
+
+    pub fn close_library(&self) {
+        let mut demo = self.demo.borrow_mut();
+        demo.library = None;
+        demo.context.request_repaint();
+    }
+
     pub fn toggle_library(&self) -> Result<(), JsValue> {
         let mut demo = self.demo.borrow_mut();
         if demo.sim.running {
@@ -477,7 +643,6 @@ impl WebApp {
         demo.library = if demo.library.is_some() {
             None
         } else {
-            demo.dialog = None;
             Some(library::Library::new(demo.project(), Language::Russian))
         };
         demo.context.request_repaint();
@@ -485,43 +650,149 @@ impl WebApp {
     }
 
     pub fn toggle_inspector(&self) {
-        let mut demo = self.demo.borrow_mut();
-        demo.inspector_open = demo.scene_open || !demo.inspector_open;
-        demo.scene_open = false;
-        demo.context.request_repaint();
+        self.demo.borrow_mut().toggle_panel(SidePanel::Inspector);
     }
 
     pub fn toggle_scene(&self) {
-        let mut demo = self.demo.borrow_mut();
-        demo.scene_open = !demo.scene_open;
-        demo.context.request_repaint();
+        self.demo.borrow_mut().toggle_panel(SidePanel::Scene);
     }
 
-    pub fn show_settings(&self) {
-        let mut demo = self.demo.borrow_mut();
-        demo.dialog = Some(Dialog::Settings);
-        demo.library = None;
+    pub fn graphics_quality(&self) -> String {
+        use render::GraphicsQuality::*;
+        match self.quality.get() {
+            Performance => "performance",
+            Balanced => "balanced",
+            High => "high",
+        }
+        .into()
+    }
+
+    pub fn set_graphics_quality(&self, quality: &str) {
+        use render::GraphicsQuality::*;
+        self.quality.set(match quality {
+            "performance" => Performance,
+            "high" => High,
+            _ => Balanced,
+        });
+        self.demo.borrow().context.request_repaint();
+    }
+
+    pub fn reset_view(&self) {
+        let demo = self.demo.borrow();
+        demo.view.borrow_mut().camera = Camera::default();
         demo.context.request_repaint();
     }
 
     pub fn set_process_diagram(&self, open: bool) {
         let mut demo = self.demo.borrow_mut();
         demo.show_process_diagram = open;
+        if open {
+            demo.library = None;
+            if !process_ui::View::has_selected_node(demo.project(), demo.selection.as_deref()) {
+                demo.selection = None;
+            }
+        }
         demo.context.request_repaint();
     }
 
-    pub fn show_production(&self) -> Result<(), JsValue> {
+    pub fn diagram_command(&self, command: &str) -> Result<(), JsValue> {
+        use process_ui::Tool;
+        let tool = match command {
+            "sheets" => Tool::Sheets,
+            "fit" => Tool::Fit,
+            "zoom-in" => Tool::ZoomIn,
+            "zoom-out" => Tool::ZoomOut,
+            "grid" => Tool::Grid,
+            "properties" => Tool::Properties,
+            "connections" => Tool::Connections,
+            _ => return Err(js_error("Неизвестная команда схемы.")),
+        };
         let mut demo = self.demo.borrow_mut();
-        let json = serde_json::to_string_pretty(&demo.project().production_settings())
-            .map_err(js_error)?;
-        demo.dialog = Some(Dialog::Production { json, error: None });
-        demo.library = None;
+        if demo.show_process_diagram {
+            demo.diagram_tools.push(tool);
+            demo.context.request_repaint();
+        }
+        Ok(())
+    }
+
+    pub fn store_production_model(&self, json: &str) -> Result<(), JsValue> {
+        let model = des::Editor::parse(json).map_err(js_error)?.scenario;
+        let mut demo = self.demo.borrow_mut();
+        let Demo { draft, sim, .. } = &mut *demo;
+        let project = draft.as_mut().unwrap_or(&mut sim.project);
+        project.version = project::SCHEMA_VERSION;
+        project.production_model = Some(model);
+        demo.unsaved = true;
         demo.context.request_repaint();
         Ok(())
     }
 
-    pub fn take_import_request(&self) -> bool {
-        std::mem::take(&mut self.demo.borrow_mut().import_requested)
+    pub fn add_production_equipment(
+        &self,
+        json: &str,
+        name: &str,
+        preset: &str,
+    ) -> Result<String, JsValue> {
+        let editor = des::Editor::parse(json).map_err(js_error)?;
+        let mut demo = self.demo.borrow_mut();
+        if demo.sim.running {
+            return Err(js_error("Поставьте имитационный стенд на паузу."));
+        }
+        let (placement, label) = match preset {
+            "machine" => (des::Placement::Machine, "Machine"),
+            "manual_assembly" => (des::Placement::ManualAssembly, "Manual assembly table"),
+            "automatic_assembly" => (
+                des::Placement::AutomaticAssembly,
+                "Automatic assembly table",
+            ),
+            _ => return Err(js_error("Неизвестный элемент библиотеки.")),
+        };
+        let (candidate, id) = editor
+            .with_new_equipment(
+                demo.project(),
+                name,
+                Language::Russian.text(label),
+                placement,
+            )
+            .map_err(js_error)?;
+        *demo.edit() = candidate;
+        demo.context.request_repaint();
+        Ok(id)
+    }
+
+    pub fn add_missing_technology_equipment(&self, json: &str) -> Result<usize, JsValue> {
+        let mut demo = self.demo.borrow_mut();
+        if demo.sim.running {
+            return Err(js_error("Поставьте имитационный стенд на паузу."));
+        }
+        let mut candidate = demo.project().clone();
+        let count = materialize_technology(&mut candidate, json)?;
+        if count > 0 {
+            *demo.edit() = candidate;
+            demo.record_scene_history();
+            demo.context.request_repaint();
+        }
+        Ok(count)
+    }
+
+    pub fn activate_production_recipe(
+        &self,
+        json: &str,
+        stage: &str,
+        equipment: &str,
+        operation: &str,
+    ) -> Result<(), JsValue> {
+        let editor = des::Editor::parse(json).map_err(js_error)?;
+        let mut demo = self.demo.borrow_mut();
+        if demo.sim.running {
+            return Err(js_error("Поставьте имитационный стенд на паузу."));
+        }
+        let mut candidate = demo.project().clone();
+        des::activate_operation(&mut candidate, &editor, stage, equipment, operation)
+            .map_err(js_error)?;
+        *demo.edit() = candidate;
+        demo.context.request_repaint();
+        Ok(())
     }
 
     pub fn import_model(
@@ -581,12 +852,53 @@ impl WebApp {
         self.swap_project(example.project().map_err(js_error)?, false)
     }
 
+    pub fn mark_project_unsaved(&self) {
+        self.demo.borrow_mut().unsaved = true;
+    }
+
     pub fn mark_saved(&self) {
         self.demo.borrow_mut().unsaved = false;
     }
 
+    pub fn copy_equipment(&self, shortcut: bool) -> bool {
+        self.demo.borrow_mut().copy_equipment(shortcut, false)
+    }
+
+    pub fn cut_equipment(&self, shortcut: bool) -> bool {
+        self.demo.borrow_mut().copy_equipment(shortcut, true)
+    }
+
+    pub fn paste_equipment(&self, shortcut: bool) -> Result<bool, JsValue> {
+        let mut demo = self.demo.borrow_mut();
+        if demo.show_process_diagram
+            || demo.sim.running
+            || (shortcut && (demo.context.text_edit_focused() || demo.context.any_popup_open()))
+        {
+            return Ok(false);
+        }
+        let Some(copy) = demo.clipboard.as_ref() else {
+            return Ok(false);
+        };
+        let (project, id) = demo.project().with_pasted_part(copy).map_err(js_error)?;
+        *demo.edit() = project;
+        demo.selection = Some(id);
+        demo.show_tags = false;
+        demo.context.request_repaint();
+        Ok(true)
+    }
+
     pub fn remove_selected(&self) {
         self.demo.borrow_mut().remove_selection();
+    }
+
+    pub fn delete_selected_from_shortcut(&self) -> bool {
+        let mut demo = self.demo.borrow_mut();
+        if demo.can_delete_with_key() {
+            demo.remove_selection();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn reset(&self) -> Result<(), JsValue> {
@@ -595,8 +907,59 @@ impl WebApp {
         Ok(())
     }
 
+    pub fn record_scene_history(&self) {
+        self.demo.borrow_mut().record_scene_history();
+    }
+
+    pub fn restore_scene_history(&self, json: &str) -> Result<(), JsValue> {
+        let mut project: Project = serde_json::from_str(json).map_err(js_error)?;
+        let mut demo = self.demo.borrow_mut();
+        if demo.sim.running {
+            return Err(js_error("Поставьте симуляцию на паузу."));
+        }
+        project
+            .production_model
+            .clone_from(&demo.project().production_model);
+        if demo
+            .selection
+            .as_ref()
+            .is_some_and(|id| !project.parts.iter().any(|part| &part.id == id))
+        {
+            demo.selection = None;
+        }
+        demo.history_base = project.clone();
+        demo.draft = Some(project);
+        demo.scene_changed = false;
+        demo.unsaved = true;
+        demo.context.request_repaint();
+        Ok(())
+    }
+
     pub fn replace_project(&self, json: &str) -> Result<(), JsValue> {
         self.swap_project(serde_json::from_str(json).map_err(js_error)?, false)
+    }
+
+    pub fn switch_document(
+        &self,
+        json: &str,
+        history: BrowserHistory,
+        parked: Option<ParkedDocument>,
+    ) -> Result<ParkedDocument, JsValue> {
+        let mut next = if let Some(mut parked) = parked {
+            parked
+                .0
+                .take()
+                .ok_or_else(|| js_error("Проект уже открыт."))?
+        } else {
+            Demo::new(serde_json::from_str(json).map_err(js_error)?, history).map_err(js_error)?
+        };
+        let mut current = self.demo.borrow_mut();
+        current.record_scene_history();
+        current.view.borrow_mut().object_drag = None;
+        next.context = current.context.clone();
+        next.last_frame = None;
+        next.context.request_repaint();
+        Ok(ParkedDocument(Some(std::mem::replace(&mut *current, next))))
     }
 
     pub fn project_json(&self) -> Result<String, JsValue> {
@@ -613,9 +976,20 @@ impl WebApp {
         serde_json::json!({
             "running": snap.running, "tick": snap.tick, "seconds": snap.elapsed_seconds,
             "name": demo.project().name, "edited": demo.draft.is_some(), "unsaved": demo.unsaved,
-            "scene_open": demo.scene_open,
+            "scene_open": demo.panel_visible(SidePanel::Scene),
             "library_open": demo.library.is_some(), "can_remove": demo.can_remove_selection(),
-            "has_selection": demo.selection.is_some(), "inspector_open": demo.inspector_open,
+            "can_paste": !demo.show_process_diagram && !demo.sim.running && demo.clipboard.is_some(),
+            "library_category": demo.library.as_ref().map(|catalog| catalog.category().map_or(0, |category| {
+                library::Category::ALL.iter().position(|&item| item == category).unwrap() + 1
+            })),
+            "playback_speed": demo.playback_speed,
+            "has_selection": demo.selection.is_some(), "inspector_open": demo.panel_visible(SidePanel::Inspector),
+            "show_tags": demo.show_tags,
+            "diagram_sheets_visible": demo.diagram_sheets_visible,
+            "diagram_grid_visible": demo.diagram_grid_visible,
+            "diagram_panel": demo.diagram_panel,
+            "diagram_has_nodes": process_ui::View::has_nodes(demo.project()),
+            "diagram_has_selection": process_ui::View::has_selected_node(demo.project(), demo.selection.as_deref()),
             "good": count("good_exit.count"), "scrap": count("reject_exit.count")
         })
         .to_string()
@@ -636,6 +1010,8 @@ impl WebApp {
         self.swap_simulation(Simulation::new(project).map_err(js_error)?);
         let mut demo = self.demo.borrow_mut();
         demo.reset_view = true;
+        demo.history_base = demo.sim.project.clone();
+        demo.scene_changed = false;
         demo.unsaved = unsaved;
         Ok(())
     }
@@ -646,8 +1022,6 @@ impl WebApp {
         demo.draft = None;
         demo.library = None;
         demo.selection = None;
-        demo.dialog = None;
-        demo.import_requested = false;
         demo.show_tags = false;
         demo.tag_error = None;
         demo.last_frame = None;
@@ -658,54 +1032,79 @@ impl WebApp {
 
 struct WebStudio {
     demo: Rc<RefCell<Demo>>,
-    camera: Camera,
-    process: process_ui::View,
-    object_drag: Option<ObjectDrag>,
-    quality: render::GraphicsQuality,
+    quality: Rc<Cell<render::GraphicsQuality>>,
 }
 
 impl eframe::App for WebStudio {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let mut demo = self.demo.borrow_mut();
+        let view = demo.view.clone();
+        let DocumentView {
+            camera,
+            process,
+            object_drag,
+        } = &mut *view.borrow_mut();
+        if !ui.input(|input| input.pointer.any_down()) {
+            demo.record_scene_history();
+        }
         demo.advance(ui.input(|input| input.time));
         if std::mem::take(&mut demo.reset_view) {
-            self.camera = Camera::default();
-            self.process = process_ui::View::default();
-            self.object_drag = None;
+            *camera = Camera::default();
+            *process = process_ui::View::default();
+            demo.diagram_sheets_visible = false;
+            demo.diagram_grid_visible = true;
+            demo.diagram_panel = None;
+            *object_drag = None;
         }
         if demo.snapshot.running || demo.selection.is_none() {
-            self.object_drag = None;
+            *object_drag = None;
         }
         let mut placed = None;
         let wide = ui.available_width() >= 820.0;
+        demo.compact = !wide;
         if wide {
-            egui::Panel::left("scene")
-                .default_size(205.0)
-                .min_size(168.0)
-                .show(ui, |ui| demo.scene_ui(ui));
-            if demo.inspector_open {
+            if demo.panel_visible(SidePanel::Scene) {
+                egui::Panel::left("scene")
+                    .default_size(205.0)
+                    .min_size(168.0)
+                    .show(ui, |ui| demo.scene_ui(ui, true));
+            }
+            if demo.panel_visible(SidePanel::Inspector) {
                 egui::Panel::right("inspector")
                     .default_size(285.0)
                     .min_size(224.0)
-                    .show(ui, |ui| demo.inspector_ui(ui));
+                    .show(ui, |ui| demo.inspector_ui(ui, true));
             }
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 if demo.show_process_diagram {
-                    self.object_drag = None;
+                    for tool in std::mem::take(&mut demo.diagram_tools) {
+                        process.command(tool);
+                    }
+                    *object_drag = None;
                     if let Some(error) = &demo.tag_error {
                         ui.colored_label(editor_ui::WARN, Language::Russian.error(error));
                     }
-                    let mut edit = self.process.show(
+                    let mut edit = process.show(
                         ui,
                         demo.project(),
                         demo.draft.is_none().then_some(&demo.snapshot),
                         demo.selection.as_deref(),
-                        !demo.snapshot.running && demo.dialog.is_none(),
+                        !demo.snapshot.running,
                         Language::Russian,
                     );
+                    use process_ui::Tool;
+                    demo.diagram_sheets_visible = process.active(Tool::Sheets);
+                    demo.diagram_grid_visible = process.active(Tool::Grid);
+                    demo.diagram_panel = if process.active(Tool::Properties) {
+                        Some("properties")
+                    } else if process.active(Tool::Connections) {
+                        Some("connections")
+                    } else {
+                        None
+                    };
                     demo.update_diagram(&mut edit);
                     if let Some(selection) = edit.selection {
                         demo.selection = selection;
@@ -715,18 +1114,18 @@ impl eframe::App for WebStudio {
                     }
                     return;
                 }
-                self.process.cancel_drag();
+                process.cancel_drag();
                 let interaction = viewport::draw(
                     ui,
                     Language::Russian,
-                    &mut self.camera,
-                    self.quality,
+                    camera,
+                    self.quality.get(),
                     demo.project(),
                     &demo.snapshot,
                     demo.selection.as_deref(),
                     demo.draft.is_some(),
-                    !demo.snapshot.running && demo.dialog.is_none(),
-                    &mut self.object_drag,
+                    !demo.snapshot.running,
+                    object_drag,
                 );
                 if let Some(selection) = interaction.selection {
                     demo.selection = selection;
@@ -762,30 +1161,33 @@ impl eframe::App for WebStudio {
                 })
                 .and_then(|response| response.inner.flatten());
             match choice {
-                Some(library::Choice::Place(entry)) => placed = Some((entry, None)),
-                Some(library::Choice::Import) => demo.import_requested = true,
+                Some(entry) => {
+                    placed = Some((entry, None));
+                    demo.library = Some(catalog);
+                }
                 None if open => demo.library = Some(catalog),
                 None => {}
             }
         }
         if let Some((entry, at)) = placed {
             demo.selection = Some(demo.place(entry, at));
-            demo.library = None;
             ui.ctx().request_repaint();
         }
 
         let ctx = ui.ctx();
-        if !wide && demo.library.is_none() && demo.dialog.is_none() {
-            if demo.scene_open {
+        if !wide && demo.library.is_none() {
+            if demo.panel_visible(SidePanel::Scene) {
                 let mut open = true;
                 egui::Window::new(Language::Russian.text("Scene"))
                     .open(&mut open)
                     .anchor(egui::Align2::LEFT_TOP, egui::vec2(12.0, 12.0))
                     .max_height((ctx.content_rect().height() - 48.0).max(100.0))
                     .default_width(230.0)
-                    .show(ctx, |ui| demo.scene_ui(ui));
-                demo.scene_open &= open;
-            } else if demo.inspector_open && demo.selection.is_some() {
+                    .show(ctx, |ui| demo.scene_ui(ui, false));
+                if !open {
+                    demo.set_panel(SidePanel::Scene, false);
+                }
+            } else if demo.panel_visible(SidePanel::Inspector) {
                 let mut open = true;
                 let width = (ctx.content_rect().width() - 28.0).clamp(150.0, 338.0);
                 egui::Window::new(Language::Russian.text("Inspector"))
@@ -794,21 +1196,19 @@ impl eframe::App for WebStudio {
                     .default_width(width)
                     .max_width(width)
                     .max_height((ctx.content_rect().height() - 48.0).max(100.0))
-                    .show(ctx, |ui| demo.inspector_ui(ui));
-                demo.inspector_open = open;
+                    .show(ctx, |ui| demo.inspector_ui(ui, false));
+                if !open {
+                    demo.set_panel(SidePanel::Inspector, false);
+                }
             }
         }
-        demo.show_dialog(ctx, &mut self.quality, &mut self.camera);
-        if demo.can_remove_selection()
-            && demo.dialog.is_none()
-            && !ctx.text_edit_focused()
-            && !egui::Popup::is_any_open(ctx)
+        if demo.can_delete_with_key()
             && ctx.input_mut(|input| {
                 input.modifiers.is_none()
                     && input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
             })
         {
-            self.object_drag = None;
+            *object_drag = None;
             demo.remove_selection();
         }
     }
@@ -819,7 +1219,11 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 }
 
 #[wasm_bindgen]
-pub async fn start_app(canvas: web_sys::HtmlCanvasElement, webgl: bool) -> Result<WebApp, JsValue> {
+pub async fn start_app(
+    canvas: web_sys::HtmlCanvasElement,
+    webgl: bool,
+    history: BrowserHistory,
+) -> Result<WebApp, JsValue> {
     use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 
     let _ = eframe::WebLogger::init(log::LevelFilter::Warn);
@@ -840,8 +1244,14 @@ pub async fn start_app(canvas: web_sys::HtmlCanvasElement, webgl: bool) -> Resul
         });
     }
     let project = examples::PRODUCTION_CELL.project().map_err(js_error)?;
-    let demo = Rc::new(RefCell::new(Demo::new(project).map_err(js_error)?));
+    let demo = Rc::new(RefCell::new(Demo::new(project, history).map_err(js_error)?));
     let state = demo.clone();
+    let quality = Rc::new(Cell::new(if webgl {
+        render::GraphicsQuality::Performance
+    } else {
+        render::GraphicsQuality::Balanced
+    }));
+    let shared_quality = quality.clone();
     let runner = eframe::WebRunner::new();
     runner
         .start(
@@ -864,19 +1274,16 @@ pub async fn start_app(canvas: web_sys::HtmlCanvasElement, webgl: bool) -> Resul
                 state.borrow_mut().context = cc.egui_ctx.clone();
                 Ok(Box::new(WebStudio {
                     demo: state,
-                    camera: Camera::default(),
-                    process: process_ui::View::default(),
-                    object_drag: None,
-                    quality: if webgl {
-                        render::GraphicsQuality::Performance
-                    } else {
-                        render::GraphicsQuality::Balanced
-                    },
+                    quality: shared_quality,
                 }))
             }),
         )
         .await?;
-    Ok(WebApp { demo, runner })
+    Ok(WebApp {
+        demo,
+        runner,
+        quality,
+    })
 }
 
 #[wasm_bindgen]
@@ -892,6 +1299,7 @@ pub fn run_des(json: &str) -> Result<String, JsValue> {
     serde_json::to_string(&serde_json::json!({
         "run_id": report.run_id,
         "scenario_name": scenario.name,
+        "technology": scenario.technology.is_some(),
         "summary": report.summary,
         "events": report.events,
         "files": files,
@@ -1043,4 +1451,178 @@ pub fn apply_transfer_feedback(
         "comparison": serde_json::to_string_pretty(&result.comparison).map_err(js_error)?,
     }))
     .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn empty_project_file() -> Result<String, JsValue> {
+    Project::empty(Language::Russian.text("Untitled line"))
+        .to_json()
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn project_samples() -> String {
+    let samples: Vec<_> = examples::PROJECTS
+        .iter()
+        .map(|entry| {
+            serde_json::json!({
+                "title": Language::Russian.text(entry.title),
+                "description": Language::Russian.text(examples::project_description(entry.id)),
+            })
+        })
+        .collect();
+    serde_json::Value::Array(samples).to_string()
+}
+
+#[wasm_bindgen]
+pub fn sample_project_file(index: usize) -> Result<String, JsValue> {
+    let sample = examples::PROJECTS
+        .get(index)
+        .ok_or_else(|| js_error("Пример не найден"))?;
+    sample
+        .project()
+        .map_err(js_error)?
+        .to_json()
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn sample_project_preview(index: usize) -> Result<Vec<u8>, JsValue> {
+    let sample = examples::PROJECTS
+        .get(index)
+        .ok_or_else(|| js_error("Пример не найден"))?;
+    let project = sample.project().map_err(js_error)?;
+    let snapshot = Simulation::new(project.clone())
+        .map_err(js_error)?
+        .snapshot();
+    let image = viewport::project_thumbnail(&project, &snapshot);
+    let mut bytes = Vec::with_capacity(2 + image.pixels.len() * 4);
+    bytes.extend(image.size.map(|dimension| dimension as u8));
+    bytes.extend(image.pixels.iter().flat_map(|pixel| pixel.to_array()));
+    Ok(bytes)
+}
+
+#[wasm_bindgen]
+pub fn default_project_file() -> Result<String, JsValue> {
+    examples::PRODUCTION_CELL
+        .project()
+        .map_err(js_error)?
+        .to_json()
+        .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn prepare_project_file(json: &str, scenario: Option<String>) -> Result<String, JsValue> {
+    let mut project: Project = serde_json::from_str(json).map_err(js_error)?;
+    if let Some(scenario) = scenario {
+        project.production_model = Some(des::Editor::parse(&scenario).map_err(js_error)?.scenario);
+    }
+    project.validate().map_err(js_error)?;
+    project.to_json().map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_editor_state(json: &str, selected: &str) -> Result<String, JsValue> {
+    let editor = des::Editor::parse(json).map_err(js_error)?;
+    let product = editor.selected_product(selected);
+    let graph = if editor.scenario.technology.is_none() {
+        product
+            .map(|id| editor.graph(id))
+            .transpose()
+            .map_err(js_error)?
+    } else {
+        None
+    };
+    serde_json::to_string(&serde_json::json!({
+        "scenario": editor.scenario,
+        "operations": editor.operations(),
+        "material_choices": editor.material_choices(),
+        "next_operation_id": editor.next_operation_id(),
+        "product": product,
+        "pairs": editor.route_pairs(),
+        "graph": graph,
+    }))
+    .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_equipment_rows(json: &str, project: Option<String>) -> Result<String, JsValue> {
+    let editor = des::Editor::parse(json).map_err(js_error)?;
+    let project = project
+        .as_deref()
+        .map(serde_json::from_str::<Project>)
+        .transpose()
+        .map_err(js_error)?;
+    serde_json::to_string(&editor.equipment_rows(project.as_ref())).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_assignment_impact(
+    json: &str,
+    stage: &str,
+    operation: &str,
+) -> Result<String, JsValue> {
+    let editor = des::Editor::parse(json).map_err(js_error)?;
+    serde_json::to_string(&editor.affected_routes(stage, operation)).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_editor_edit(json: &str, edit: &str) -> Result<String, JsValue> {
+    let mut editor = des::Editor::parse(json).map_err(js_error)?;
+    editor
+        .apply(serde_json::from_str(edit).map_err(js_error)?)
+        .map_err(js_error)?;
+    editor.json().map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_stand_nodes(project: &str) -> Result<String, JsValue> {
+    let project = serde_json::from_str(project).map_err(js_error)?;
+    serde_json::to_string(&des::technology::stand_nodes(&project)).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_technology_passages(json: &str) -> Result<String, JsValue> {
+    let editor = des::Editor::parse(json).map_err(js_error)?;
+    let Some(graph) = &editor.scenario.technology else {
+        return Ok("[]".into());
+    };
+    let Some(system) = &graph.system else {
+        return Ok("[]".into());
+    };
+    let mut passages = Vec::new();
+    for route in &system.routes {
+        passages.extend(system.passages(graph, route).map_err(js_error)?);
+    }
+    serde_json::to_string(&passages).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn empty_production_model() -> String {
+    des::Editor::empty_technology("Новая модель")
+}
+
+#[wasm_bindgen]
+pub fn production_stand_presets() -> Result<String, JsValue> {
+    serde_json::to_string(&library::stand_presets(Language::Russian)).map_err(js_error)
+}
+
+fn materialize_technology(project: &mut Project, model: &str) -> Result<usize, JsValue> {
+    let editor = des::Editor::parse(model).map_err(js_error)?;
+    let graph = editor
+        .scenario
+        .technology
+        .as_ref()
+        .ok_or_else(|| js_error("Нет технологической схемы."))?;
+    library::materialize_technology(project, graph).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn materialize_technology_project_file(project: &str, model: &str) -> Result<String, JsValue> {
+    let mut project: Project = serde_json::from_str(project).map_err(js_error)?;
+    let count = materialize_technology(&mut project, model)?;
+    Ok(
+        serde_json::json!({"project": project.to_json().map_err(js_error)?, "count": count})
+            .to_string(),
+    )
 }

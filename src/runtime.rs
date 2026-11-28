@@ -25,6 +25,8 @@ pub enum Action {
     Step(u32),
     #[cfg(feature = "studio")]
     SetPipes(Vec<crate::project::Pipe>),
+    #[cfg(feature = "studio")]
+    PlaybackSpeed(f64),
     Write(Vec<(String, Value)>),
     DriverStatus {
         driver: String,
@@ -93,7 +95,7 @@ impl Runtime {
         let thread = thread::Builder::new()
             .name("factory-simulation".into())
             .spawn(move || {
-                let mut clock = TickClock::new(Instant::now());
+                let mut clock = TickClock::new(Instant::now(), 1.0);
                 let mut published_tick = simulation.tick;
                 loop {
                     if simulation.running {
@@ -122,10 +124,23 @@ impl Runtime {
                     if matches!(message.action, Action::Shutdown) {
                         break;
                     }
+                    #[cfg(feature = "studio")]
+                    if let Action::PlaybackSpeed(speed) = message.action {
+                        let result = if crate::sim::PLAYBACK_SPEED_RANGE.contains(&speed) {
+                            clock = TickClock::new(Instant::now(), speed);
+                            Ok(())
+                        } else {
+                            Err(anyhow!("unsupported simulation speed"))
+                        };
+                        if let Some(reply) = message.reply {
+                            let _ = reply.send(result);
+                        }
+                        continue;
+                    }
                     let was_running = simulation.running;
                     let result = apply(&mut simulation, message.action);
                     if simulation.running && !was_running {
-                        clock = TickClock::new(Instant::now());
+                        clock.next = Instant::now() + clock.period;
                     }
                     publish(&simulation, &published);
                     published_tick = simulation.tick;
@@ -146,12 +161,15 @@ const MAX_TICKS_PER_BATCH: u32 = 8;
 
 struct TickClock {
     next: Instant,
+    period: Duration,
 }
 
 impl TickClock {
-    fn new(now: Instant) -> Self {
+    fn new(now: Instant, speed: f64) -> Self {
+        let period = Duration::from_nanos((TICK_PERIOD.as_nanos() as f64 / speed) as u64);
         Self {
-            next: now + TICK_PERIOD,
+            next: now + period,
+            period,
         }
     }
 
@@ -159,10 +177,10 @@ impl TickClock {
         let Some(late) = now.checked_duration_since(self.next) else {
             return 0;
         };
-        let due = (late.as_nanos() / TICK_PERIOD.as_nanos() + 1)
+        let due = (late.as_nanos() / self.period.as_nanos() + 1)
             .min(u128::from(MAX_TICKS_PER_BATCH)) as u32;
         // Yield to pending commands between batches, keeping every outstanding tick.
-        self.next += TICK_PERIOD * due;
+        self.next += self.period * due;
         due
     }
 }
@@ -177,9 +195,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scheduler_advances_four_fixed_steps_per_period_at_four_times_speed() {
+        let now = Instant::now();
+        let mut clock = TickClock::new(now, 4.0);
+        assert_eq!(clock.take_due(now), 0);
+        assert_eq!(clock.take_due(now + TICK_PERIOD), 4);
+        assert_eq!(clock.take_due(now + TICK_PERIOD * 2), 4);
+    }
+
+    #[test]
+    fn scheduler_respects_fractional_playback_speed() {
+        let now = Instant::now();
+        let mut clock = TickClock::new(now, 0.25);
+        assert_eq!(clock.take_due(now + TICK_PERIOD * 3), 0);
+        assert_eq!(clock.take_due(now + TICK_PERIOD * 4), 1);
+    }
+
+    #[test]
     fn scheduler_retains_ticks_after_a_long_stall() {
         let now = Instant::now();
-        let mut clock = TickClock::new(now);
+        let mut clock = TickClock::new(now, 1.0);
         assert_eq!(clock.take_due(now), 0);
         let resumed = now + TICK_PERIOD * 35;
         for count in [8, 8, 8, 8, 3, 0] {
@@ -220,6 +255,8 @@ fn apply(sim: &mut Simulation, action: Action) -> Result<()> {
         }
         #[cfg(feature = "studio")]
         Action::SetPipes(pipes) => sim.set_pipes(pipes)?,
+        #[cfg(feature = "studio")]
+        Action::PlaybackSpeed(_) => unreachable!("playback speed is handled by the scheduler"),
         Action::Write(values) => sim.command_batch(values)?,
         Action::DriverStatus {
             driver,

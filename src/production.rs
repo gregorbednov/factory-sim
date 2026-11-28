@@ -309,7 +309,6 @@ pub struct BomLine {
 }
 
 impl Machine {
-    #[cfg(any(feature = "studio", feature = "web"))]
     pub fn assembly_table(mode: AssemblyMode) -> Self {
         Self {
             assembly: Some(Assembly {

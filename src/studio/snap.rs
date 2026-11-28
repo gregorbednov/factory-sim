@@ -287,6 +287,7 @@ mod tests {
             position,
             yaw,
             product: None,
+            accumulator_capacity: None,
             kind: PartKind::Conveyor {
                 size: [2.0, 0.22, 1.0],
                 speed: 1.0,

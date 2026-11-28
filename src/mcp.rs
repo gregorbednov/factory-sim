@@ -53,6 +53,29 @@ struct DesInput {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct DesRoute {
+    scenario: JsonValue,
+    product: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct DesEdit {
+    scenario: JsonValue,
+    /// Ordered actions with kind: technology, product, supply, component, stage, save_stage, operation,
+    /// assign, unassign, step, insert_step, move_step, remove_step, order, remove_order, or stock.
+    actions: Vec<des::Edit>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct DesEditStand {
+    /// Scene JSON. Omit to use the loaded project's initial scene.
+    scene: Option<JsonValue>,
+    scenario: JsonValue,
+    /// Ordered actions with kind: place, activate, or store_model.
+    actions: Vec<des::StandEdit>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct RunDes {
     /// Versioned DES scenario JSON object.
     scenario: JsonValue,
@@ -210,6 +233,39 @@ impl Server {
         encode(
             &json!({ "name": scenario.name, "stages": scenario.stages.len(), "orders": scenario.orders.len() }),
         )
+    }
+
+    #[tool(
+        description = "Read the route graph for a product, including independent component branches and eligible equipment"
+    )]
+    fn des_route(&self, Parameters(args): Parameters<DesRoute>) -> Reply {
+        let editor = des::Editor::parse(&json_input(&args.scenario)).map_err(invalid)?;
+        encode(&editor.graph(&args.product).map_err(invalid)?)
+    }
+
+    #[tool(description = "Apply production editor actions and return the updated scenario draft")]
+    fn des_edit(&self, Parameters(args): Parameters<DesEdit>) -> Reply {
+        let mut editor = des::Editor::parse(&json_input(&args.scenario)).map_err(invalid)?;
+        for action in args.actions {
+            editor.apply(action).map_err(invalid)?;
+        }
+        encode(&editor.scenario)
+    }
+
+    #[tool(
+        description = "Place equipment, activate recipes, or store the DES draft; return a revised testbed project"
+    )]
+    fn des_edit_stand(&self, Parameters(args): Parameters<DesEditStand>) -> Reply {
+        let mut scene: Project = match args.scene {
+            Some(scene) => serde_json::from_str(&json_input(&scene)).map_err(invalid)?,
+            None => self.project.clone().ok_or_else(no_scene)?,
+        };
+        let editor = des::Editor::parse(&json_input(&args.scenario)).map_err(invalid)?;
+        for action in args.actions {
+            action.apply(&mut scene, &editor).map_err(invalid)?;
+        }
+        scene.validate().map_err(invalid)?;
+        encode(&scene)
     }
 
     #[tool(

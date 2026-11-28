@@ -1,12 +1,18 @@
+const revision = new URL(import.meta.url).search;
+const { mountRouteEditor } = await import("./route-editor.js" + revision);
+const { loadEngine } = await import("./engine.js" + revision);
 const byId = (id) => document.getElementById(id);
 const scenario = byId("scenario");
-const revision = new URL(import.meta.url).search;
 const pageSize = 12;
 const time = new Intl.NumberFormat("ru", { maximumFractionDigits: 3 });
 const runs = [];
 const eventLabels = {
+  finished: "Выпуск завершён",
   released: "Задание поступило",
   delivered_to_inventory: "Компонент поступил",
+  component_released: "Задание на компонент создано",
+  component_completed: "Компонент выпущен",
+  component_scrap: "Компонент забракован",
   component_consumed: "Компонент списан",
   material_accepted: "Принято узлом",
   operation_started: "Обработка началась",
@@ -14,6 +20,8 @@ const eventLabels = {
   ready_for_transfer: "Готово к передаче",
   blocked: "Узел заблокирован",
   unblocked: "Узел освобождён",
+  route_shortage: "Остановка ветви из-за недостающей детали",
+  buffer_released: "Выход из накопителя",
   buffer_accepted: "Принято буфером",
   good_output: "Годный выпуск",
   scrap: "Брак",
@@ -31,12 +39,122 @@ let task;
 let observations;
 let observationNodes = new Map();
 let previousScenario;
+let appliedScenario;
 let page = 0;
 let currentScene;
+let currentStand;
+let addMissingStandEquipment;
+let savedScenario = "";
+let projectHistory;
+let flushSceneHistory;
+let lastScenario = "";
 
-export function setCurrentScene(provider, available) {
+export function connectProjectHistory(history, flushScene) {
+  projectHistory = history;
+  flushSceneHistory = flushScene;
+}
+
+export function restoreHistoryModel(text) {
+  routeEditor.restoreGraph();
+  setScenario(text, false, false);
+}
+
+function trackScenario(value) {
+  if (projectHistory && value !== lastScenario) {
+    flushSceneHistory?.();
+    projectHistory.record_model(lastScenario, value);
+  }
+  lastScenario = value;
+}
+
+function refreshDraftStatus() {
+  const dirty = hasUnsavedDraft();
+  byId("scenario-dirty").hidden = !dirty;
+  if (dirty) window.addEventListener("beforeunload", protectDraft);
+  else window.removeEventListener("beforeunload", protectDraft);
+  document.dispatchEvent(new CustomEvent("production-draft-change", {detail: dirty}));
+}
+
+function protectDraft(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function markScenarioSaved() {
+  savedScenario = scenario.value;
+  refreshDraftStatus();
+}
+
+export function hasUnsavedDraft() {
+  return scenario.value !== savedScenario;
+}
+
+export function draftForProject(includeCurrent) {
+  return (includeCurrent || hasUnsavedDraft()) && scenario.value.trim() ? scenario.value : undefined;
+}
+
+export function projectSaved() {
+  markScenarioSaved();
+}
+
+export function hasPendingCalculation() {
+  return Boolean(task);
+}
+
+export function captureProjectModel() {
+  return {draft: scenario.value, saved: savedScenario, runs: [...runs], observations,
+    previousScenario, appliedScenario, page, selectedRun: byId("runs").value,
+    feedback: byId("scenario-status").textContent};
+}
+
+export function restoreProjectModel(model) {
+  byId("experiment-target").hidden = true;
+  ({previousScenario, appliedScenario, page} = model);
+  setScenario(model.draft, true);
+  savedScenario = model.saved;
+  refreshDraftStatus();
+  runs.splice(0, runs.length, ...model.runs);
+  byId("runs").replaceChildren(...runs.map((run, index) => new Option(index + 1 + ". " + run.scenario_name, String(index))));
+  byId("runs").value = model.selectedRun;
+  if (runs.length && byId("runs").selectedIndex < 0) byId("runs").selectedIndex = 0;
+  byId("results").hidden = !runs.length;
+  byId("no-des-results").hidden = Boolean(runs.length);
+  if (runs.length) showRun();
+  showAssignmentChoices();
+  showMeasurementPage("physics-panel");
+  observations = undefined;
+  observationNodes.clear();
+  byId("physical-node").replaceChildren(new Option("Наблюдений нет", ""));
+  byId("save-observations").disabled = !model.observations;
+  byId("save-observations").onclick = model.observations
+    ? () => download(model.observations, "physical-observations.json") : null;
+  if (model.observations) setObservations(model.observations);
+  else showSampleCount();
+  status("scenario-status", model.feedback);
+}
+
+export function openProjectModel(project, fallback) {
+  const draft = project.production_model ? JSON.stringify(project.production_model, null, 2) : fallback;
+  restoreProjectModel({draft, saved: draft, runs: [], page: 0, selectedRun: "", feedback: ""});
+}
+
+export async function defaultScenario() {
+  return (await loadEngine()).empty_production_model();
+}
+
+export function setCurrentScene(provider, available, stand, addMissing) {
   currentScene = provider;
-  byId("current-scene-option").disabled = !available;
+  currentStand = stand;
+  addMissingStandEquipment = addMissing;
+  routeEditor.refresh();
+  const currentOption = byId("current-scene-option");
+  const source = byId("experiment-source");
+  if (available && currentOption.disabled && source.value === "file" && !byId("experiment-scene").files.length) {
+    source.value = "current";
+  }
+  currentOption.disabled = !available;
+  if (!available && source.value === "current") source.value = "file";
+  source.dispatchEvent(new Event("change"));
 }
 
 function status(id, message = "", error = false) {
@@ -58,10 +176,22 @@ function download(content, filename, mime = "application/json") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function setScenario(value) {
+function setScenario(value, loaded = false, record = true) {
+  if (!loaded && record) trackScenario(value);
+  else lastScenario = value;
   scenario.value = value;
+  if (!loaded && runs.length && currentRun()) showRun();
+  byId("scenario-status").replaceChildren();
   scenario.removeAttribute("aria-invalid");
-  byId("save-scenario").disabled = !value.trim();
+  byId("run").disabled = Boolean(task) || !value.trim();
+  byId("validate-des").disabled = Boolean(task) || !value.trim();
+  byId("undo-binding").disabled = !previousScenario || value !== appliedScenario;
+  if (loaded) {
+    savedScenario = value;
+    routeEditor.reset();
+  }
+  refreshDraftStatus();
+  routeEditor.refresh();
 }
 
 function setBusy(kind) {
@@ -102,26 +232,6 @@ function work(kind, payload, handlers) {
   }
 }
 
-async function loadExample(onlyWhenEmpty = false) {
-  try {
-    const choice = byId("production-example").value;
-    const example = await readExample(choice);
-    if (onlyWhenEmpty && scenario.value.trim()) return;
-    setScenario(example);
-    byId("scenario-file").value = "";
-    if (choice === "handoff-des.json") {
-      byId("assignment-from-port").value = "m1-out";
-      byId("assignment-to-port").value = "m2-in";
-      byId("assignment-input-product").value = "raw-blank";
-    }
-    status("scenario-status", choice === "example.json"
-      ? "Измените buffer_capacity с 1 на 0, чтобы сравнить блокировку станка."
-      : "Пример передачи между станками открыт.");
-  } catch (error) {
-    status("scenario-status", errorText(error), true);
-  }
-}
-
 async function readExample(file) {
   const response = await fetch(new URL("./production-examples/" + file + revision, import.meta.url));
   if (!response.ok) throw new Error("Файл примера недоступен.");
@@ -143,7 +253,7 @@ function row(table, values) {
 }
 
 function showAssignmentChoices() {
-  const { events } = currentRun();
+  const events = currentRun()?.events ?? [];
   const choose = byId("planned-handoff");
   const selected = choose.value;
   const ready = new Set();
@@ -163,12 +273,22 @@ function showAssignmentChoices() {
 }
 
 function showRun() {
-  const { summary, events } = currentRun();
+  const { summary, events, technology, input } = currentRun();
+  const current = input === scenario.value;
+  byId("run-version").hidden = current;
+  const graph = JSON.parse(input).technology;
+  const nodes = new Map(graph?.nodes.map(node => [node.id, node]));
+  const operations = new Map(graph?.system?.operations.map(op => [op.id, op.name]));
+
   byId("metrics").replaceChildren();
   for (const [label, value] of [
     ["Годные", summary.good],
     ["Брак", summary.scrap],
-    ["Осталось заданий", summary.remaining.length],
+    ...(summary.components_good || summary.components_scrap ? [
+      ["Компонентов выпущено", summary.components_good ?? 0],
+      ["Компонентов забраковано", summary.components_scrap ?? 0],
+    ] : []),
+    [technology ? "Узлов с остатком" : "Осталось заданий", summary.remaining.length],
     ["Время, с", time.format(summary.end_ms / 1000)],
   ]) {
     const metric = document.createElement("div");
@@ -188,7 +308,20 @@ function showRun() {
   for (const event of events.slice(page * pageSize, (page + 1) * pageSize)) {
     const job = event.order ?? event.product;
     row(journal, [time.format(event.at_ms / 1000), eventLabels[event.kind] ?? event.kind,
-      job, event.node ?? event.stage, event.operation]);
+      job, nodes.get(event.node)?.name ?? event.node ?? event.stage,
+      operations.get(event.operation) ?? event.operation, event.product, event.quantity]);
+    const node = nodes.get(event.node);
+    if (current && node) {
+      const jump = document.createElement("button");
+      jump.type = "button";
+      jump.textContent = node.name;
+      jump.title = "Показать на оборудовании · " + node.id;
+      jump.onclick = () => {
+        routeEditor.selectNode(node);
+        document.dispatchEvent(new CustomEvent("production-panel", {detail:"modeling"}));
+      };
+      journal.lastElementChild.cells[3].replaceChildren(jump);
+    }
   }
   if (!events.length) row(journal, ["—", "За период событий нет"]);
   const processing = Object.entries(summary.nodes).map(([node, metrics]) => (
@@ -196,6 +329,9 @@ function showRun() {
       + " с   блокировка " + time.format(metrics.blocked_ms / 1000) + " с"
   ));
   const buffers = Object.entries(summary.buffer_peaks).map(([stage, peak]) => stage + "   пик буфера " + peak);
+  if (technology) {
+    for (const [node, peak] of Object.entries(summary.accumulator_peaks ?? {})) buffers.push(node + "   пик загрузки " + time.format(peak / 100) + "%");
+  }
   const pending = summary.remaining.map(({ order, state, missing }) => {
     const deficit = Object.entries(missing).map(([part, count]) => part + " × " + count).join(", ");
     return order + "   " + (stateLabels[state] ?? state) + (deficit ? "   дефицит " + deficit : "");
@@ -238,24 +374,6 @@ function setObservations(content) {
   showSampleCount();
 }
 
-scenario.addEventListener("input", () => {
-  scenario.removeAttribute("aria-invalid");
-  byId("save-scenario").disabled = !scenario.value.trim();
-  status("scenario-status");
-});
-byId("scenario-file").addEventListener("change", async ({ currentTarget }) => {
-  const [file] = currentTarget.files;
-  if (!file) return;
-  try {
-    setScenario(await file.text());
-    status("scenario-status", "Открыт " + file.name);
-  } catch (error) {
-    status("scenario-status", errorText(error), true);
-  }
-});
-byId("example").addEventListener("click", () => loadExample());
-byId("save-scenario").addEventListener("click", () => download(scenario.value, "scenario.json"));
-
 byId("scenario-form").addEventListener("submit", (event) => {
   event.preventDefault();
   scenario.removeAttribute("aria-invalid");
@@ -267,30 +385,46 @@ byId("scenario-form").addEventListener("submit", (event) => {
       byId("runs").add(new Option(runs.length + ". " + result.scenario_name, String(runs.length - 1)));
       byId("runs").value = String(runs.length - 1);
       byId("results").hidden = false;
-      byId("empty").hidden = true;
+      byId("no-des-results").hidden = true;
       page = 0;
       showAssignmentChoices();
       showRun();
-      status("scenario-status", "Прогон завершён.");
+      status("scenario-status", "");
+      document.dispatchEvent(new CustomEvent("production-panel", {detail:"calculation"}));
     },
     error: (error) => {
       scenario.setAttribute("aria-invalid", "true");
-      status("scenario-status", error, true);
+      modelError(error, input);
     },
   });
 });
 byId("validate-des").addEventListener("click", () => {
-  work("validate", { scenario: scenario.value }, {
+  const input = scenario.value;
+  work("validate", { scenario: input }, {
     result: () => {
       scenario.removeAttribute("aria-invalid");
-      status("scenario-status", "Сценарий прошёл проверку.");
+      status("scenario-status", input === scenario.value ? "Сценарий прошёл проверку." : "Проверена предыдущая версия модели.");
     },
     error: (error) => {
       scenario.setAttribute("aria-invalid", "true");
-      status("scenario-status", error, true);
+      modelError(error,input);
     },
   });
 });
+function modelError(error, input) {
+  status("scenario-status", error, true);
+  if (input !== scenario.value) return;
+  for (const issue of routeEditor.missingPaths()) {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = issue.map.name + " · " + issue.link.product + " ×" + issue.link.quantity + " · Проверить путь";
+    action.onclick = () => {
+      routeEditor.selectTransfer(issue.map.id,issue.link.id);
+      document.dispatchEvent(new CustomEvent("production-panel", {detail:"modeling"}));
+    };
+    byId("scenario-status").append(action);
+  }
+}
 
 byId("runs").addEventListener("change", () => {
   page = 0;
@@ -331,13 +465,28 @@ byId("assignment-form").addEventListener("submit", (event) => {
 });
 
 byId("capture").addEventListener("change", () => {
+  byId("experiment-target").hidden = true;
   const selected = byId("capture").value === "assignment";
   byId("assignment-field").hidden = !selected;
   byId("assignment-file").disabled = !selected;
   byId("assignment-file").required = selected;
 });
 
+document.addEventListener("production-experiment-node", ({detail}) => {
+  showMeasurementPage("physics-panel");
+  const source = byId("experiment-source");
+  source.value = "current";
+  source.dispatchEvent(new Event("change"));
+  byId("capture").value = "durations";
+  byId("capture").dispatchEvent(new Event("change"));
+  const target = byId("experiment-target");
+  target.textContent = "Длительности на объекте · " + detail.name + " (" + detail.id + ")";
+  target.dataset.node = detail.id;
+  target.hidden = false;
+  document.dispatchEvent(new CustomEvent("production-panel", {detail:"measurements"}));
+});
 byId("experiment-source").addEventListener("change", () => {
+  byId("experiment-target").hidden = true;
   const fromFile = byId("experiment-source").value === "file";
   byId("experiment-scene-field").hidden = !fromFile;
   byId("experiment-scene").required = fromFile;
@@ -356,11 +505,13 @@ byId("physics-form").addEventListener("submit", async (event) => {
     const script = byId("experiment-script").value;
     const scene = await (source === "current" ? currentScene?.()
       : source === "file" ? byId("experiment-scene").files[0].text() : readExample(source));
-    if (!scene) throw new Error("Сначала откройте физическую сцену.");
+    if (!scene) throw new Error("Сначала откройте имитационный стенд.");
     const commands = await (script === "file" ? byId("commands").files[0]?.text() : readExample(script));
     const ticks = byId("ticks").value;
     const seeds = byId("seeds").value;
     const capture = byId("capture").value;
+    const target = byId("experiment-target");
+    const observedNode = target.hidden ? undefined : target.dataset.node;
     const assignment = capture === "assignment" ? await byId("assignment-file").files[0].text() : undefined;
     const expected = seeds.trim() ? seeds.split(",").length : 1;
     setBusy(undefined);
@@ -390,10 +541,15 @@ byId("physics-form").addEventListener("submit", async (event) => {
           status("physics-status", "Передач в журнале: " + transfers + ". Подтверждено приёмом: " + accepted + ".");
           return;
         }
+        if (observedNode) {
+          const observations = JSON.parse(result);
+          for (const replication of observations.replications) replication.samples = replication.samples.filter(sample => sample.node === observedNode);
+          result = JSON.stringify(observations);
+        }
         setObservations(result);
         byId("save-observations").onclick = () => download(result, "physical-observations.json");
         byId("save-observations").disabled = false;
-        status("physics-status", "Эксперимент завершён. Замеры доступны для применения.");
+        status("physics-status", "Эксперимент завершён. Наблюдения готовы к скачиванию.");
       },
       error: (error) => status("physics-status", error === "scene has no material links"
         ? "В сцене нет связей материальных портов."
@@ -429,8 +585,11 @@ byId("observations").addEventListener("change", async ({ currentTarget }) => {
 });
 byId("physical-node").addEventListener("change", showSampleCount);
 byId("undo-binding").addEventListener("click", () => {
-  setScenario(previousScenario);
-  byId("undo-binding").disabled = true;
+  if (!previousScenario || scenario.value !== appliedScenario) return;
+  const restored = previousScenario;
+  previousScenario = undefined;
+  appliedScenario = undefined;
+  setScenario(restored);
   status("binding-status", "Исходный сценарий восстановлен.");
 });
 byId("binding-form").addEventListener("submit", (event) => {
@@ -450,9 +609,14 @@ byId("binding-form").addEventListener("submit", (event) => {
     mode: byId("sample-mode").value,
   }, {
     result: (result) => {
-      previousScenario = scenario.value;
+      if (scenario.value !== original) {
+        download(result, "scenario-with-observations.json");
+        status("binding-status", "Результат скачан. Открытый черновик изменился во время расчёта.");
+        return;
+      }
+      previousScenario = original;
+      appliedScenario = result;
       setScenario(result);
-      byId("undo-binding").disabled = false;
       download(result, "scenario-with-observations.json");
       status("binding-status", "Создан сценарий с наблюдениями.");
     },
@@ -494,4 +658,36 @@ byId("recalculation-form").addEventListener("submit", async (event) => {
   }
 });
 
-loadExample(true);
+function showMeasurementPage(id) {
+  for (const button of document.querySelectorAll("[data-measurement-page]")) {
+    const page = button.dataset.measurementPage;
+    button.setAttribute("aria-pressed", String(page === id));
+    byId(page).hidden = page !== id;
+  }
+}
+
+function showLegacyTools(cells) {
+  for (const control of document.querySelectorAll("[data-measurement-page]")) {
+    control.hidden = !cells;
+  }
+  if (!cells) showMeasurementPage("physics-panel");
+}
+
+const routeEditor = mountRouteEditor({
+  root: byId("route-editor"),
+  read: () => scenario.value,
+  write: setScenario,
+  stand: () => currentStand,
+  addMissing: model => addMissingStandEquipment?.(model),
+  scene: () => currentScene?.(),
+  showLegacyTools,
+});
+for (const button of document.querySelectorAll("[data-technology-page]")) {
+  button.addEventListener("click", () => routeEditor.selectTechnologyPage(button.dataset.technologyPage));
+}
+for (const button of document.querySelectorAll("[data-measurement-page]")) {
+  button.addEventListener("click", () => showMeasurementPage(button.dataset.measurementPage));
+}
+defaultScenario().then(value => {
+  if (!scenario.value.trim()) setScenario(value, true);
+}).catch(error => status("scenario-status", errorText(error), true));

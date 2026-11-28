@@ -28,11 +28,25 @@ const NODE_SIZE: Vec2 = vec2(76.0, 54.0);
 const BACKGROUND: Color32 = Color32::from_rgb(20, 26, 30);
 const GRID_COLOR: Color32 = Color32::from_rgb(35, 44, 49);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tool {
+    Sheets,
+    Fit,
+    ZoomIn,
+    ZoomOut,
+    Grid,
+    Properties,
+    Connections,
+}
+
 #[derive(Default)]
 pub(super) struct View {
     pan: Vec2,
     scale: f32,
     fit: bool,
+    show_sheets: bool,
+    hide_grid: bool,
+    node_panel: Option<Tool>,
     selected_pipe: Option<PipeEnds>,
     instrument_tag: Option<String>,
     variants: variants::Controls,
@@ -119,6 +133,41 @@ impl View {
         self.drag = None;
     }
 
+    pub fn active(&self, tool: Tool) -> bool {
+        match tool {
+            Tool::Sheets => self.show_sheets,
+            Tool::Grid => !self.hide_grid,
+            Tool::Properties | Tool::Connections => self.node_panel == Some(tool),
+            _ => false,
+        }
+    }
+
+    pub fn command(&mut self, tool: Tool) {
+        match tool {
+            Tool::Sheets => self.show_sheets = !self.show_sheets,
+            Tool::Fit => self.fit = true,
+            Tool::ZoomIn => self.zoom(1.25, Vec2::ZERO),
+            Tool::ZoomOut => self.zoom(0.8, Vec2::ZERO),
+            Tool::Grid => self.hide_grid = !self.hide_grid,
+            Tool::Properties | Tool::Connections => {
+                self.node_panel = (self.node_panel != Some(tool)).then_some(tool);
+            }
+        }
+    }
+
+    pub fn has_selected_node(project: &Project, selected: Option<&str>) -> bool {
+        selected.is_some_and(|id| {
+            project
+                .parts
+                .iter()
+                .any(|part| part.id == id && has_water_ports(part))
+        })
+    }
+
+    pub fn has_nodes(project: &Project) -> bool {
+        project.parts.iter().any(has_water_ports)
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -129,7 +178,19 @@ impl View {
         language: Language,
     ) -> Edit {
         let mut edit = Edit::default();
-        if self.variants.show(ui, project, language, &mut edit) {
+        if self
+            .variants
+            .active
+            .as_ref()
+            .is_some_and(|id| !project.diagram_variants.contains_key(id))
+        {
+            self.variants.active = None;
+            self.fit = true;
+            self.cancel_drag();
+            self.selected_pipe = None;
+            self.instrument_tag = None;
+        }
+        if self.show_sheets && self.variants.show(ui, project, language, &mut edit) {
             self.fit = true;
             self.drag = None;
             self.selected_pipe = None;
@@ -139,8 +200,10 @@ impl View {
         let Some(current_sheet) = project.diagram(edit.variant.as_deref()) else {
             return edit;
         };
-        self.variants
-            .settings(ui, project, current_sheet, language, &mut edit);
+        if self.show_sheets {
+            self.variants
+                .settings(ui, project, current_sheet, language, &mut edit);
+        }
         let parts: BTreeMap<_, _> = project
             .parts
             .iter()
@@ -159,6 +222,9 @@ impl View {
 
         let layout = positions(project, &parts, current_sheet);
         let selected_part = selected.and_then(|id| parts.get(id).copied());
+        if selected_part.is_none() {
+            self.node_panel = None;
+        }
         if selected.is_some() {
             self.selected_pipe = None;
         } else if let Some(key) = &self.selected_pipe
@@ -170,39 +236,42 @@ impl View {
             self.selected_pipe = None;
         }
 
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(language.text("Fit diagram")).clicked() {
-                self.fit = true;
-            }
-            if ui.button("−").clicked() {
-                self.zoom(0.8, Vec2::ZERO);
-            }
-            if ui.button("+").clicked() {
-                self.zoom(1.25, Vec2::ZERO);
-            }
-            ui.small(
-                language.text("Drag symbols or the background. Select a pipe to move its bend."),
-            );
-        });
         if let Some(part) = selected_part {
-            ui.collapsing(language.text("Diagram properties"), |ui| {
-                node_properties(
-                    ui,
-                    language,
-                    project,
-                    current_sheet,
-                    part,
-                    &mut self.instrument_tag,
-                    &mut edit,
-                );
-            });
-            ui.collapsing(language.text("Water connections"), |ui| {
-                ui.small(language.text("Pipe changes apply to the simulation project."));
-                if !can_edit_pipes {
-                    ui.label(language.text("Pause to edit properties"));
+            if let Some(panel) = self.node_panel {
+                let title = if panel == Tool::Properties {
+                    "Diagram properties"
+                } else {
+                    "Water connections"
+                };
+                ui.horizontal(|ui| {
+                    ui.strong(language.text(title));
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(language.text("Close"))
+                        .clicked()
+                    {
+                        self.node_panel = None;
+                    }
+                });
+                if self.node_panel == Some(Tool::Properties) {
+                    node_properties(
+                        ui,
+                        language,
+                        project,
+                        current_sheet,
+                        part,
+                        &mut self.instrument_tag,
+                        &mut edit,
+                    );
+                } else if self.node_panel == Some(Tool::Connections) {
+                    ui.small(language.text("Pipe changes apply to the simulation project."));
+                    if !can_edit_pipes {
+                        ui.label(language.text("Pause to edit properties"));
+                    }
+                    edit.pipes = inspector::pipes(ui, language, project, &part.id, can_edit_pipes);
                 }
-                edit.pipes = inspector::pipes(ui, language, project, &part.id, can_edit_pipes);
-            });
+                ui.separator();
+            }
         } else if let Some(key) = &self.selected_pipe {
             ui.horizontal_wrapped(|ui| {
                 let from = parts.get(key.from.as_str());
@@ -353,7 +422,9 @@ impl View {
             route.points = route_points(route.points[0], route.points[6], *point);
         }
         let selected = edit.selection.as_ref().map_or(selected, |id| id.as_deref());
-        draw_grid(&painter, rect, canvas);
+        if !self.hide_grid {
+            draw_grid(&painter, rect, canvas);
+        }
         for route in &routes {
             let active = self.selected_pipe.as_ref() == Some(&route.key);
             let outlet = parts[route.key.from.as_str()];
@@ -453,8 +524,17 @@ impl View {
     }
 }
 
-fn has_water_ports(part: &Part) -> bool {
+pub(super) fn has_water_ports(part: &Part) -> bool {
     part.kind.has_water_inlet() || part.kind.has_water_outlet()
+}
+
+pub(super) fn displays_tag(project: &Project, id: &str) -> bool {
+    project.parts.iter().any(|part| {
+        has_water_ports(part)
+            && id
+                .strip_prefix(&part.id)
+                .is_some_and(|suffix| suffix.starts_with('.'))
+    })
 }
 
 fn as_pos([x, y]: [f32; 2]) -> Pos2 {

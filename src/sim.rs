@@ -28,6 +28,10 @@ use crate::{
 
 // Current fixed simulation tick rate. Display refresh and PLC polling are independent.
 pub const HZ: u32 = 120;
+#[cfg(feature = "studio")]
+pub const PLAYBACK_SPEEDS: [f64; 7] = [1.0, 0.25, 0.5, 2.0, 4.0, 8.0, 16.0];
+#[cfg(any(feature = "studio", feature = "web"))]
+pub const PLAYBACK_SPEED_RANGE: std::ops::RangeInclusive<f64> = 0.01..=16.0;
 pub const DT: f32 = 1.0 / HZ as f32;
 const MAX_PARCELS: usize = 512;
 

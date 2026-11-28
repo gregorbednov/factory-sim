@@ -1,5 +1,23 @@
+mod editor;
+#[cfg(any(feature = "studio", feature = "web", test))]
+pub(crate) use editor::placement_radius;
 mod engine;
 mod observations;
+pub mod technology;
+
+#[cfg(feature = "studio")]
+pub use editor::AccumulatorBinding;
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub use editor::Edit;
+pub use editor::Editor;
+#[cfg(any(feature = "studio", feature = "web", test))]
+pub use editor::Placement;
+#[cfg(not(target_arch = "wasm32"))]
+pub use editor::StandEdit;
+#[cfg(any(feature = "studio", feature = "web", test))]
+pub use editor::activate_operation;
+#[cfg(feature = "studio")]
+pub use editor::{GraphTarget, RouteGraph, StepInfo, StepProblem};
 
 #[cfg(feature = "studio")]
 pub use engine::RunFiles;
@@ -32,6 +50,8 @@ pub struct Scenario {
     pub parameters: Parameters,
     pub products: BTreeMap<String, Item>,
     pub stages: Vec<Stage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technology: Option<technology::Technology>,
     pub orders: Vec<Order>,
     #[serde(default)]
     pub inventory: BTreeMap<String, u64>,
@@ -39,6 +59,10 @@ pub struct Scenario {
     pub deliveries: Vec<Delivery>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub handoff_delays: Vec<HandoffDelay>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub operation_catalog: BTreeMap<String, OperationDefinition>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub material_types: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -48,6 +72,8 @@ pub struct Item {
     pub bom: BTreeMap<String, u64>,
     #[serde(default)]
     pub route: Vec<RouteStep>,
+    #[serde(default, skip_serializing_if = "Supply::is_stock")]
+    pub supply: Supply,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -63,18 +89,68 @@ pub struct RouteStep {
 #[serde(deny_unknown_fields)]
 pub struct Stage {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default)]
     pub buffer_capacity: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_accumulator: Option<String>,
     pub nodes: Vec<Node>,
+}
+
+impl Stage {
+    pub fn label(&self) -> &str {
+        self.name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(&self.id)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipment: Option<String>,
     #[serde(default)]
     pub parameters: Parameters,
     pub operations: BTreeMap<String, Operation>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Supply {
+    #[default]
+    Stock,
+    Make,
+}
+
+impl Supply {
+    fn is_stock(&self) -> bool {
+        *self == Self::Stock
+    }
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationKind {
+    #[default]
+    Machining,
+    Assembly,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OperationDefinition {
+    pub name: String,
+    pub kind: OperationKind,
+    pub duration_ms: Option<Number>,
+    pub scrap_probability: Option<Number>,
+    pub input: Option<String>,
+    pub output: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -88,6 +164,7 @@ pub struct Operation {
     pub observation: Option<observations::Binding>,
 }
 
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Number {
@@ -207,6 +284,17 @@ struct Values {
 type Compiled = Vec<Vec<BTreeMap<String, Vec<Values>>>>;
 
 impl Scenario {
+    pub fn stage_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.stages
+            .iter()
+            .find(|stage| stage.id == id)
+            .map_or(id, Stage::label)
+    }
+
+    fn material_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.material_types.get(id).map_or(id, String::as_str)
+    }
+
     pub fn parse(json: &str) -> Result<Self> {
         let scenario: Self = serde_json::from_str(json).context("parse DES scenario")?;
         scenario.validate()?;
@@ -214,7 +302,19 @@ impl Scenario {
     }
 
     pub fn validate(&self) -> Result<()> {
-        self.compile().map(|_| ())
+        if let Some(graph) = &self.technology {
+            ensure!(
+                self.version == VERSION && !self.name.trim().is_empty(),
+                "invalid DES scenario header"
+            );
+            ensure!(
+                self.horizon_ms.unwrap_or(0) <= MAX_TIME,
+                "model time exceeds supported range"
+            );
+            graph.validate()
+        } else {
+            self.compile().map(|_| ())
+        }
     }
 
     fn compile(&self) -> Result<Compiled> {
@@ -231,21 +331,37 @@ impl Scenario {
         );
         ensure!(!self.stages.is_empty(), "scenario needs at least one stage");
         check_parameters(&self.parameters)?;
+        for (id, name) in &self.material_types {
+            ensure!(
+                identifier(id) && !name.trim().is_empty(),
+                "invalid material type {id}"
+            );
+        }
+        for (id, definition) in &self.operation_catalog {
+            ensure!(
+                identifier(id)
+                    && !definition.name.trim().is_empty()
+                    && definition.input.as_deref().is_none_or(identifier)
+                    && definition.output.as_deref().is_none_or(identifier),
+                "invalid operation definition {id}"
+            );
+        }
         let mut stages = BTreeMap::new();
         let mut nodes = BTreeSet::new();
         let mut compiled = Vec::new();
         for (index, stage) in self.stages.iter().enumerate() {
             ensure!(
-                identifier(&stage.id)
-                    && stages.insert(stage.id.as_str(), index).is_none()
-                    && !stage.nodes.is_empty(),
+                identifier(&stage.id) && stages.insert(stage.id.as_str(), index).is_none(),
                 "invalid, duplicate or empty stage {}",
                 stage.id
             );
             let mut compiled_stage = Vec::new();
             for node in &stage.nodes {
                 ensure!(
-                    identifier(&node.id) && nodes.insert(&node.id) && !node.operations.is_empty(),
+                    identifier(&node.id)
+                        && nodes.insert(&node.id)
+                        && !node.operations.is_empty()
+                        && node.equipment.as_deref().is_none_or(identifier),
                     "invalid, duplicate or empty node {}",
                     node.id
                 );
@@ -256,6 +372,7 @@ impl Scenario {
                 for (id, operation) in &node.operations {
                     ensure!(identifier(id), "invalid operation {id} at {}", node.id);
                     let values = operation
+                        .effective(self.operation_catalog.get(id))
                         .compile(&parameters, self.default_duration_ms.unwrap_or(0))
                         .with_context(|| format!("node {} operation {id}", node.id))?;
                     operations.insert(id.clone(), values);
@@ -272,30 +389,27 @@ impl Scenario {
                     "invalid BOM component {component} for {id}"
                 );
             }
+            ensure!(
+                item.supply == Supply::Stock || !item.route.is_empty(),
+                "make-to-order component {id} needs an executable route"
+            );
             let consumes = item.route.iter().filter(|step| step.consume_bom).count();
             ensure!(
                 item.route.is_empty() || consumes == usize::from(!item.bom.is_empty()),
                 "route for {id} must consume its nonempty BOM exactly once"
             );
-            let mut previous = None;
-            for step in &item.route {
-                let index = *stages
-                    .get(step.stage.as_str())
-                    .with_context(|| format!("unknown stage {} in route for {id}", step.stage))?;
-                ensure!(
-                    previous.is_none_or(|prior| prior < index),
-                    "route for {id} must follow stage order"
-                );
-                ensure!(
-                    compiled[index]
-                        .iter()
-                        .any(|ops| ops.contains_key(&step.operation)),
-                    "no node for operation {} at {} in route for {id}",
-                    step.operation,
-                    step.stage
-                );
-                previous = Some(index);
+            for index in 0..item.route.len() {
+                if let Some(issue) = self.step_info(id, index, &item.route).issue {
+                    anyhow::bail!(issue);
+                }
             }
+        }
+        for stage in &self.stages {
+            ensure!(
+                !stage.nodes.is_empty(),
+                "invalid, duplicate or empty stage {}",
+                stage.label()
+            );
         }
         check_bom_cycles(
             self.products
@@ -375,6 +489,18 @@ impl Scenario {
 }
 
 impl Operation {
+    fn effective(&self, definition: Option<&OperationDefinition>) -> Self {
+        let mut result = self.clone();
+        if let Some(definition) = definition {
+            if result.duration_ms.is_none() && self.observation.is_none() {
+                result.duration_ms = definition.duration_ms.clone();
+            }
+            if result.scrap_probability.is_none() {
+                result.scrap_probability = definition.scrap_probability.clone();
+            }
+        }
+        result
+    }
     fn compile(&self, parameters: &Parameters, default_duration: u64) -> Result<Vec<Values>> {
         let observations = match &self.observation {
             Some(binding) => binding.values()?,

@@ -1,3 +1,4 @@
+#[cfg(feature = "studio")]
 use chrono::Weekday;
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +17,98 @@ impl Language {
         }
 
         match label {
+            "Good" => "Годные",
+            "Time" => "Время",
+            "finished" => "Выпуск завершён",
+            "Route settings" => "Параметры карты",
+            "Add operation step" => "Добавить шаг операции",
+            "Validated previous version" => "Проверена предыдущая версия модели",
+            "Testbed" => "Стенд",
+            "Route map" => "Техкарта",
+            "Testbed experiment" => "Эксперимент на стенде",
+            "Show on equipment" => "Показать на оборудовании",
+            "Return to transfer" => "Вернуться к передаче",
+            "Search operations" => "Поиск операций",
+            "Available paths" => "Доступно путей",
+            "Clear selection" => "Снять выделение",
+            "Model changed since this run" => "Модель изменилась после этого прогона",
+            "Panels" => "Панели",
+            "Properties and tags" => "Свойства и теги",
+            "Edit" => "Правка",
+            "Cut" => "Вырезать",
+            "Copy" => "Копировать",
+            "Paste" => "Вставить",
+            "Planned" => "Запланировано",
+            "Diagram tools" => "Схема",
+            "Import" => "Импорт",
             "Language" => "Язык",
+            "Close project" => "Закрыть проект",
+            "Close without saving" => "Закрыть без сохранения",
+            "Save changes before closing this project?" => {
+                "Сохранить изменения перед закрытием этого проекта?"
+            }
+            "No open projects" => "Нет открытых проектов",
+            "Playback speed range" => "Скорость симуляции от 0,01× до 16×",
+            "Simulation" => "Симуляция",
+            "Simulation speed" => "Скорость симуляции",
+            "Grid" => "Сетка",
+            "View" => "Вид",
+            "Close" => "Закрыть",
+            "No equipment on the diagram" => "На схеме нет оборудования",
+            "Element categories" => "Категории элементов",
+            "Discard changes" => "Отменить изменения",
+            "Connection" => "Подключение",
+            "Tag mappings" => "Привязки тегов",
+            "Connection status" => "Состояние",
+            "Add connection" => "Добавить подключение",
+            "Remove connection" => "Удалить подключение",
+            "Enabled" => "Включено",
+            "No PLC profiles are applied" => "Нет применённых профилей ПЛК",
+            "Add a PLC connection to configure its endpoint and tags." => {
+                "Добавьте подключение ПЛК, чтобы настроить адрес и теги."
+            }
+            "Protocol" => "Протокол",
+            "Modbus TCP client" => "Клиент Modbus TCP",
+            "Modbus TCP server" => "Сервер Modbus TCP",
+            "OPC UA client" => "Клиент OPC UA",
+            "Endpoint URL" => "URL сервера",
+            "IP address and port" => "IP-адрес и порт",
+            "Unit ID" => "Адрес устройства",
+            "Sign and encrypt" => "Подпись и шифрование",
+            "PKI directory" => "Каталог сертификатов PKI",
+            "Polling interval, ms" => "Интервал опроса, мс",
+            "Reset outputs on disconnect" => "Сбрасывать выходы при потере связи",
+            "Coil" => "Coil · дискретный выход",
+            "Discrete input" => "Discrete input · дискретный вход",
+            "Holding register" => "Holding register · регистр записи",
+            "Input register" => "Input register · регистр входа",
+            "Address" => "Адрес",
+            "Scale" => "Масштаб",
+            "Add mapping" => "Добавить привязку",
+            "Node ID" => "Node ID",
+            "Place equipment with tags before adding mappings." => {
+                "Добавьте оборудование с тегами на сцену."
+            }
+            "Applying profiles restarts the simulation." => {
+                "При применении профилей симуляция перезапускается."
+            }
+            "New operation" => "Новая операция",
+            "The catalog includes operations already used on equipment." => {
+                "В каталог входят операции, уже используемые на оборудовании."
+            }
+            "Machining operation" => "Обработка",
+            "Assembly uses the bill of materials of the result." => {
+                "Сборка использует состав изделия, выбранного как результат."
+            }
+            "The result can be selected as the input of the next operation." => {
+                "Результат можно выбрать как заготовку для следующей операции."
+            }
+            "Result type" => "Тип результата",
+            "Input material" => "Входная заготовка",
+            "New material type…" => "Новый тип детали…",
+            "Unspecified" => "Не задано",
+            "New material name" => "Название нового типа",
+            "Operation saved" => "Операция сохранена",
             "Unsaved project" => "Проект не сохранён",
             "Run" => "Пуск",
             "Pause" => "Пауза",
@@ -24,11 +116,294 @@ impl Language {
             "Reset" => "Сброс",
             "Settings" => "Настройки",
             "Production" => "Производство",
-            "Physical testbed" => "Физический стенд",
-            "Production model" => "Модель производства",
+            "Simulation testbed" => "Имитационный стенд",
+            "Save project as" => "Сохранить проект как…",
+            "Project saved" => "Проект сохранён",
+            "Project opened" => "Проект открыт",
+            "Replace the existing file" => "Заменить существующий файл",
+            "File" => "Файл",
+            "Samples" => "Примеры",
+            "Undo" => "Отменить",
+            "Redo" => "Повторить",
+            "Machining, inspection and robot sorting" => "Обработка, контроль и сортировка роботом",
+            "Material handoff between two machines" => "Передача детали между двумя станками",
+            "Conveyors, sensors and parcel sorting" => "Конвейеры, датчики и сортировка посылок",
+            "Align parts along a conveyor" => "Выравнивание изделий на конвейере",
+            "Control water level and temperature" => "Управление уровнем и температурой воды",
+            "Treat, heat and bottle water" => "Подготовка, нагрев и розлив воды",
+            "Simulation controls" => "Симуляция",
+            "Inspection" => "Проверка",
+            "Setup" => "Настройка",
+            "Modeling" => "Моделирование",
+            "Calculation" => "Расчёт",
+            "Measurements" => "Измерения",
+            "From measurements" => "По измерениям",
+            "Scenario default" => "По умолчанию в сценарии",
+            "The cell is missing from the model" => "Ячейка отсутствует в модели",
+            "No equipment can run this step" => "Для шага нет исполнителя",
+            "Incompatible materials" => "Несовместимые материалы",
+            "Technology system" => "Технологическая система",
+
+            "Separate equipment and technological routes" => {
+                "Разделить оборудование и технологические карты"
+            }
+            "Technological routes" => "Технологические карты",
+            "Derived arrows" => "Дублирующие стрелки",
+            "Derived arrow legend" => {
+                "Голубые стрелки показывают допустимые пути. Красные показывают пути, исключённые вручную."
+            }
+            "Operation name" => "Название операции",
+            "Cutting and machining" => "Раскрой и обработка",
+            "Choose route" => "Выберите карту",
+            "New route name" => "Название новой карты",
+            "Create route" => "Создать карту",
+            "Save route settings" => "Сохранить параметры карты",
+            "Choose route node" => "Выберите операцию, источник или потребителя",
+            "Add to route" => "Добавить на карту",
+            "Product on new arrow" => "Изделие на новой стрелке",
+            "Quantity on arrow" => "Количество на стрелке",
+            "Add source output" => "Добавить выход источника",
+            "Add port pair" => "Добавить пару портов",
+            "Remove route node" => "Удалить узел карты",
+            "Remove arrow" => "Удалить стрелку",
+            "Save arrow" => "Сохранить стрелку",
+            "Restore path" => "Восстановить путь",
+            "Exclude path" => "Исключить путь",
+            "Route accumulator norms" => "Нормы накопления для карты",
+            "Unknown share guidance" => {
+                "Если доля неизвестна, поток занимает 0%. Для таких потоков удобнее режим в штуках."
+            }
+            "After source" => "После источника",
+            "Save storage norm" => "Сохранить норму",
+            "Choose operation" => "Выберите операцию",
+            "ms" => "мс",
+            "Open operation properties" => "Открыть свойства операции",
+            "No available operations" => "Нет доступных операций",
+            "Assign operation to equipment" => "Добавить операцию на оборудование",
+
+            "Draw the material flow" => "Редактировать схему потоков",
+            "Legacy equipment assignments" => "Назначения по ячейкам",
+            "Draw a flow from sources to consumers. DES uses the connected ports." => {
+                "Постройте путь от источников до потребителей. DES рассчитает поток по соединённым портам."
+            }
+            "Create technology diagram" => "Создать технологическую схему",
+            "Select stand equipment" => "Выбрать оборудование стенда",
+            "Add from testbed" => "Добавить со стенда",
+            "Testbed library type" => "Тип из библиотеки стенда",
+            "No library type" => "Без шаблона",
+            "Add missing to testbed" => "Добавить недостающее на стенд",
+            "Save a testbed library type on a node first" => {
+                "Сохраните тип из библиотеки в свойствах узла."
+            }
+            "Equipment added to the testbed" => "Добавлено объектов на стенд",
+            "No missing equipment" => "Все выбранные объекты уже есть на стенде.",
+            "On the testbed" => "На стенде",
+
+            "Select an input port to connect. Select the output again to cancel." => {
+                "Выберите вход для соединения. Повторный выбор выхода отменяет соединение."
+            }
+            "Drag an output to an input, or click them in order. Drag the card to move it." => {
+                "Перетяните выход на вход или щёлкните их по очереди. Для перемещения потяните за карточку."
+            }
+            "Linked stand equipment is unavailable" => "Привязанный объект стенда недоступен",
+            "Source releases" => "Выпусков из источника",
+            "Release interval, ms" => "Интервал выпуска, мс",
+            "Add operation" => "Добавить операцию",
+            "Remove operation" => "Удалить операцию",
+            "Technology source" => "Источник",
+            "Nodes with material remaining" => "Узлы с остатками",
+            "Product code" => "Код изделия",
+            "Capacity limit" => "Предел вместимости",
+            "Capacity mode" => "Режим вместимости",
+            "Slots" => "В штуках",
+            "Percentage" => "В процентах",
+            "Limit slots" => "Ограничить число мест",
+            " slots" => " шт.",
+            "Scrap probability, %" => "Вероятность брака, %",
+            "Per item" => "По отдельным изделиям",
+            "Per batch" => "По всему раскрою",
+            "Scrap mode guidance" => {
+                "При малом объёме производства и экономии материала чаще учитывают брак отдельных изделий. При высокой серийности чаще оценивают брак всего раскроя за цикл."
+            }
+
+            "Space" => "По пространству",
+            "Weight" => "По массе",
+            "Capacity share per item" => "Доля ёмкости на одно изделие",
+            "Port pair" => "Пара",
+            "Port name" => "Имя порта",
+            "Remove port" => "Удалить порт",
+            "Add input" => "Добавить вход",
+            "Add output" => "Добавить выход",
+            "Save node" => "Сохранить узел",
+            "Remove node" => "Удалить узел",
+            "Input port" => "Вход",
+            "Output port" => "Выход",
+            "Accumulator" => "Накопитель",
+            "Assembly table" => "Сборочный стол",
+            "Consumer" => "Потребитель",
+
+            "No executable operations" => "Сначала назначьте операцию оборудованию",
+            "Assign executor" => "Назначить исполнителя",
+            "Back to equipment" => "К оборудованию",
+            "Save and assign" => "Сохранить и назначить",
+            "Operation kind does not match this equipment" => {
+                "Тип операции не подходит выбранному оборудованию"
+            }
+            "Back to route" => "Вернуться к маршруту",
+            "Search equipment" => "Поиск оборудования",
+            "Unassigned equipment" => "Без назначения",
+            "DES only" => "Только DES",
+            "Add equipment from the library to get started." => {
+                "Добавьте оборудование из библиотеки."
+            }
+            "Select equipment to see its operations." => {
+                "Выберите оборудование, чтобы увидеть его операции."
+            }
+            "Choose a cell for this equipment" => "Выберите ячейку для оборудования",
+            "Assigned operations" => "Назначенные операции",
+            "Remove assignment" => "Снять назначение",
+            "Duration, ms" => "Длительность, мс",
+            "Scrap probability" => "Вероятность брака",
+            "New operation and assign" => "Создать и назначить операцию",
+            "Own duration" => "Своя длительность, мс",
+            "Own scrap probability" => "Своя вероятность брака",
+            "Save assignment" => "Сохранить назначение",
+            "No routes use this assignment" => "Это назначение пока не используется в маршрутах",
+            "Affected route steps" => "Затронутые шаги маршрутов",
+            "Equipment override" => "Для станка",
+            "From catalog" => "Из каталога",
+            "Machines" => "Станков",
+            "Routes" => "Маршруты",
+            "Operations" => "Операции",
+            "Validate" => "Проверить",
+            "Results" => "Результаты",
+            "Experiment" => "Эксперимент",
+            "Apply measurements" => "Применить замеры",
+            "Library" => "Библиотека",
+            "Import 3D" => "Импорт 3D…",
+            "No tags available" => "В проекте пока нет тегов",
+            "Diagram sheets" => "Листы",
+            "Diagram variants" => "Варианты и обозначения",
+            "Diagram view" => "Вид схемы",
+            "Zoom out" => "Уменьшить масштаб",
+            "Zoom in" => "Увеличить масштаб",
+            "Selected node" => "Выбранный узел",
+            "Workspace" => "Рабочее пространство",
+            "Place equipment and run the scene" => "Расстановка оборудования и запуск сцены",
+            "Routes, operations and DES runs" => "Маршруты, операции и прогоны DES",
+            "Equipment connections and control loops" => "Связи оборудования и контуры управления",
+            "Replace production draft?" => "Заменить черновик модели?",
+            "Save the current draft to a new file before replacing it." => {
+                "Перед заменой можно сохранить текущий черновик в новый файл."
+            }
+            "Save draft and continue" => "Сохранить и продолжить",
+            "Replace draft" => "Заменить",
+            "Unsaved production draft" => "Есть несохранённые изменения модели",
+            "Model stored in project. Save the project to keep it." => {
+                "Модель записана в проект. Сохраните проект, чтобы оставить её в файле."
+            }
+            "Name" => "Название",
+            "Scenario" => "Сценарий",
+            "Orders" => "Задания",
+            "Fit route" => "Вписать маршрут",
+            "Actual size" => "Масштаб 100%",
+            "Add a product to build its route." => "Добавьте изделие, чтобы построить его маршрут.",
+            "Assign for DES" => "Назначить для DES",
+            "Operations available in DES" => "Операция доступна в DES",
+            "Testbed recipe" => "Рецепт имитационного стенда",
+            "No model recipe is active" => "Рецепт из модели производства ещё не активирован",
+            "Operation is incompatible with this machine" => {
+                "Тип операции не подходит выбранному оборудованию"
+            }
+            "Planning and technology" => "Планирование и технология",
+            "New model" => "Новая модель",
+            "Parallel assembly" => "Сборка из параллельных ветвей",
+            "Open a valid JSON document to edit the route." => {
+                "Чтобы редактировать маршрут, откройте корректный сценарий."
+            }
+            "Load model from scene" => "Открыть модель из проекта",
+            "Store model in scene" => "Сохранить модель в проекте",
+            "Product routes" => "Маршруты изделий",
+            "Operation catalog" => "Каталог операций",
+            "Equipment assignments" => "Оборудование",
+            "Orders and stock" => "Задания и запасы",
+            "Product ID" => "ID изделия",
+            "Add product" => "Добавить изделие",
+            "Produce shortages on demand" => "Изготавливать недостающие единицы",
+            "Component list" => "Состав изделия",
+            "Set component quantity" => "Задать количество",
+            "Select a step to edit it. Drag it to a plus within its branch to reorder." => {
+                "Выберите шаг для редактирования. Чтобы изменить порядок, перетащите шаг на «+» в его ветви."
+            }
+            "Drag an operation from the catalog onto a machine in this stage." => {
+                "Перетащите операцию из каталога на станок в выбранной ячейке."
+            }
+            "Insert route step" => "Вставить шаг маршрута",
+            "Edit route step" => "Редактировать шаг маршрута",
+            "Save route step" => "Сохранить шаг",
+            "Move step earlier" => "Переместить раньше",
+            "Move step later" => "Переместить позже",
+            "Remove step" => "Удалить шаг",
+            "Consume BOM" => "Списать компоненты",
+            "Add route step" => "Добавить шаг",
+            "Operation ID" => "ID операции",
+            "Assembly operation" => "Сборочная операция",
+            "Output product ID" => "ID изделия на выходе",
+            "Duration, ms or formula" => "Длительность, мс или формула",
+            "Scrap probability or formula" => "Вероятность брака или формула",
+            "Save operation" => "Сохранить операцию",
+            "Equipment library" => "Библиотека оборудования",
+            "Machine" => "Станок",
+            "Name (optional)" => "Название (необязательно)",
+            "Add to testbed" => "Добавить на имитационный стенд",
+            "Stage" => "Ячейка",
+            "Production cells" => "Производственные ячейки",
+            "New cell" => "Новая ячейка",
+            "Cell name" => "Название ячейки",
+            "Output buffer capacity" => "Ёмкость выходного буфера, шт.",
+            "Use as accumulator" => "Использовать как накопитель",
+            "Accumulator capacity" => "Вместимость накопителя, шт.",
+            "Capacity configured for this section" => {
+                "Укажите число деталей, которое помещается на этом участке при выбранной раскладке."
+            }
+            "Testbed accumulator" => "Накопитель на стенде",
+            "No link" => "Без привязки",
+            "Accumulator unavailable" => "Накопитель недоступен",
+            "Capacities match" => "Вместимости совпадают",
+            "Capacities differ" => "Вместимости различаются",
+            "Stand" => "Стенд",
+            "Check the link to the testbed accumulator." => {
+                "Проверьте привязку к накопителю на стенде."
+            }
+            "Set up an accumulator in the testbed conveyor properties." => {
+                "Настройте накопитель в свойствах конвейера на стенде."
+            }
+            "Create cell" => "Создать ячейку",
+            "Cell saved" => "Ячейка сохранена",
+            "Buffer capacity" => "Вместимость буфера",
+            "Save stage" => "Сохранить ячейку",
+            "Duration override" => "Длительность на станке",
+            "Scrap override" => "Вероятность брака на станке",
+            "Assign operation" => "Назначить операцию",
+            "Activate testbed recipe" => "Активировать рецепт на стенде",
+            "Active recipe" => "Активный рецепт",
+            "Order ID" => "ID задания",
+            "Release time, ms" => "Время запуска, мс",
+            "Save order" => "Сохранить задание",
+            "Initial stock" => "Начальный запас",
+            "Set stock" => "Задать запас",
+            "component_released" => "Задание на компонент создано",
+            "component_completed" => "Компонент выпущен",
+            "component_scrap" => "Компонент забракован",
+            "stock" => "Со склада",
+            "output" => "Готовое изделие",
+            "input" => "Исходный материал",
+            "unassigned" => "Оборудование не назначено",
+            "Components good" => "Компонентов выпущено",
+            "Components scrap" => "Компонентов забраковано",
             "DES scenario" => "Сценарий DES",
             "DES results" => "Результаты DES",
-            "Physical experiment" => "Физический эксперимент",
+            "Simulation experiment" => "Имитационный эксперимент",
             "Completed observations" => "Завершённых замеров",
             "Incomplete observations" => "Незавершённых",
             "Traced transfers" => "Передач в журнале",
@@ -101,9 +476,8 @@ impl Language {
             "buffer_accepted" => "Принято буфером",
             "good_output" => "Годный выпуск",
             "scrap" => "Брак",
-            "I/O" => "ПЛК",
+            "PLC" => "ПЛК",
             "Save" => "Сохранить",
-            "Save scenario as" => "Сохранить сценарий как",
             "Open" => "Открыть",
             "Examples" => "Примеры",
             "Production cell" => "Производственная ячейка",
@@ -123,7 +497,7 @@ impl Language {
             }
             "Scene" => "Сцена",
             "3D scene" => "3D-сцена",
-            "Process diagram" => "Схема процесса",
+            "Functional automation diagram" => "Функциональная схема автоматизации",
             "Automation scheme" => "Схема автоматизации",
             "ISO 10628 · Block diagram" => "ISO 10628 · Блок-схема",
             "ISO 10628 · Process flow (PFD)" => "ISO 10628 · Технологические потоки (PFD)",
@@ -233,8 +607,8 @@ impl Language {
             }
             "Create empty project" => "Создать пустой проект",
             "Untitled line" => "Линия без названия",
-            "Save project" => "Сохранение проекта",
-            "Open project" => "Открытие проекта",
+            "Save project" => "Сохранить проект",
+            "Open project" => "Открыть проект",
             "Project file path" => "Путь к файлу проекта",
             "Import 3D product" => "Импорт 3D-изделия",
             "Initial simulated date, seed and work calendars" => {
@@ -637,6 +1011,7 @@ impl Language {
         }
     }
 
+    #[cfg(feature = "studio")]
     pub fn weekday(self, day: Weekday) -> &'static str {
         let names = match self {
             Self::English => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],

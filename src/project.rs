@@ -20,16 +20,6 @@ use crate::production::{self, Emission, Equipment, Machine, Production, Robot, S
 pub const SCHEMA_VERSION: u32 = 2;
 pub type CatalogBom = BTreeMap<String, BTreeMap<String, u64>>;
 
-#[cfg(any(feature = "studio", feature = "web"))]
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProductionSettings {
-    pub production: Production,
-    pub product_bom: CatalogBom,
-    #[serde(default)]
-    pub materials: MaterialTopology,
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
@@ -50,6 +40,10 @@ pub struct Project {
     pub product_bom: CatalogBom,
     #[serde(default, skip_serializing_if = "MaterialTopology::is_empty")]
     pub materials: MaterialTopology,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub production_model: Option<crate::des::Scenario>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub active_operations: BTreeMap<String, String>,
     #[serde(default)]
     pub tag_names: BTreeMap<String, String>,
     #[serde(default)]
@@ -92,6 +86,15 @@ const fn default_pipe_resistance() -> f32 {
     3.0
 }
 
+/// The part's own configuration. Scene connections and controller bindings belong to the project.
+#[cfg(any(feature = "studio", feature = "web", test))]
+#[derive(Clone, Debug, Serialize)]
+pub struct PartCopy {
+    part: Part,
+    ports: Vec<material::MaterialPort>,
+    commands: BTreeMap<String, Value>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Part {
     pub id: String,
@@ -101,6 +104,8 @@ pub struct Part {
     pub yaw: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accumulator_capacity: Option<u32>,
     #[serde(flatten)]
     pub kind: PartKind,
 }
@@ -292,6 +297,17 @@ pub const fn default_drain_flow() -> f32 {
 }
 
 impl Part {
+    pub fn supports_accumulation(&self) -> bool {
+        matches!(
+            self.kind,
+            PartKind::Conveyor { .. }
+                | PartKind::Equipment {
+                    equipment: Equipment::Roller,
+                    ..
+                }
+        )
+    }
+
     pub fn water_port(&self, outlet: bool) -> Option<([f64; 3], [f64; 3])> {
         self.water_port_at(outlet, 0)
     }
@@ -705,6 +721,8 @@ impl Project {
             products: Default::default(),
             product_bom: Default::default(),
             materials: Default::default(),
+            production_model: None,
+            active_operations: BTreeMap::new(),
             tag_names: Default::default(),
             initial_commands: Default::default(),
             drivers: Vec::new(),
@@ -720,16 +738,7 @@ impl Project {
         })
     }
 
-    #[cfg(any(feature = "studio", feature = "web"))]
-    pub fn production_settings(&self) -> ProductionSettings {
-        ProductionSettings {
-            production: self.production.clone(),
-            product_bom: self.product_bom.clone(),
-            materials: self.materials.clone(),
-        }
-    }
-
-    #[cfg(any(feature = "studio", feature = "web", test))]
+    #[cfg(test)]
     pub fn legacy_bom(&self) -> BTreeMap<String, BTreeMap<String, BTreeMap<String, u64>>> {
         let mut by_product = BTreeMap::<String, BTreeMap<_, _>>::new();
         for part in &self.parts {
@@ -796,12 +805,129 @@ impl Project {
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn part_id_reserved(&self, id: &str) -> bool {
+        self.parts.iter().any(|part| part.id == id)
+            || self.production_model.as_ref().is_some_and(|model| {
+                model
+                    .stages
+                    .iter()
+                    .any(|stage| stage.output_accumulator.as_deref() == Some(id))
+            })
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn copy_part(&self, id: &str) -> Option<PartCopy> {
+        let mut part = self.parts.iter().find(|p| p.id == id)?.clone();
+        match &mut part.kind {
+            PartKind::Machine { machine } => {
+                machine.door = None;
+                machine.unload_robot = None;
+            }
+            PartKind::Emitter {
+                random_spawn_belt, ..
+            } => *random_spawn_belt = None,
+            _ => {}
+        }
+        let prefix = format!("{id}.");
+        Some(PartCopy {
+            part,
+            ports: self
+                .materials
+                .ports
+                .values()
+                .filter(|p| p.part == id)
+                .cloned()
+                .collect(),
+            commands: self
+                .initial_commands
+                .iter()
+                .filter_map(|(tag, value)| Some((tag.strip_prefix(&prefix)?.to_owned(), *value)))
+                .collect(),
+        })
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn with_pasted_part(&self, copy: &PartCopy) -> Result<(Self, String)> {
+        let mut candidate = self.clone();
+        let id = (1..)
+            .map(|i| format!("part-{i}"))
+            .find(|id| !self.part_id_reserved(id) && id != &copy.part.id)
+            .unwrap();
+        let mut part = copy.part.clone();
+        part.id.clone_from(&id);
+        if self.parts.iter().any(|p| p.name == part.name) {
+            part.name = (2..)
+                .map(|i| format!("{} {i}", copy.part.name))
+                .find(|name| self.parts.iter().all(|p| p.name != *name))
+                .unwrap();
+        }
+        let [x, y, z] = part.position;
+        let radius = crate::des::placement_radius(&part.kind);
+        let spacing = (2.0 * radius + 0.25).max(1.0);
+        let occupied: Vec<_> = self
+            .parts
+            .iter()
+            .map(|p| {
+                (
+                    p.position,
+                    radius + crate::des::placement_radius(&p.kind) + 0.1,
+                )
+            })
+            .collect();
+        part.position = (1..=((2000.0 / spacing).ceil() as u32).max(1))
+            .flat_map(|ring| {
+                let d = ring as f32 * spacing;
+                [[x + d, y, z], [x, y, z + d], [x - d, y, z], [x, y, z - d]]
+            })
+            .find(|[px, _, pz]| {
+                px.abs() <= 1000.0
+                    && pz.abs() <= 1000.0
+                    && occupied
+                        .iter()
+                        .all(|(at, gap)| (px - at[0]).hypot(pz - at[2]) >= *gap)
+            })
+            .context("no room to paste equipment")?;
+        candidate.parts.push(part);
+        for port in &copy.ports {
+            let mut port = port.clone();
+            port.part.clone_from(&id);
+            let key = (1..)
+                .map(|i| format!("{id}-port-{i}"))
+                .find(|key| !candidate.materials.ports.contains_key(key))
+                .unwrap();
+            candidate.materials.ports.insert(key, port);
+        }
+        for (key, value) in &copy.commands {
+            candidate
+                .initial_commands
+                .insert(format!("{id}.{key}"), *value);
+        }
+        candidate.validate()?;
+        Ok((candidate, id))
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn remove_part(&mut self, id: &str) -> bool {
         let Some(index) = self.parts.iter().position(|part| part.id == id) else {
             return false;
         };
         self.parts.remove(index);
         self.materials.remove_part(id);
+        self.active_operations.remove(id);
+        if let Some(model) = &mut self.production_model {
+            let mut removed = BTreeSet::new();
+            for node in model.stages.iter_mut().flat_map(|stage| &mut stage.nodes) {
+                if node.equipment.as_deref() == Some(id) {
+                    removed.insert(node.id.clone());
+                }
+            }
+            for stage in &mut model.stages {
+                stage.nodes.retain(|node| !removed.contains(&node.id));
+            }
+            model.handoff_delays.retain(|delay| {
+                !removed.contains(&delay.from_node) && !removed.contains(&delay.to_node)
+            });
+        }
         self.pipes.retain(|pipe| pipe.from != id && pipe.to != id);
         self.process_diagram.remove_part(id, &self.pipes);
         for variant in self.diagram_variants.values_mut() {
@@ -1491,6 +1617,13 @@ impl Project {
                 part.id
             );
             ensure!(!part.name.trim().is_empty(), "empty name for {}", part.id);
+            if let Some(capacity) = part.accumulator_capacity {
+                ensure!(
+                    part.supports_accumulation() && capacity > 0,
+                    "invalid accumulator capacity for {}",
+                    part.id
+                );
+            }
             ensure!(
                 part.position
                     .iter()
@@ -1924,6 +2057,37 @@ fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_machine_gets_its_own_ports_and_commands() -> Result<()> {
+        let project: Project =
+            serde_json::from_str(include_str!("../examples/production-cell.json"))?;
+        let copy = project.copy_part("cnc").unwrap();
+        let (next, id) = project.with_pasted_part(&copy)?;
+        let pasted = next.parts.iter().find(|part| part.id == id).unwrap();
+        let PartKind::Machine { machine } = &pasted.kind else {
+            panic!("expected a machine");
+        };
+        assert_eq!(machine.scrap_percent, 25.0);
+        assert!(machine.door.is_none() && machine.unload_robot.is_none());
+        assert_eq!(
+            next.initial_commands[&format!("{id}.start")],
+            project.initial_commands["cnc.start"]
+        );
+        assert_eq!(
+            next.materials
+                .ports
+                .values()
+                .filter(|port| port.part == id)
+                .count(),
+            3
+        );
+        assert_eq!(next.materials.links.len(), project.materials.links.len());
+        let (again, second) = next.with_pasted_part(&copy)?;
+        assert_ne!(id, second);
+        assert_ne!(pasted.position, again.parts.last().unwrap().position);
+        again.validate()
+    }
 
     #[test]
     fn project_roundtrip_preserves_diagrams_and_material_links() -> Result<()> {

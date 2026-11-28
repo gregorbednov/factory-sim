@@ -1,0 +1,716 @@
+use super::*;
+
+pub(super) struct Config {
+    pub backend: Backend,
+    pub settings: Settings,
+    pub path_for_settings: Option<PathBuf>,
+    pub gpu: String,
+    pub fps_limit: Option<u32>,
+}
+
+struct Tab {
+    id: u64,
+    studio: Studio,
+}
+
+#[derive(Default)]
+struct Closing {
+    window: bool,
+    approved: Vec<u64>,
+    saving: bool,
+}
+
+pub(super) struct Window {
+    config: Config,
+    tabs: Vec<Tab>,
+    next_id: u64,
+    active: usize,
+    close: Option<Closing>,
+    open: Option<(String, Option<String>)>,
+    notice: Option<String>,
+    sample_previews: Vec<egui::TextureHandle>,
+    reveal_active: bool,
+    settings_open: bool,
+    shown: bool,
+    exit: bool,
+}
+
+impl Config {
+    fn document(
+        &self,
+        project: Project,
+        path: Option<PathBuf>,
+        session: Session,
+    ) -> Result<Studio> {
+        let mut model = model_workspace::ModelWorkspace::default();
+        model.load_project_model(&project)?;
+        Ok(Studio {
+            history_base: project.clone(),
+            project,
+            session,
+            backend: self.backend,
+            settings: self.settings.clone(),
+            gpu: self.gpu.clone(),
+            path,
+            selection: None,
+            clipboard: None,
+            camera: viewport::Camera::default(),
+            process: process_ui::View::default(),
+            object_drag: None,
+            dirty: false,
+            unsaved: false,
+            notice: None,
+            dialog: None,
+            serial: 0,
+            show_tags: false,
+            fps_limit: self.fps_limit,
+            rates: Rates::default(),
+            workspace: Workspace::Physical,
+            stand_ribbon: StandRibbon::default(),
+            diagram_view: false,
+            panels: [PanelVisibility::default(); 2],
+            plc: None,
+            playback_speed: 1.0,
+            speed_input: "1".into(),
+            model,
+            history: History::default(),
+            scene_changed: false,
+        })
+    }
+}
+
+impl Window {
+    pub fn new(
+        config: Config,
+        project: Project,
+        path: Option<PathBuf>,
+        session: Session,
+    ) -> Result<Self> {
+        let studio = config.document(project, path, session)?;
+        Ok(Self {
+            config,
+            tabs: vec![Tab { id: 0, studio }],
+            next_id: 1,
+            active: 0,
+            close: None,
+            open: None,
+            notice: None,
+            sample_previews: Vec::new(),
+            reveal_active: true,
+            settings_open: false,
+            shown: false,
+            exit: false,
+        })
+    }
+
+    fn activate(&mut self, index: usize) {
+        if index != self.active {
+            if let Some(tab) = self.tabs.get_mut(self.active) {
+                tab.studio.record_scene_history();
+            }
+            self.active = index;
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.studio.settings.clone_from(&self.config.settings);
+        }
+        self.reveal_active = true;
+    }
+
+    fn insert(&mut self, project: Project, path: Option<PathBuf>) -> Result<()> {
+        let session = Session::new(project.clone(), true)?;
+        let studio = self.config.document(project, path, session)?;
+        self.tabs.push(Tab {
+            id: self.next_id,
+            studio,
+        });
+        self.next_id += 1;
+        self.activate(self.tabs.len() - 1);
+        Ok(())
+    }
+
+    fn new_project(&mut self) -> Result<()> {
+        self.insert(
+            Project::empty(self.config.settings.language.text("Untitled line")),
+            None,
+        )
+    }
+
+    fn open_project(&mut self, path: PathBuf) -> Result<()> {
+        let canonical = fs::canonicalize(&path)?;
+        if let Some(index) = self.tabs.iter().position(|tab| {
+            tab.studio
+                .path
+                .as_ref()
+                .and_then(|path| fs::canonicalize(path).ok())
+                .as_ref()
+                == Some(&canonical)
+        }) {
+            self.activate(index);
+            return Ok(());
+        }
+        self.insert(Project::load(&canonical)?, Some(canonical))
+    }
+
+    fn report(&mut self, result: Result<()>) {
+        self.notice = result.err().map(|error| format!("{error:#}"));
+    }
+
+    fn remove(&mut self, index: usize) {
+        self.tabs.remove(index);
+        self.active = if index < self.active {
+            self.active - 1
+        } else {
+            self.active.min(self.tabs.len().saturating_sub(1))
+        };
+        self.activate(self.active);
+    }
+
+    fn request_close_tab(&mut self, index: usize) {
+        if self.tabs[index].studio.has_project_changes() {
+            self.activate(index);
+            self.close = Some(Closing::default());
+        } else {
+            self.remove(index);
+        }
+    }
+
+    fn finish_close(&mut self, mut closing: Closing, ctx: &egui::Context) {
+        if closing.window {
+            closing.approved.push(self.tabs[self.active].id);
+            if let Some(index) = self.next_dirty(&closing) {
+                closing.saving = false;
+                self.activate(index);
+                self.tabs[index].studio.dialog = None;
+                self.close = Some(closing);
+            } else {
+                self.exit = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else {
+            self.remove(self.active);
+        }
+    }
+
+    fn next_dirty(&self, closing: &Closing) -> Option<usize> {
+        self.tabs.iter().enumerate().find_map(|(index, tab)| {
+            (tab.studio.has_project_changes() && !closing.approved.contains(&tab.id))
+                .then_some(index)
+        })
+    }
+
+    fn close_prompt(&mut self, ctx: &egui::Context) {
+        let Some(mut closing) = self.close.take() else {
+            return;
+        };
+        let studio = &mut self.tabs[self.active].studio;
+        if closing.saving {
+            if studio.dialog.is_some() {
+                self.close = Some(closing);
+            } else if !studio.has_project_changes() {
+                self.finish_close(closing, ctx);
+            }
+            return;
+        }
+        let language = self.config.settings.language;
+        let response = egui::Modal::new(egui::Id::unique("close project")).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.heading(language.text("Unsaved project"));
+            ui.label(language.text("Save changes before closing this project?"));
+            ui.strong(&studio.project.name);
+            ui.horizontal(|ui| {
+                let save = ui.button(language.text("Save")).clicked();
+                let discard = ui.button(language.text("Close without saving")).clicked();
+                let cancel = ui.button(language.text("Cancel")).clicked();
+                (save, discard, cancel)
+            })
+            .inner
+        });
+        let (save, discard, cancel) = response.inner;
+        if discard {
+            self.finish_close(closing, ctx);
+        } else if save {
+            studio.save_project_command(false);
+            if studio.dialog.is_some() {
+                closing.saving = true;
+                self.close = Some(closing);
+            } else if !studio.has_project_changes() {
+                self.finish_close(closing, ctx);
+            }
+        } else if !cancel && !response.should_close() {
+            self.close = Some(closing);
+        }
+    }
+
+    fn open_prompt(&mut self, ctx: &egui::Context) {
+        let Some((mut path, mut error)) = self.open.take() else {
+            return;
+        };
+        let language = self.config.settings.language;
+        let response = egui::Modal::new(egui::Id::unique("open project file")).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.heading(language.text("Open project"));
+            ui.label(language.text("Project file path"));
+            let entry = ui.text_edit_singleline(&mut path);
+            if let Some(error) = &error {
+                ui.colored_label(WARN, language.error(error));
+            }
+            let ready = !path.trim().is_empty();
+            ui.horizontal(|ui| {
+                let submit = ui
+                    .add_enabled(ready, egui::Button::new(language.text("Open")))
+                    .clicked();
+                let enter =
+                    entry.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                (
+                    submit || ready && enter,
+                    ui.button(language.text("Cancel")).clicked(),
+                )
+            })
+            .inner
+        });
+        let (submit, cancel) = response.inner;
+        if cancel || response.should_close() {
+            return;
+        }
+        if submit {
+            match self.open_project(PathBuf::from(path.trim())) {
+                Ok(()) => return,
+                Err(failure) => error = Some(format!("{failure:#}")),
+            }
+        }
+        self.open = Some((path, error));
+    }
+
+    fn preferences(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let settings = &mut self.config.settings;
+        let language = settings.language;
+        let quality = settings.graphics_quality;
+        let backend = settings.backend;
+        egui::Window::new(language.text("Language and graphics"))
+            .open(&mut self.settings_open)
+            .id(egui::Id::unique("studio-preferences"))
+            .anchor(egui::Align2::RIGHT_TOP, [-12.0, 40.0])
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(language.text("Language"));
+                    ui.radio_value(&mut settings.language, Language::Russian, "Русский");
+                    ui.radio_value(&mut settings.language, Language::English, "English");
+                });
+                ui.separator();
+                editor_ui::graphics_quality(ui, language, &mut settings.graphics_quality);
+                ui.separator();
+                ui.label(format!(
+                    "{} · {} · {}",
+                    language.text("Active"),
+                    self.config.backend.label(),
+                    self.config.gpu
+                ));
+                ui.radio_value(&mut settings.backend, Backend::Vulkan, "Vulkan");
+                #[cfg(not(target_os = "macos"))]
+                ui.radio_value(&mut settings.backend, Backend::OpenGl, "OpenGL");
+                if settings.backend != self.config.backend {
+                    ui.label(language.text("Applied on next launch."));
+                }
+                if ui
+                    .add_enabled(
+                        self.tabs.get(self.active).is_some(),
+                        egui::Button::new(language.text("Reset view")),
+                    )
+                    .clicked()
+                {
+                    self.tabs[self.active].studio.camera = viewport::Camera::default();
+                }
+            });
+        if settings.language != language
+            || settings.graphics_quality != quality
+            || settings.backend != backend
+        {
+            self.notice = (|| {
+                let path = self
+                    .config
+                    .path_for_settings
+                    .as_ref()
+                    .context("no settings directory")?;
+                fs::create_dir_all(path.parent().context("invalid settings path")?)?;
+                fs::write(path, serde_json::to_vec_pretty(settings)?)?;
+                Ok::<_, anyhow::Error>(())
+            })()
+            .err()
+            .map(|error| format!("{error:#}"));
+            ctx.request_repaint();
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        use command_icons::Icon;
+        let language = self.config.settings.language;
+        let doc = self.tabs.get(self.active).map(|tab| &tab.studio);
+        let allowed = self.open.is_none()
+            && self.close.is_none()
+            && doc.is_none_or(|doc| {
+                !matches!(doc.dialog, Some(Dialog::File { .. })) && !doc.model.replacing_draft()
+            });
+        let save_enabled = allowed && doc.is_some();
+        let history_enabled =
+            save_enabled && doc.is_some_and(|doc| !doc.session.runtime.handle.snapshot().running);
+        let mut select = None;
+        let mut close = None;
+        let mut new = false;
+        let mut open = false;
+        let mut save = None;
+        let mut history = None;
+        let mut example = None;
+        let mut settings = false;
+        egui::Panel::top("document-toolbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Factory Sim").strong().color(ACCENT));
+                ui.separator();
+                let shortcut = |key, modifiers| {
+                    ui.input_mut(|input| {
+                        input.consume_shortcut(&egui::KeyboardShortcut::new(modifiers, key))
+                    })
+                };
+                let command = egui::Modifiers::COMMAND;
+                open = allowed && shortcut(egui::Key::O, command);
+                if save_enabled && shortcut(egui::Key::W, command) {
+                    close = Some(self.active);
+                }
+                if save_enabled && shortcut(egui::Key::S, command | egui::Modifiers::SHIFT) {
+                    save = Some(true);
+                } else if save_enabled && shortcut(egui::Key::S, command) {
+                    save = Some(false);
+                }
+                let history_keys = history_enabled && !ui.ctx().text_edit_focused();
+                let redo_key = history_keys
+                    && (shortcut(egui::Key::Z, command | egui::Modifiers::SHIFT)
+                        || shortcut(egui::Key::Y, command));
+                let undo_key = history_keys && !redo_key && shortcut(egui::Key::Z, command);
+                let samples = language.text("Samples");
+                let button = command_icons::button(ui, Icon::Samples, samples, samples, allowed);
+                egui::Popup::menu(&button).show(|ui| example = self.sample_menu(ui));
+                let file = ui.add(egui::Button::new(language.text("File")).frame(false));
+                egui::Popup::menu(&file).show(|ui| {
+                    if ui
+                        .add_enabled(allowed, egui::Button::new(language.text("New project")))
+                        .clicked()
+                    {
+                        new = true;
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            allowed,
+                            egui::Button::new(language.text("Open project"))
+                                .shortcut_text("Ctrl+O"),
+                        )
+                        .clicked()
+                    {
+                        open = true;
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            save_enabled,
+                            egui::Button::new(language.text("Save project as"))
+                                .shortcut_text("Ctrl+Shift+S"),
+                        )
+                        .clicked()
+                    {
+                        save = Some(true);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            save_enabled,
+                            egui::Button::new(language.text("Close project"))
+                                .shortcut_text("Ctrl+W"),
+                        )
+                        .clicked()
+                    {
+                        close = Some(self.active);
+                        ui.close();
+                    }
+                });
+                let label = language.text("Save project");
+                if command_icons::button(
+                    ui,
+                    Icon::Save,
+                    label,
+                    &format!("{label} · Ctrl+S"),
+                    save_enabled,
+                )
+                .clicked()
+                {
+                    save = Some(false);
+                }
+                for (redo, icon, label, keys, key) in [
+                    (false, Icon::Undo, "Undo", "Ctrl+Z", undo_key),
+                    (true, Icon::Redo, "Redo", "Ctrl+Shift+Z", redo_key),
+                ] {
+                    let enabled =
+                        history_enabled && self.tabs[self.active].studio.history.can_step(redo);
+                    let label = language.text(label);
+                    if command_icons::button(ui, icon, label, &format!("{label} · {keys}"), enabled)
+                        .clicked()
+                        || enabled && key
+                    {
+                        history = Some(redo);
+                    }
+                }
+                ui.separator();
+                let tabs_width =
+                    (ui.available_width() - 29.0 - ui.spacing().item_spacing.x).max(0.0);
+                ui.scope(|ui| {
+                    ui.style_mut().always_scroll_the_only_direction = true;
+                    egui::ScrollArea::horizontal()
+                        .max_width(tabs_width)
+                        .min_scrolled_width(0.0)
+                        .id_salt("project-tabs")
+                        .auto_shrink([false, true])
+                        .max_height(30.0)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                for (index, tab) in self.tabs.iter().enumerate() {
+                                    let active = self.active == index;
+                                    let studio = &tab.studio;
+                                    let title = if studio.has_project_changes() {
+                                        format!("{}  •", studio.project.name)
+                                    } else {
+                                        studio.project.name.clone()
+                                    };
+                                    let font = egui::TextStyle::Button.resolve(ui.style());
+                                    let width = (ui
+                                        .painter()
+                                        .layout_no_wrap(title.clone(), font, TEXT)
+                                        .size()
+                                        .x
+                                        + 24.0)
+                                        .clamp(70.0, 258.0);
+                                    let buttons = ui.push_id(tab.id, |ui| {
+                                        let fill = if active {
+                                            Color32::from_rgb(57, 63, 67)
+                                        } else {
+                                            Color32::from_rgb(33, 39, 43)
+                                        };
+                                        egui::Frame::new().fill(fill).corner_radius(5).show(
+                                            ui,
+                                            |ui| {
+                                                ui.spacing_mut().item_spacing.x = 0.0;
+                                                ui.horizontal(|ui| {
+                                                    let title = if active {
+                                                        RichText::new(title).strong()
+                                                    } else {
+                                                        RichText::new(title).color(MUTE)
+                                                    };
+                                                    let response = ui
+                                                        .add_enabled_ui(allowed, |ui| {
+                                                            ui.add_sized(
+                                                                [width, 25.0],
+                                                                egui::Button::new(title)
+                                                                    .truncate()
+                                                                    .frame(false),
+                                                            )
+                                                        })
+                                                        .inner
+                                                        .on_hover_text(studio.project_path_text(
+                                                            &studio.project.name,
+                                                        ));
+                                                    if response.clicked() {
+                                                        select = Some(index);
+                                                    }
+                                                    if ui
+                                                        .add_enabled(
+                                                            allowed,
+                                                            egui::Button::new("×")
+                                                                .frame(false)
+                                                                .min_size(egui::vec2(29.0, 25.0)),
+                                                        )
+                                                        .on_hover_text(
+                                                            language.text("Close project"),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        close = Some(index);
+                                                    }
+                                                });
+                                            },
+                                        );
+                                    });
+                                    if active && self.reveal_active {
+                                        buttons.response.scroll_to_me(None);
+                                    }
+                                }
+                                if ui
+                                    .add_enabled(
+                                        allowed,
+                                        egui::Button::new("+")
+                                            .frame(false)
+                                            .min_size(egui::vec2(26.0, 25.0)),
+                                    )
+                                    .on_hover_text(language.text("New project"))
+                                    .clicked()
+                                {
+                                    new = true;
+                                }
+                            });
+                        });
+                });
+                self.reveal_active = false;
+                let label = language.text("Settings");
+                settings =
+                    command_icons::button(ui, Icon::Settings, label, label, allowed).clicked();
+            });
+        });
+        if settings {
+            self.settings_open = !self.settings_open;
+        }
+        if open {
+            self.open = Some((String::new(), None));
+        }
+        if let Some(example) = example {
+            egui::Popup::close_all(ui.ctx());
+            let result = example
+                .project()
+                .map_err(anyhow::Error::from)
+                .and_then(|project| self.insert(project, None));
+            self.report(result);
+        }
+        if new {
+            let result = self.new_project();
+            self.report(result);
+        }
+        if let Some(index) = select {
+            self.activate(index);
+        }
+        if let Some(redo) = history {
+            self.tabs[self.active].studio.step_history(redo);
+        }
+        if let Some(save_as) = save {
+            self.tabs[self.active].studio.save_project_command(save_as);
+        }
+        if let Some(index) = close {
+            self.request_close_tab(index);
+        }
+    }
+    fn sample_menu(&mut self, ui: &mut Ui) -> Option<&'static examples::Example> {
+        let language = self.config.settings.language;
+        let mut selected = None;
+        if self.sample_previews.is_empty() {
+            for example in examples::PROJECTS {
+                let image = (|| {
+                    let project = example.project()?;
+                    let snapshot = crate::sim::Simulation::new(project.clone())?.snapshot();
+                    Ok::<_, anyhow::Error>(viewport::project_thumbnail(&project, &snapshot))
+                })()
+                .unwrap_or_else(|_| {
+                    egui::ColorImage::filled([176, 104], Color32::from_rgb(23, 32, 37))
+                });
+                self.sample_previews.push(ui.ctx().load_texture(
+                    example.id,
+                    image,
+                    egui::TextureOptions::LINEAR,
+                ));
+            }
+        }
+        ui.heading(language.text("Samples"));
+        egui::ScrollArea::vertical()
+            .max_height(450.0)
+            .show(ui, |ui| {
+                for (example, preview) in examples::PROJECTS.iter().zip(&self.sample_previews) {
+                    let title = language.text(example.title);
+                    let description = language.text(examples::project_description(example.id));
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(328.0, 64.0), egui::Sense::click());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("{title}. {description}"),
+                        )
+                    });
+                    let style = ui.style().interact(&response);
+                    ui.painter().rect(
+                        rect,
+                        5.0,
+                        style.weak_bg_fill,
+                        style.bg_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                    let image = egui::Rect::from_min_size(
+                        rect.min + egui::vec2(5.0, 5.0),
+                        egui::vec2(91.0, 54.0),
+                    );
+                    ui.painter().image(
+                        preview.id(),
+                        image,
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                    draw_card_text(ui, rect, 106.0, title, description);
+                    if response.clicked() {
+                        selected = Some(example);
+                        ui.close();
+                    }
+                }
+            });
+        selected
+    }
+}
+
+impl eframe::App for Window {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.shown {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            self.shown = true;
+        }
+        if self.exit || !ctx.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        let closing = Closing {
+            window: true,
+            ..Default::default()
+        };
+        if let Some(index) = self.next_dirty(&closing) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if self.close.as_ref().is_none_or(|closing| !closing.window) {
+                self.open = None;
+                self.settings_open = false;
+                self.activate(index);
+                self.tabs[index].studio.dialog = None;
+                self.close = Some(closing);
+            }
+            ctx.request_repaint();
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.toolbar(ui);
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.studio.settings.clone_from(&self.config.settings);
+            tab.studio.ui(
+                ui,
+                self.open.is_none() && self.close.is_none() && !self.settings_open,
+            );
+        } else {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.label(self.config.settings.language.text("No open projects"))
+                });
+            });
+        }
+        if let Some(error) = &self.notice {
+            egui::Area::new(egui::Id::unique("document-error"))
+                .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -36.0])
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.colored_label(WARN, error))
+                });
+        }
+        self.preferences(ui.ctx());
+        self.open_prompt(ui.ctx());
+        self.close_prompt(ui.ctx());
+    }
+}

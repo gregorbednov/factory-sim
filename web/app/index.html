@@ -10,16 +10,61 @@
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <nav class="toolbar mode-navigation" aria-label="Режимы Factory Sim">
+  <header class="toolbar document-toolbar" aria-label="Команды проекта">
     <a class="home" href="../">Factory Sim</a>
-    <a id="physical-mode" href="#physical" aria-current="page">Физический стенд</a>
-    <a id="production-mode" href="#production-model">Модель производства</a>
-    <a id="process-mode" href="#process-diagram">Схема процесса</a>
-  </nav>
-  <main id="physical-workspace" class="workbench">
-    <header class="toolbar">
-      <h1><span id="project-name">Производственная ячейка</span><span id="unsaved" title="Есть несохранённые изменения" aria-label="Есть несохранённые изменения" hidden>●</span></h1>
-      <div class="player" role="group" aria-label="Управление симуляцией">
+    <details id="examples-menu" class="project-menu sample-menu" name="document-menu">
+      <summary class="icon-command" title="Примеры" aria-label="Примеры">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v14M10 3v14M15 3v14"/></svg>
+      </summary>
+      <section class="sample-panel" aria-label="Стандартные проекты">
+        <strong>Примеры</strong>
+        <div id="example-actions" class="sample-list"></div>
+        <p id="samples-message" role="status" hidden></p>
+      </section>
+    </details>
+    <details id="file-menu" class="project-menu file-menu" name="document-menu">
+      <summary>Файл</summary>
+      <div class="project-actions">
+        <button id="new" type="button">Создать проект</button>
+        <button id="open" type="button" aria-keyshortcuts="Control+O Meta+O">Открыть проект <kbd>Ctrl+O</kbd></button>
+        <button id="save-as" type="button" aria-keyshortcuts="Control+Shift+S Meta+Shift+S">Сохранить проект как… <kbd>Ctrl+Shift+S</kbd></button>
+        <button id="close-project" type="button">Закрыть проект</button>
+      </div>
+    </details>
+    <div class="project-quick-commands" role="group" aria-label="Сохранение и история правок">
+      <button id="save" class="icon-command" type="button" aria-label="Сохранить проект" title="Сохранить проект · Ctrl+S" aria-keyshortcuts="Control+S Meta+S"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 2h11l3 3v13H3zM6 2v5h7V2M6 18v-7h8v7"/></svg></button>
+      <button id="undo" class="icon-command" type="button" aria-label="Отменить" title="Отменить · Ctrl+Z" aria-keyshortcuts="Control+Z Meta+Z" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3-5 5 5 5M2 8h11a5 5 0 0 1 5 5v3"/></svg></button>
+      <button id="redo" class="icon-command" type="button" aria-label="Повторить" title="Повторить · Ctrl+Shift+Z" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 3 5 5-5 5M18 8H7a5 5 0 0 0-5 5v3"/></svg></button>
+    </div>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <div id="project-tabs" class="project-tabs" aria-label="Открытые проекты"></div>
+    <button id="settings" class="icon-command" type="button" title="Настройки" aria-label="Настройки">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 2h4l.6 2.3 1.7.9 2.3-.6 1.9 3.3-1.6 1.7v1.8l1.6 1.7-1.9 3.3-2.3-.6-1.7.9L12 19H8l-.6-2.3-1.7-.9-2.3.6-1.9-3.3 1.6-1.7V9.6L1.5 7.9l1.9-3.3 2.3.6 1.7-.9z"/><circle cx="10" cy="10.5" r="3"/></svg>
+    </button>
+  </header>
+  <svg class="workspace-icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="workspace-physical-icon" viewBox="0 0 20 20"><path d="m10 2 8 4v8l-8 4-8-4V6zM2 6l8 4 8-4m-8 4v8"/></symbol>
+    <symbol id="workspace-model-icon" viewBox="0 0 20 20"><path d="M2 5h4v4H2zm12 0h4v4h-4zm-6 7h4v4H8zM6 7h8m-4 0v5"/></symbol>
+    <symbol id="workspace-process-icon" viewBox="0 0 20 20"><path d="M1 12h5m0-3h5v6H6zm5 3h7V6h-8m0 0-1-2H7L6 6l1 2h2z"/></symbol>
+  </svg>
+  <nav class="toolbar mode-navigation" aria-label="Рабочие пространства Factory Sim">
+    <details id="workspace-switcher" class="workspace-switcher">
+      <summary class="workspace-card"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use id="current-workspace-icon" href="#workspace-physical-icon"/></svg><span><strong id="current-workspace">Имитационный стенд</strong><small id="current-workspace-description">Расстановка оборудования и запуск сцены</small></span></summary>
+      <div class="workspace-options">
+        <a class="workspace-card" id="physical-mode" href="#physical" aria-current="page"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-physical-icon"/></svg><span><strong>Имитационный стенд</strong><small>Расстановка оборудования и запуск сцены</small></span></a>
+        <a class="workspace-card" id="production-mode" href="#production-model"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-model-icon"/></svg><span><strong>Планирование и технология</strong><small>Маршруты, операции и прогоны DES</small></span></a>
+        <a class="workspace-card" id="process-mode" href="#process-diagram"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-process-icon"/></svg><span><strong>Функциональная схема автоматизации</strong><small>Связи оборудования и контуры управления</small></span></a>
+      </div>
+    </details>
+    <div class="workspace-ribbon tabbed-ribbon" id="physical-ribbon" aria-label="Инструменты имитационного стенда" hidden>
+      <div class="ribbon-tabs" aria-label="Разделы инструментов">
+        <button id="simulation-tools" type="button" aria-pressed="true">Симуляция</button>
+        <button id="library" type="button" aria-pressed="false" disabled>Библиотека</button>
+        <button id="stand-view-tab" type="button" aria-pressed="false">Вид</button>
+      </div>
+      <div class="ribbon-groups" id="stand-simulation-tools">
+      <div class="ribbon-group" role="group" aria-label="Симуляция">
+        <div class="ribbon-buttons player" role="group" aria-label="Управление симуляцией">
         <button id="playback" class="primary" type="button" aria-label="Пуск" title="Пуск" disabled>
           <svg id="play-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path fill="currentColor" d="M7 4.5v15l12-7.5z"/>
@@ -39,30 +84,129 @@
                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
+        <div class="ribbon-select" title="Скорость симуляции от 0,01× до 16×">
+          <input id="playback-speed-value" inputmode="decimal" size="4" value="1" aria-label="Скорость симуляции" disabled>
+          <span aria-hidden="true">×</span>
+          <select id="playback-speed" aria-label="Предустановки скорости" disabled>
+            <option value="1">1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+            <option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+          </select>
+        </div>
       </div>
-      <div class="commands" aria-label="Редактирование и файлы проекта">
-        <button id="scene-toggle" type="button" aria-pressed="false" disabled>Сцена</button>
-        <button id="library" type="button" aria-pressed="false" disabled>Библиотека элементов</button>
-        <button id="inspector" type="button" aria-pressed="true" disabled>Свойства</button>
-        <button id="remove" type="button" title="Удалить выбранный объект (Delete)" aria-keyshortcuts="Delete" disabled>Удалить объект</button>
-        <details id="project-menu" class="project-menu" name="toolbar-menu">
-          <summary>Проект</summary>
-          <div class="project-actions">
-            <button id="new" type="button" disabled>Новый</button>
-            <button id="open" type="button" disabled>Открыть JSON</button>
-            <button id="save" type="button" disabled>Скачать JSON</button>
-            <button id="import" type="button" disabled>Импорт 3D-модели…</button>
-            <button id="production" type="button" disabled>Производство</button>
-            <button id="settings" type="button" disabled>Настройки</button>
+        <span class="ribbon-caption" aria-hidden="true">Симуляция</span>
+      </div>
+      <div class="ribbon-group" role="group" aria-label="Правка">
+        <div class="ribbon-buttons">
+          <button class="icon-command" type="button" id="cut-part" disabled aria-label="Вырезать" aria-keyshortcuts="Control+X Meta+X" title="Вырезать · Ctrl+X">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 3 9 11m3-11L7 14"/><circle cx="5" cy="15" r="2.5"/><circle cx="15" cy="15" r="2.5"/></svg>
+          </button>
+          <button class="icon-command" type="button" id="copy-part" disabled aria-label="Копировать" aria-keyshortcuts="Control+C Meta+C" title="Копировать · Ctrl+C">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 14H3V2h10v3m-6 1h10v12H7z"/></svg>
+          </button>
+          <button class="icon-command" type="button" id="paste-part" disabled aria-label="Вставить" aria-keyshortcuts="Control+V Meta+V" title="Вставить · Ctrl+V">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4H4v14h12V4h-3m-6-2h6v4H7zm0 8h6m-6 4h6"/></svg>
+          </button>
+          <button class="icon-command" id="remove" type="button" aria-label="Удалить объект" aria-keyshortcuts="Delete" disabled title="Удалить объект · Delete">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V2h6v3M5 5l1 13h8l1-13M8.5 8v7m3-7v7"/></svg>
+          </button>
+        </div>
+        <span class="ribbon-caption" aria-hidden="true">Правка</span>
+      </div>
+      </div>
+      <div class="ribbon-groups" id="stand-library-tools" hidden>
+        <div class="ribbon-group" role="group" aria-label="Категории элементов">
+          <div class="ribbon-buttons">
+            <button type="button" data-library-category="0" aria-pressed="false" disabled>Все элементы</button>
+            <button type="button" data-library-category="1" aria-pressed="false" disabled>Транспорт</button>
+            <button type="button" data-library-category="2" aria-pressed="false" disabled>Датчики</button>
+            <button type="button" data-library-category="3" aria-pressed="false" disabled>Подача и отвод</button>
+            <button type="button" data-library-category="4" aria-pressed="false" disabled>Ограждения</button>
+            <button type="button" data-library-category="5" aria-pressed="false" disabled>Станции и персонал</button>
+            <button type="button" data-library-category="6" aria-pressed="false" disabled>Водяной контур</button>
+            <button type="button" data-library-category="7" aria-pressed="false" disabled>Изделия</button>
           </div>
-        </details>
-        <details id="examples-menu" class="project-menu" name="toolbar-menu" hidden>
-          <summary>Примеры</summary>
-          <div id="example-actions" class="project-actions"></div>
-        </details>
-        <input id="file" type="file" accept=".json,application/json" hidden>
+          <span class="ribbon-caption" aria-hidden="true">Категории элементов</span>
+        </div>
+        <div class="ribbon-group" role="group" aria-label="Импорт">
+          <div class="ribbon-buttons">
+            <button class="icon-command" id="import" type="button" disabled aria-label="Импорт 3D-модели" title="Импорт 3D-модели…">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 12v5h14v-5M10 2v11m-4-4 4 4 4-4"/></svg>
+            </button>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Импорт</span>
+        </div>
       </div>
-    </header>
+      <div class="ribbon-groups" id="stand-view-tools" hidden>
+        <div class="ribbon-group" role="group" aria-label="Панели">
+          <div class="ribbon-buttons">
+            <button id="scene-toggle" type="button" aria-pressed="true" disabled>Сцена</button>
+            <button id="inspector" type="button" aria-pressed="true" disabled>Свойства и теги</button>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Панели</span>
+        </div>
+      </div>
+    </div>
+    <div class="workspace-ribbon" id="production-ribbon" aria-label="Инструменты рабочего пространства" hidden>
+      <div class="ribbon-buttons" id="production-modeling-tools" role="group" aria-label="Граф модели">
+        <button data-technology-page="equipment" type="button" disabled>Оборудование</button>
+        <button data-technology-page="maps" type="button" hidden>Техкарта</button>
+      </div>
+      <div class="ribbon-buttons" role="group" aria-label="Инструменты модели">
+        <button data-technology-page="catalog" type="button" hidden>Операции</button>
+        <button id="validate-des" type="button" disabled>Проверить модель</button>
+        <button class="primary" id="run" type="submit" form="scenario-form" disabled>Запустить DES</button>
+        <button type="button" data-production-tab="calculation" aria-controls="results-dock" aria-pressed="false">Результаты</button>
+        <button type="button" data-production-tab="measurements" aria-controls="experiment-dock" aria-pressed="false">Эксперимент на стенде</button>
+      </div>
+    </div>
+    <div class="workspace-ribbon tabbed-ribbon" id="process-ribbon" aria-label="Инструменты рабочего пространства" hidden>
+      <div class="ribbon-tabs" aria-label="Разделы схемы">
+        <button id="diagram-drawing-tab" type="button" aria-pressed="true">Схема</button>
+        <button id="diagram-view-tab" type="button" aria-pressed="false">Вид</button>
+      </div>
+      <div class="ribbon-groups" id="diagram-drawing-tools">
+      <div class="ribbon-group" role="group" aria-label="Листы">
+        <div class="ribbon-buttons">
+          <button data-diagram-tool="sheets" type="button" aria-pressed="false" disabled>Варианты и обозначения</button>
+        </div>
+        <span class="ribbon-caption" aria-hidden="true">Листы</span>
+      </div>
+      <div class="ribbon-group" role="group" aria-label="Выбранный узел">
+        <div class="ribbon-buttons">
+          <button data-diagram-tool="properties" type="button" aria-pressed="false" disabled>Свойства на схеме</button>
+          <button data-diagram-tool="connections" type="button" aria-pressed="false" disabled>Соединения труб</button>
+        </div>
+        <span class="ribbon-caption" aria-hidden="true">Выбранный узел</span>
+      </div>
+
+      </div>
+      <div class="ribbon-groups" id="diagram-view-tools" hidden>
+      <div class="ribbon-group" role="group" aria-label="Вид">
+        <div class="ribbon-buttons">
+          <button data-diagram-tool="zoom-out" type="button" aria-label="Уменьшить масштаб" title="Уменьшить масштаб" disabled>−</button>
+          <button class="icon-command" data-diagram-tool="fit" type="button" aria-label="Вписать схему" title="Вписать схему" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5m4-6h8v6H6z"/></svg>
+          </button>
+          <button data-diagram-tool="zoom-in" type="button" aria-label="Увеличить масштаб" title="Увеличить масштаб" disabled>+</button>
+          <button class="icon-command" data-diagram-tool="grid" type="button" aria-label="Сетка" title="Сетка" aria-pressed="true" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM3 8h14M3 12h14M8 3v14m4-14v14"/></svg>
+          </button>
+        </div>
+        <span class="ribbon-caption" aria-hidden="true">Вид</span>
+      </div>
+        <div class="ribbon-group" role="group" aria-label="Панели">
+          <div class="ribbon-buttons">
+            <button id="diagram-scene-toggle" type="button" aria-pressed="true" disabled>Сцена</button>
+            <button id="diagram-inspector" type="button" aria-pressed="true" disabled>Свойства и теги</button>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Панели</span>
+        </div>
+      </div>
+    </div>
+  </nav>
+  <p id="project-feedback" role="status" hidden></p>
+  <main id="empty-workspace" hidden><p>Нет открытых проектов</p></main>
+  <main id="physical-workspace" class="workbench">
     <section id="physical-stage" class="stage" aria-label="Трёхмерная сцена">
       <canvas id="scene" aria-label="Производственная линия. Перетаскивайте оборудование на паузе."></canvas>
       <div id="splash" class="splash">
@@ -83,35 +227,18 @@
       <p id="notice" role="status" hidden></p>
     </footer>
   </main>
-  <main id="production-workspace" hidden>
-    <h1>Модель производства</h1>
+  <main id="production-workspace" aria-label="Планирование и технология" hidden>
+    <p id="scenario-dirty" hidden>Есть несохранённые изменения модели</p>
     <noscript><p>Для запуска модели включите JavaScript.</p></noscript>
-    <div class="production-columns">
-      <section aria-labelledby="scenario-title">
-        <h2 id="scenario-title">Сценарий</h2>
-        <form id="scenario-form">
-          <div class="actions">
-            <label class="file-label">Файл сценария <input id="scenario-file" type="file" accept=".json,application/json"></label>
-            <select id="production-example" aria-label="Учебный сценарий">
-              <option value="example.json">Два станка и буфер</option>
-              <option value="handoff-des.json">Передача между станками</option>
-            </select>
-            <button id="example" type="button">Открыть пример</button>
-          </div>
-          <label for="scenario">Сценарий JSON</label>
-          <textarea id="scenario" rows="12" required spellcheck="false" aria-describedby="scenario-status"></textarea>
-          <p id="scenario-status" class="notice" role="status"></p>
-          <div class="actions">
-            <button class="primary" id="run" type="submit">Запустить DES</button>
-            <button id="validate-des" type="button">Проверить</button>
-            <button id="save-scenario" type="button" disabled>Скачать сценарий</button>
-          </div>
-        </form>
-      </section>
+    <form id="scenario-form"><textarea id="scenario" hidden></textarea></form>
+    <p id="scenario-status" class="notice" role="status"></p>
+    <section data-production-content="modeling" aria-label="Редактор модели">
+      <div id="route-editor"></div>
+    </section>
 
-      <section aria-labelledby="results-title">
-        <h2 id="results-title">Результаты</h2>
-        <p id="empty">Запустите сценарий, чтобы увидеть выпуск и журнал.</p>
+    <section id="results-dock" tabindex="-1" data-production-content="calculation" aria-label="Результаты DES" hidden>
+      <h2>Результаты DES</h2><p id="run-version" hidden>Модель изменилась после этого прогона.</p>
+      <p id="no-des-results">Запустите DES, чтобы увидеть результаты и журнал событий.</p>
         <div id="results" hidden>
           <label for="runs">Прогон</label>
           <select id="runs"></select>
@@ -123,7 +250,7 @@
           </div>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Журнал событий">
             <table>
-              <thead><tr><th scope="col">Время, с</th><th scope="col">Событие</th><th scope="col">Задание</th><th scope="col">Узел</th><th scope="col">Операция</th></tr></thead>
+              <thead><tr><th scope="col">Время, с</th><th scope="col">Событие</th><th scope="col">Задание</th><th scope="col">Узел</th><th scope="col">Операция</th><th scope="col">Изделие</th><th scope="col">Количество</th></tr></thead>
               <tbody id="events"></tbody>
             </table>
           </div>
@@ -153,12 +280,13 @@
             </form>
           </details>
         </div>
-      </section>
-    </div>
+    </section>
 
-    <div class="production-columns experiments">
-      <section aria-labelledby="physics-title">
-        <h2 id="physics-title">Физический эксперимент</h2>
+    <div id="experiment-dock" tabindex="-1" data-production-content="measurements" class="experiments" hidden>
+      <div class="actions"><button data-measurement-page="physics-panel" type="button" hidden>Эксперимент</button><button data-measurement-page="binding-panel" type="button" hidden>Применить замеры</button></div>
+      <section id="physics-panel" aria-labelledby="physics-title">
+        <h2 id="physics-title">Эксперимент на стенде</h2>
+        <p id="experiment-target" hidden></p>
         <form id="physics-form">
           <label>Источник сцены <select id="experiment-source">
             <option value="file">Файл JSON</option>
@@ -196,7 +324,7 @@
           <p id="physics-status" class="notice" role="status"></p>
         </form>
       </section>
-      <section aria-labelledby="binding-title">
+      <section id="binding-panel" aria-labelledby="binding-title" hidden>
         <h2 id="binding-title">Применить длительности</h2>
         <form id="binding-form">
           <label>Файл наблюдений <input id="observations" type="file" accept=".json,application/json"></label>
@@ -216,7 +344,7 @@
         <details id="transfer-recalculation">
           <summary>Пересчёт по фактической передаче</summary>
           <form id="recalculation-form">
-            <label>Ответ физического стенда <input id="transfer-feedback-file" type="file" accept=".json,application/json" required></label>
+            <label>Ответ имитационного стенда <input id="transfer-feedback-file" type="file" accept=".json,application/json" required></label>
             <label>Номер репликации <input id="feedback-replication" type="number" min="1" step="1" value="1" required></label>
             <div class="actions">
               <button id="apply-transfer" type="submit">Пересчитать открытый сценарий</button>
@@ -229,6 +357,43 @@
       </section>
     </div>
   </main>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">Настройки</h2>
+      <label>Качество графики
+        <select id="graphics-quality">
+          <option value="performance">Производительность</option>
+          <option value="balanced" selected>Баланс</option>
+          <option value="high">Высокое качество</option>
+        </select>
+      </label>
+      <div class="dialog-actions">
+        <button id="reset-view" type="button" disabled>Сбросить вид</button>
+        <button autofocus>Закрыть</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="project-save-as-dialog" aria-labelledby="project-save-as-title">
+    <form method="dialog">
+      <h2 id="project-save-as-title">Сохранить проект как…</h2>
+      <label>Имя файла <input id="project-save-as-name" required autofocus></label>
+      <div class="dialog-actions">
+        <button value="save">Скачать</button>
+        <button value="cancel" formnovalidate>Отмена</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="project-close-dialog" aria-labelledby="project-close-title">
+    <form method="dialog">
+      <h2 id="project-close-title">Сохранить изменения проекта?</h2>
+      <p id="closing-project-name"></p>
+      <div class="dialog-actions">
+        <button value="save">Скачать и закрыть</button>
+        <button value="discard">Закрыть без сохранения</button>
+        <button value="cancel" autofocus>Отмена</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="model-dialog" aria-labelledby="model-title">
     <form id="model-form">
       <h2 id="model-title">Импорт 3D-модели</h2>

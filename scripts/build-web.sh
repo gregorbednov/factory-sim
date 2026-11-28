@@ -22,6 +22,7 @@ cargo build --locked --release --lib --target "$wasm_target" --no-default-featur
 mkdir -p -- "$output/app/pkg" "$output/app/production-examples"
 cp -- web/index.html web/site.css web/tokens.css web/base.css "$output/"
 cp -R -- web/assets web/app web/demo "$output/"
+cp -- examples/des-assembly.json "$output/app/production-examples/"
 cp -- examples/des-line.json "$output/app/production-examples/example.json"
 cp -- examples/handoff-des.json examples/handoff-scene.json examples/handoff-late-script.json \
     examples/production-cell.json "$output/app/production-examples/"
@@ -31,7 +32,7 @@ wasm-bindgen --target web --no-typescript --out-dir "$output/app/pkg" \
 
 # Keep the JavaScript loader and WASM on the same release across browser caches.
 app="$output/app"
-revision="$(cat "$app/app.css" "$app/app.js" "$app/production.css" "$app/production.js" "$app/production-worker.js" \
+revision="$(cat "$app/app.css" "$app/app.js" "$app/production.css" "$app/production.js" "$app/production-worker.js" "$app/engine.js" "$app/route-editor.js" "$app/technology-editor.js" "$app/network-editor.js" \
     "$app"/production-examples/*.json "$app/pkg/factory_sim.js" "$app/pkg/factory_sim_bg.wasm" | cksum | awk '{print $1}')"
 sed -e "s|src=\"./app.js\"|src=\"./app.js?v=$revision\"|" \
     -e "s|href=\"./app.css\"|href=\"./app.css?v=$revision\"|" \

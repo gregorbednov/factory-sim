@@ -11,12 +11,30 @@ use crate::{
     des::{self, ObservationFile, SampleMode, Scenario},
     exchange::{self, AssignmentRequest},
     experiment,
+    project::Project,
 };
 
 #[derive(Subcommand)]
 pub enum DesCommands {
     /// Validate a DES scenario.
     Validate { scenario: PathBuf },
+    /// Print the product route graph, including material dependencies and eligible equipment.
+    Route { scenario: PathBuf, product: String },
+    /// Apply a JSON array of graphical editor actions and write a new scenario draft.
+    Edit {
+        scenario: PathBuf,
+        actions: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Place equipment, activate recipes or store the model in a new testbed project.
+    EditStand {
+        scene: PathBuf,
+        scenario: PathBuf,
+        actions: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Run a scenario and write its passport, summary and event log.
     Run {
         scenario: PathBuf,
@@ -82,6 +100,42 @@ pub fn execute(command: DesCommands) -> Result<()> {
                 scenario.stages.len(),
                 scenario.orders.len()
             );
+        }
+        DesCommands::Route { scenario, product } => {
+            let editor = des::Editor::parse(&read(&scenario)?)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&editor.graph(&product)?)?
+            );
+        }
+        DesCommands::Edit {
+            scenario,
+            actions,
+            output,
+        } => {
+            let mut editor = des::Editor::parse(&read(&scenario)?)?;
+            let actions: Vec<des::Edit> =
+                serde_json::from_str(&read(&actions)?).context("parse editor actions")?;
+            for action in actions {
+                editor.apply(action)?;
+            }
+            write_new(&output, &editor.json()?)?;
+        }
+        DesCommands::EditStand {
+            scene,
+            scenario,
+            actions,
+            output,
+        } => {
+            let mut scene = Project::load(&scene)?;
+            let editor = des::Editor::parse(&read(&scenario)?)?;
+            let actions: Vec<des::StandEdit> =
+                serde_json::from_str(&read(&actions)?).context("parse testbed actions")?;
+            for action in actions {
+                action.apply(&mut scene, &editor)?;
+            }
+            scene.validate()?;
+            write_new(&output, &serde_json::to_string_pretty(&scene)?)?;
         }
         DesCommands::Run { scenario, output } => {
             let scenario = Scenario::parse(&read(&scenario)?)?;

@@ -1,9 +1,13 @@
 use std::collections::HashMap;
 
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+
 use eframe::egui::{self, Color32, Pos2, Rect, StrokeKind, TextureHandle, Ui, Vec2};
 
 use super::{i18n::Language, viewport};
 use crate::{
+    des::technology::{Kind, Technology},
     product::{BOXES, ProductSpec},
     production::{AssemblyMode, Equipment, Machine, Robot, RobotStep, Staff, StaffRole},
     project::{
@@ -195,7 +199,7 @@ fn station_palette() -> [PartKind; 7] {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Category {
+pub(super) enum Category {
     Transport,
     Sensors,
     Flow,
@@ -206,7 +210,7 @@ enum Category {
 }
 
 impl Category {
-    const ALL: [Self; 7] = [
+    pub const ALL: [Self; 7] = [
         Self::Transport,
         Self::Sensors,
         Self::Flow,
@@ -216,7 +220,8 @@ impl Category {
         Self::Products,
     ];
 
-    fn label(self) -> &'static str {
+    #[cfg(feature = "studio")]
+    pub fn label(self) -> &'static str {
         match self {
             Self::Transport => "Transport",
             Self::Sensors => "Sensors",
@@ -274,6 +279,7 @@ pub(super) struct Entry {
     pub kind: PartKind,
     pub product: Option<String>,
     category: Category,
+    catalog_label: Option<&'static str>,
 }
 
 impl Entry {
@@ -284,6 +290,7 @@ impl Entry {
             kind,
             product: None,
             category,
+            catalog_label: Some(label),
         }
     }
 
@@ -293,6 +300,7 @@ impl Entry {
             kind: PartKind::Crate { size, mass },
             product: Some(id),
             category: Category::Products,
+            catalog_label: None,
         }
     }
 
@@ -310,15 +318,214 @@ impl Entry {
             position: [0.0, self.height(project), 0.0],
             yaw: 0.0,
             product: self.product.clone(),
+            accumulator_capacity: None,
             kind: self.kind.clone(),
         };
         viewport::part_thumbnail(project, &part, snapshot)
     }
 }
 
-pub(super) enum Choice {
-    Place(Entry),
-    Import,
+fn built_in_entries(language: Language) -> Vec<Entry> {
+    let mut entries: Vec<_> = presets()
+        .map(|kind| {
+            let label = kind.label();
+            Entry::equipment(language, kind, label)
+        })
+        .collect();
+    let mut add = |name, kind| entries.push(Entry::equipment(language, kind, name));
+
+    for (name, size) in [
+        ("Belt conveyor 1 m", [1.0, 0.22, 1.0]),
+        ("Belt conveyor 4 m", [4.0, 0.22, 1.0]),
+        ("Belt conveyor 6 m", [6.0, 0.22, 1.0]),
+        ("Narrow belt conveyor", [2.0, 0.22, 0.45]),
+    ] {
+        add(name, PartKind::Conveyor { size, speed: 1.0 });
+    }
+    for (name, equipment, size, scale_capacity) in [
+        (
+            "Roller conveyor 4 m",
+            Equipment::Roller,
+            [4.0, 0.22, 1.1],
+            20,
+        ),
+        (
+            "Roller conveyor 6 m",
+            Equipment::Roller,
+            [6.0, 0.22, 1.1],
+            20,
+        ),
+        (
+            "Conveyor scale 100 kg",
+            Equipment::Scale,
+            [1.3, 0.22, 1.25],
+            100,
+        ),
+        ("Long fence panel", Equipment::Fence, [2.4, 1.8, 0.08], 20),
+        (
+            "Wide stop blade",
+            Equipment::StopBlade,
+            [0.08, 0.12, 1.1],
+            20,
+        ),
+    ] {
+        add(
+            name,
+            PartKind::Equipment {
+                equipment,
+                size,
+                scale_capacity,
+            },
+        );
+    }
+    add(
+        "Straight guide",
+        PartKind::FlowGuide {
+            length: 2.0,
+            height: 0.18,
+            inlet: 0.66,
+            outlet: 0.66,
+        },
+    );
+
+    entries
+}
+
+#[derive(Serialize)]
+pub(super) struct StandPreset {
+    pub id: &'static str,
+    pub name: String,
+    pub kind: Kind,
+}
+
+fn stand_equipment(language: Language) -> impl Iterator<Item = (StandPreset, Entry)> {
+    built_in_entries(language).into_iter().filter_map(|entry| {
+        let (id, kind) = match entry.catalog_label? {
+            "Emitter" => ("emitter", Kind::Source),
+            "Machining center" => ("machining_center", Kind::Machine),
+            "Manual assembly table" => ("manual_assembly", Kind::Assembly),
+            "Automatic assembly table" => ("automatic_assembly", Kind::Assembly),
+            "Conveyor" => ("belt", Kind::Buffer),
+            "Belt conveyor 1 m" => ("belt_1_m", Kind::Buffer),
+            "Belt conveyor 4 m" => ("belt_4_m", Kind::Buffer),
+            "Belt conveyor 6 m" => ("belt_6_m", Kind::Buffer),
+            "Narrow belt conveyor" => ("narrow_belt", Kind::Buffer),
+            "Roller conveyor" => ("roller", Kind::Buffer),
+            "Roller conveyor 4 m" => ("roller_4_m", Kind::Buffer),
+            "Roller conveyor 6 m" => ("roller_6_m", Kind::Buffer),
+            _ => return None,
+        };
+        Some((
+            StandPreset {
+                id,
+                name: entry.name.clone(),
+                kind,
+            },
+            entry,
+        ))
+    })
+}
+
+pub(super) fn stand_presets(language: Language) -> Vec<StandPreset> {
+    stand_equipment(language)
+        .map(|(preset, _)| preset)
+        .collect()
+}
+
+pub(super) fn materialize_technology(project: &mut Project, graph: &Technology) -> Result<usize> {
+    let catalog: Vec<_> = stand_equipment(Language::English).collect();
+    let mut added = Vec::new();
+    // Every new object gets its own strip beyond the footprint of the current scene.
+    let mut edge = project
+        .parts
+        .iter()
+        .map(|part| part.position[2] - crate::des::placement_radius(&part.kind))
+        .fold(0.0_f32, f32::min);
+    for node in &graph.nodes {
+        let Some(key) = node.stand_preset.as_deref() else {
+            continue;
+        };
+        let (preset, entry) = catalog
+            .iter()
+            .find(|(preset, _)| preset.id == key)
+            .with_context(|| format!("{}: unknown testbed library preset {key}", node.name))?;
+        ensure!(
+            preset.kind == node.kind,
+            "{}: incompatible testbed library preset",
+            node.name
+        );
+        if node.stand_id() != Some(node.id.as_str()) {
+            continue;
+        }
+        if let Some(part) = project.parts.iter().find(|part| part.id == node.id) {
+            let compatible = match (&part.kind, &entry.kind) {
+                (PartKind::Emitter { .. }, PartKind::Emitter { .. })
+                | (PartKind::Conveyor { .. }, PartKind::Conveyor { .. }) => true,
+                (
+                    PartKind::Machine { machine: actual },
+                    PartKind::Machine { machine: expected },
+                ) => {
+                    actual.assembly.as_ref().map(|a| a.mode)
+                        == expected.assembly.as_ref().map(|a| a.mode)
+                }
+                (
+                    PartKind::Equipment {
+                        equipment: actual, ..
+                    },
+                    PartKind::Equipment {
+                        equipment: expected,
+                        ..
+                    },
+                ) => actual == expected,
+                _ => false,
+            };
+            ensure!(
+                compatible
+                    && (part.name == node.name
+                        || node.equipment.as_deref() == Some(part.id.as_str())),
+                "{}: stand object ID {} is already in use",
+                node.name,
+                node.id
+            );
+            continue;
+        }
+        ensure!(
+            !added.iter().any(|part: &Part| part.id == node.id),
+            "duplicate node ID {}",
+            node.id
+        );
+        let radius = crate::des::placement_radius(&entry.kind);
+        let z = edge - radius - 2.0;
+        ensure!(
+            z >= -1000.0,
+            "no free equipment position within the scene bounds"
+        );
+        edge = z - radius;
+        added.push(Part {
+            id: node.id.clone(),
+            name: node.name.clone(),
+            position: [0.0, entry.height(project), z],
+            yaw: 0.0,
+            product: None,
+            accumulator_capacity: if node.kind == Kind::Buffer
+                && node.capacity_mode == crate::des::technology::CapacityMode::Slots
+            {
+                node.slots.filter(|&slots| slots > 0)
+            } else {
+                None
+            },
+            kind: entry.kind.clone(),
+        });
+    }
+    let count = added.len();
+    if count > 0 {
+        let mut candidate = project.clone();
+        candidate.version = crate::project::SCHEMA_VERSION;
+        candidate.parts.extend(added);
+        candidate.validate()?;
+        *project = candidate;
+    }
+    Ok(count)
 }
 
 pub(super) struct Library {
@@ -329,69 +536,19 @@ pub(super) struct Library {
 }
 
 impl Library {
+    pub fn category(&self) -> Option<Category> {
+        self.filter
+    }
+
+    pub fn set_category(&mut self, category: Option<Category>) {
+        if self.filter != category {
+            self.filter = category;
+            self.query.clear();
+        }
+    }
+
     pub fn new(project: &Project, language: Language) -> Self {
-        let mut entries: Vec<_> = presets()
-            .map(|kind| {
-                let label = kind.label();
-                Entry::equipment(language, kind, label)
-            })
-            .collect();
-        let mut add = |name, kind| entries.push(Entry::equipment(language, kind, name));
-
-        for (name, size) in [
-            ("Belt conveyor 1 m", [1.0, 0.22, 1.0]),
-            ("Belt conveyor 4 m", [4.0, 0.22, 1.0]),
-            ("Belt conveyor 6 m", [6.0, 0.22, 1.0]),
-            ("Narrow belt conveyor", [2.0, 0.22, 0.45]),
-        ] {
-            add(name, PartKind::Conveyor { size, speed: 1.0 });
-        }
-        for (name, equipment, size, scale_capacity) in [
-            (
-                "Roller conveyor 4 m",
-                Equipment::Roller,
-                [4.0, 0.22, 1.1],
-                20,
-            ),
-            (
-                "Roller conveyor 6 m",
-                Equipment::Roller,
-                [6.0, 0.22, 1.1],
-                20,
-            ),
-            (
-                "Conveyor scale 100 kg",
-                Equipment::Scale,
-                [1.3, 0.22, 1.25],
-                100,
-            ),
-            ("Long fence panel", Equipment::Fence, [2.4, 1.8, 0.08], 20),
-            (
-                "Wide stop blade",
-                Equipment::StopBlade,
-                [0.08, 0.12, 1.1],
-                20,
-            ),
-        ] {
-            add(
-                name,
-                PartKind::Equipment {
-                    equipment,
-                    size,
-                    scale_capacity,
-                },
-            );
-        }
-        add(
-            "Straight guide",
-            PartKind::FlowGuide {
-                length: 2.0,
-                height: 0.18,
-                inlet: 0.66,
-                outlet: 0.66,
-            },
-        );
-
+        let mut entries = built_in_entries(language);
         entries.extend(
             BOXES
                 .iter()
@@ -425,32 +582,10 @@ impl Library {
         project: &Project,
         snapshot: &Snapshot,
         language: Language,
-    ) -> Option<Choice> {
-        let choice = ui
-            .horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
-                        .hint_text(language.text("Search elements")),
-                );
-                if ui.button(language.text("Import 3D model…")).clicked() {
-                    return Some(Choice::Import);
-                }
-                None
-            })
-            .inner;
-        if choice.is_some() {
-            return choice;
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.filter, None, language.text("All elements"));
-            for category in Category::ALL {
-                ui.selectable_value(
-                    &mut self.filter,
-                    Some(category),
-                    language.text(category.label()),
-                );
-            }
-        });
+    ) -> Option<Entry> {
+        ui.add(
+            egui::TextEdit::singleline(&mut self.query).hint_text(language.text("Search elements")),
+        );
         ui.label(
             egui::RichText::new(language.text("Click to add or drag to the scene"))
                 .color(ui.visuals().weak_text_color()),
@@ -541,7 +676,7 @@ impl Library {
                                 response.dnd_set_drag_payload(entry.clone());
                             }
                             if response.clicked() {
-                                chosen = Some(Choice::Place(entry.clone()));
+                                chosen = Some(entry.clone());
                             }
                             response.on_hover_text(&entry.name);
                         }
@@ -555,6 +690,88 @@ impl Library {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn materializes_only_selected_library_templates_without_links() -> anyhow::Result<()> {
+        use crate::des::technology::{Change, Kind, Technology};
+
+        let mut graph = Technology::default();
+        graph.apply(Change::Start)?;
+        for (kind, name, template) in [
+            (Kind::Source, "Источник заготовок", Some("emitter")),
+            (Kind::Machine, "Обработка валов", Some("machining_center")),
+            (Kind::Assembly, "Ручная сборка", Some("manual_assembly")),
+            (
+                Kind::Assembly,
+                "Автоматическая сборка",
+                Some("automatic_assembly"),
+            ),
+            (Kind::Buffer, "Накопитель", Some("roller_6_m")),
+            (Kind::Machine, "Виртуальный станок", None),
+        ] {
+            graph.apply(Change::Add {
+                node_kind: kind,
+                name: name.into(),
+                equipment: None,
+                position: [0.0, 0.0],
+            })?;
+            let node = graph.nodes.last_mut().unwrap();
+            node.stand_preset = template.map(str::to_owned);
+            if kind == Kind::Buffer {
+                node.slots = Some(3);
+            }
+        }
+        let mut project = super::Project::demo();
+        let start = project.parts.len();
+        let original_ports = serde_json::to_value(&project.materials)?;
+        assert_eq!(super::materialize_technology(&mut project, &graph)?, 5);
+        assert_eq!(super::materialize_technology(&mut project, &graph)?, 0);
+        assert_eq!(project.parts.len(), start + 5);
+        for (node, part) in graph.nodes.iter().zip(&project.parts[start..]) {
+            assert_eq!(node.id, part.id);
+            assert_eq!(node.name, part.name);
+        }
+        let last = project.parts.last().unwrap();
+        assert!(
+            matches!(last.kind, super::PartKind::Equipment { equipment: super::Equipment::Roller, size, .. } if size[0] == 6.0)
+        );
+        assert_eq!(last.accumulator_capacity, Some(3));
+        for (index, part) in project.parts[start..].iter().enumerate() {
+            assert!(
+                project.parts[..start + index]
+                    .iter()
+                    .all(|other| other.position[2] - part.position[2]
+                        > crate::des::placement_radius(&other.kind)
+                            + crate::des::placement_radius(&part.kind))
+            );
+        }
+        assert_eq!(serde_json::to_value(&project.materials)?, original_ports);
+
+        let last_node = graph.nodes.last_mut().unwrap();
+        last_node.stand_preset = Some("machining_center".into());
+        let reserved = graph.nodes[4].id.clone();
+        project
+            .parts
+            .iter_mut()
+            .find(|part| part.id == reserved)
+            .unwrap()
+            .name = "Другой объект".into();
+        let before = serde_json::to_value(&project)?;
+        assert!(super::materialize_technology(&mut project, &graph).is_err());
+        assert_eq!(serde_json::to_value(&project)?, before);
+
+        let former = graph.nodes[5].id.clone();
+        graph.apply(Change::Remove { id: former.clone() })?;
+        let mut graph: Technology = serde_json::from_value(serde_json::to_value(&graph)?)?;
+        graph.apply(Change::Add {
+            node_kind: Kind::Machine,
+            name: "Новый станок".into(),
+            equipment: None,
+            position: [0.0, 0.0],
+        })?;
+        assert_ne!(graph.nodes.last().unwrap().id, former);
+        Ok(())
+    }
+
     use super::*;
     use crate::sim::Simulation;
 
@@ -586,6 +803,7 @@ mod tests {
                 position: [index as f32 * 8.0, entry.height(&project), 0.0],
                 yaw: 0.0,
                 product: entry.product.clone(),
+                accumulator_capacity: None,
                 kind: entry.kind.clone(),
             });
         }

@@ -45,12 +45,32 @@ pub const PROJECTS: &[Example] = &[
     },
 ];
 
+#[cfg(any(feature = "studio", feature = "web"))]
+pub fn project_description(id: &str) -> &'static str {
+    match id {
+        "production-cell" => "Machining, inspection and robot sorting",
+        "handoff-scene" => "Material handoff between two machines",
+        "sorting" => "Conveyors, sensors and parcel sorting",
+        "flow-alignment" => "Align parts along a conveyor",
+        "heated-tank" => "Control water level and temperature",
+        "water-treatment-filling" => "Treat, heat and bottle water",
+        _ => "",
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub const DES_LINE: Example = Example {
     id: "des-line",
     title: "Two machines and a buffer",
     json: include_str!("../examples/des-line.json"),
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub const DES_ASSEMBLY: Example = Example {
+    id: "des-assembly",
+    title: "Parallel assembly",
+    json: include_str!("../examples/des-assembly.json"),
+};
+
 #[cfg(not(target_arch = "wasm32"))]
 pub const DES_HANDOFF: Example = Example {
     id: "handoff-des",
@@ -82,7 +102,7 @@ const HEATED_TANK_SCRIPT: Example = Example {
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-pub const SCENARIOS: &[Example] = &[DES_LINE, DES_HANDOFF];
+pub const SCENARIOS: &[Example] = &[DES_LINE, DES_ASSEMBLY, DES_HANDOFF];
 #[cfg(not(target_arch = "wasm32"))]
 const COMMAND_SCRIPTS: &[Example] = &[HANDOFF_LATE_SCRIPT, SORTING_SCRIPT, HEATED_TANK_SCRIPT];
 

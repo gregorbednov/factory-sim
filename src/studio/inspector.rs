@@ -90,6 +90,25 @@ pub(super) fn properties(
                 |id| !emitter || !manufactured(id),
             );
         }
+        if part.supports_accumulation() {
+            let mut accumulator = part.accumulator_capacity.is_some();
+            if ui
+                .checkbox(&mut accumulator, language.text("Use as accumulator"))
+                .changed()
+            {
+                part.accumulator_capacity = accumulator.then_some(1);
+                changed = true;
+            }
+            if let Some(capacity) = &mut part.accumulator_capacity {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(language.text("Accumulator capacity"))
+                        .on_hover_text(language.text("Capacity configured for this section"));
+                    changed |= ui
+                        .add(egui::DragValue::new(capacity).range(1..=u32::MAX))
+                        .changed();
+                });
+            }
+        }
         match &mut part.kind {
             PartKind::Conveyor { size, speed } => {
                 ui.label(

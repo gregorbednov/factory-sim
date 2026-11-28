@@ -33,6 +33,7 @@ pub enum Geometry {
     },
     Obj,
     Stl,
+    Box,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -182,6 +183,44 @@ pub const BOXES: [(&str, ProductSpec<'static>); 9] = [
 ];
 
 impl Product {
+    pub fn stand_placeholder(name: String) -> Self {
+        let [x, y, z] = [0.12, 0.06, 0.16];
+        Self {
+            name,
+            size: [2.0 * x, 2.0 * y, 2.0 * z],
+            mass: 1.0,
+            liquid_capacity_l: None,
+            geometry: Geometry::Box,
+            mesh: Arc::new(Mesh {
+                positions: vec![
+                    [-x, -y, -z],
+                    [x, -y, -z],
+                    [x, y, -z],
+                    [-x, y, -z],
+                    [-x, -y, z],
+                    [x, -y, z],
+                    [x, y, z],
+                    [-x, y, z],
+                ],
+                triangles: vec![
+                    [0, 2, 1],
+                    [0, 3, 2],
+                    [4, 5, 6],
+                    [4, 6, 7],
+                    [0, 1, 5],
+                    [0, 5, 4],
+                    [3, 7, 6],
+                    [3, 6, 2],
+                    [0, 4, 7],
+                    [0, 7, 3],
+                    [1, 2, 6],
+                    [1, 6, 5],
+                ],
+                normals: None,
+            }),
+        }
+    }
+
     pub fn spec(&self) -> ProductSpec<'_> {
         ProductSpec {
             #[cfg(any(feature = "studio", feature = "web"))]

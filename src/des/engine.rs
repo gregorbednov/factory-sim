@@ -10,7 +10,7 @@ use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{Compiled, MAX_TIME, Scenario, VERSION};
+use super::{Compiled, MAX_TIME, Order, Scenario, Supply, VERSION};
 
 #[derive(Serialize)]
 pub struct Report<'a> {
@@ -78,11 +78,21 @@ pub struct Summary {
     pub released: usize,
     pub good: usize,
     pub scrap: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub components_good: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub components_scrap: usize,
     pub remaining: Vec<Remaining>,
     pub nodes: BTreeMap<String, NodeSummary>,
     pub buffer_peaks: BTreeMap<String, usize>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub accumulator_peaks: BTreeMap<String, u32>,
     pub source_queue_peak: usize,
     pub inventory: BTreeMap<String, u64>,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 #[derive(Default, Serialize)]
@@ -124,11 +134,29 @@ enum Location {
     Done,
 }
 
+struct WorkOrder {
+    order: Order,
+    parent: Option<usize>,
+}
+
 struct Job {
     location: Location,
     step: usize,
     ready_sequence: usize,
     ready_from: Option<(Position, u64)>,
+    reserved: BTreeMap<String, u64>,
+}
+
+impl Default for Job {
+    fn default() -> Self {
+        Self {
+            location: Location::Future,
+            step: 0,
+            ready_sequence: 0,
+            ready_from: None,
+            reserved: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Copy, Clone, Eq, Ord, PartialEq, PartialOrd)]
@@ -147,7 +175,10 @@ struct Engine<'a> {
     handoff_delays: HandoffDelays<'a>,
     routes: BTreeMap<&'a str, Vec<usize>>,
     jobs: Vec<Job>,
-    occupied: Vec<Vec<bool>>,
+    orders: Vec<WorkOrder>,
+    resource_owner: BTreeMap<&'a str, usize>,
+    component_serial: usize,
+    ids: BTreeSet<String>,
     buffer_counts: Vec<usize>,
     source_count: usize,
     waiting: Vec<BTreeSet<(usize, usize)>>,
@@ -161,6 +192,11 @@ struct Engine<'a> {
 }
 
 pub fn run(scenario: &Scenario) -> Result<Report<'_>> {
+    if let Some(graph) = &scenario.technology {
+        scenario.validate()?;
+        let (summary, events) = super::technology::run(graph, scenario)?;
+        return report(scenario, summary, events);
+    }
     let compiled = scenario.compile()?;
     let stages: BTreeMap<_, _> = scenario
         .stages
@@ -193,20 +229,22 @@ pub fn run(scenario: &Scenario) -> Result<Report<'_>> {
         compiled,
         handoff_delays,
         routes,
-        jobs: scenario
+        jobs: scenario.orders.iter().map(|_| Job::default()).collect(),
+        orders: scenario
             .orders
             .iter()
-            .map(|_| Job {
-                location: Location::Future,
-                step: 0,
-                ready_sequence: 0,
-                ready_from: None,
+            .cloned()
+            .map(|order| WorkOrder {
+                order,
+                parent: None,
             })
             .collect(),
-        occupied: scenario
-            .stages
+        resource_owner: BTreeMap::new(),
+        component_serial: 0,
+        ids: scenario
+            .orders
             .iter()
-            .map(|stage| vec![false; stage.nodes.len()])
+            .map(|order| order.id.clone())
             .collect(),
         buffer_counts: vec![0; stages.len()],
         source_count: 0,
@@ -246,6 +284,10 @@ pub fn run(scenario: &Scenario) -> Result<Report<'_>> {
         quality: ChaCha8Rng::seed_from_u64(scenario.seed ^ 0x256c_32ac_97ed_587d),
     };
     engine.execute()?;
+    report(scenario, engine.summary, engine.events)
+}
+
+fn report(scenario: &Scenario, summary: Summary, events: Vec<Event>) -> Result<Report<'_>> {
     let engine_version = env!("CARGO_PKG_VERSION");
     let run_id = format!(
         "{:x}",
@@ -256,8 +298,8 @@ pub fn run(scenario: &Scenario) -> Result<Report<'_>> {
         run_id,
         engine_version,
         scenario,
-        summary: engine.summary,
-        events: engine.events,
+        summary,
+        events,
     })
 }
 
@@ -281,7 +323,7 @@ impl<'a> Engine<'a> {
                         break;
                     }
                     let Reverse((_, event)) = self.queue.pop().unwrap();
-                    self.process(event);
+                    self.process(event)?;
                 }
                 self.transfer()?;
                 if !self
@@ -331,8 +373,7 @@ impl<'a> Engine<'a> {
                     .into_iter()
                     .flatten()
                     .filter_map(|(product, count)| {
-                        let missing = count
-                            .saturating_sub(*self.summary.inventory.get(product).unwrap_or(&0));
+                        let missing = count.saturating_sub(self.available_quantity(id, product));
                         (missing > 0).then(|| (product.clone(), missing))
                     })
                     .collect()
@@ -340,7 +381,7 @@ impl<'a> Engine<'a> {
                 BTreeMap::new()
             };
             self.summary.remaining.push(Remaining {
-                order: self.scenario.orders[id].id.clone(),
+                order: self.orders[id].order.id.clone(),
                 state,
                 missing,
             });
@@ -348,15 +389,11 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn process(&mut self, event: Scheduled) {
+    fn process(&mut self, event: Scheduled) -> Result<()> {
         match event {
             Scheduled::Delivery(index) => {
                 let delivery = &self.scenario.deliveries[index];
-                *self
-                    .summary
-                    .inventory
-                    .entry(delivery.product.clone())
-                    .or_default() += delivery.quantity;
+                self.add_stock(delivery.product.clone(), delivery.quantity)?;
                 self.events.push(Event {
                     id: self.events.len() + 1,
                     at_ms: self.now,
@@ -370,14 +407,27 @@ impl<'a> Engine<'a> {
                 });
             }
             Scheduled::Arrival(id) => {
-                self.summary.released += 1;
+                if self.orders[id].parent.is_none() {
+                    self.summary.released += 1;
+                }
                 self.source_count += 1;
                 self.summary.source_queue_peak =
                     self.summary.source_queue_peak.max(self.source_count);
                 self.jobs[id].location = Location::Source;
                 self.jobs[id].ready_sequence = self.events.len();
-                self.log(id, "released", None, None, None);
+                self.log(
+                    id,
+                    if self.orders[id].parent.is_some() {
+                        "component_released"
+                    } else {
+                        "released"
+                    },
+                    None,
+                    None,
+                    None,
+                );
                 self.enqueue(id);
+                self.reserve_components(id)?;
             }
             Scheduled::HandoffAvailable(..) => {}
             Scheduled::Complete(id, scrap) => {
@@ -389,13 +439,31 @@ impl<'a> Engine<'a> {
                 self.log(id, "operation_completed", Some(position), Some(step), None);
                 self.jobs[id].step += 1;
                 if scrap {
-                    self.summary.scrap += 1;
-                    self.finish(id, position, "scrap", step);
+                    let kind = if self.orders[id].parent.is_some() {
+                        self.summary.components_scrap += 1;
+                        "component_scrap"
+                    } else {
+                        self.summary.scrap += 1;
+                        "scrap"
+                    };
+                    self.finish(id, position, kind, step)?;
                 } else {
                     self.log(id, "ready_for_transfer", Some(position), Some(step), None);
                     if self.next_stage(id).is_none() {
-                        self.summary.good += 1;
-                        self.finish(id, position, "good_output", step);
+                        let kind = if let Some(parent) = self.orders[id].parent {
+                            self.summary.components_good += 1;
+                            let product = self.orders[id].order.product.clone();
+                            if matches!(self.jobs[parent].location, Location::Done) {
+                                self.add_stock(product, 1)?;
+                            } else {
+                                *self.jobs[parent].reserved.entry(product).or_default() += 1;
+                            }
+                            "component_completed"
+                        } else {
+                            self.summary.good += 1;
+                            "good_output"
+                        };
+                        self.finish(id, position, kind, step)?;
                     } else {
                         self.jobs[id].ready_sequence = self.events.len();
                         self.jobs[id].location = Location::Ready(position, self.now, false);
@@ -407,36 +475,112 @@ impl<'a> Engine<'a> {
                 }
             }
         }
+        Ok(())
     }
 
-    fn finish(&mut self, id: usize, position: Position, kind: &'static str, step: usize) {
-        self.occupied[position.0][position.1] = false;
+    fn finish(
+        &mut self,
+        id: usize,
+        position: Position,
+        kind: &'static str,
+        step: usize,
+    ) -> Result<()> {
+        self.resource_owner.remove(self.resource(position));
         self.jobs[id].location = Location::Done;
+        for (product, quantity) in std::mem::take(&mut self.jobs[id].reserved) {
+            if quantity > 0 {
+                self.add_stock(product, quantity)?;
+            }
+        }
         self.log(id, kind, Some(position), Some(step), None);
+        Ok(())
+    }
+
+    fn add_stock(&mut self, product: String, quantity: u64) -> Result<()> {
+        let stock = self.summary.inventory.entry(product).or_default();
+        *stock = stock
+            .checked_add(quantity)
+            .context("inventory quantity overflow")?;
+        Ok(())
+    }
+
+    fn reserve_components(&mut self, parent: usize) -> Result<()> {
+        let needs: Vec<_> = self
+            .item(parent)
+            .bom
+            .iter()
+            .filter(|(component, _)| self.scenario.products[*component].supply == Supply::Make)
+            .map(|(component, &count)| (component.clone(), count))
+            .collect();
+        for (component, count) in needs {
+            let stock = self.summary.inventory.entry(component.clone()).or_default();
+            let reserved = (*stock).min(count);
+            *stock -= reserved;
+            self.jobs[parent]
+                .reserved
+                .insert(component.clone(), reserved);
+            let shortage = count - reserved;
+            // Guard the eager expansion of quantities into individually scheduled pieces.
+            ensure!(
+                shortage
+                    <= (100_000usize.saturating_sub(self.orders.len() - self.scenario.orders.len()))
+                        as u64,
+                "a run can create at most 100000 component orders"
+            );
+            for _ in 0..shortage {
+                let id = loop {
+                    self.component_serial += 1;
+                    let id = format!("component-{}", self.component_serial);
+                    if self.ids.insert(id.clone()) {
+                        break id;
+                    }
+                };
+                let index = self.orders.len();
+                self.orders.push(WorkOrder {
+                    order: Order {
+                        id,
+                        product: component.clone(),
+                        at_ms: self.now,
+                    },
+                    parent: Some(parent),
+                });
+                self.jobs.push(Job::default());
+                self.queue
+                    .push(Reverse((self.now, Scheduled::Arrival(index))));
+            }
+        }
+        Ok(())
     }
 
     fn transfer(&mut self) -> Result<()> {
         loop {
             let mut changed = false;
-            for stage in (0..self.occupied.len()).rev() {
-                loop {
-                    if self.occupied[stage].iter().all(|busy| *busy) {
-                        break;
-                    }
+            for stage in (0..self.compiled.len()).rev() {
+                while (0..self.compiled[stage].len()).any(|node| {
+                    self.resource_owner
+                        .get(self.resource((stage, node)))
+                        .is_none_or(|&owner| {
+                            matches!(self.jobs[owner].location, Location::Ready(..))
+                                && self.next_stage(owner) == Some(stage)
+                        })
+                }) {
                     let candidate = self.waiting[stage].iter().find_map(|&(_, id)| {
                         if !self.has_material(id) {
                             return None;
                         }
                         let operation = &self.item(id).route[self.jobs[id].step].operation;
-                        let node =
-                            self.occupied[stage]
-                                .iter()
-                                .enumerate()
-                                .position(|(i, busy)| {
-                                    !busy
-                                        && self.compiled[stage][i].contains_key(operation)
-                                        && self.handoff_available(id, (stage, i))
-                                })?;
+                        let node = self.compiled[stage].iter().enumerate().position(
+                            |(i, capabilities)| {
+                                let position = (stage, i);
+                                let available = self
+                                    .resource_owner
+                                    .get(self.resource(position))
+                                    .is_none_or(|&owner| owner == id);
+                                available
+                                    && capabilities.contains_key(operation)
+                                    && self.handoff_available(id, position)
+                            },
+                        )?;
                         Some((id, node))
                     });
                     let Some((id, node)) = candidate else { break };
@@ -491,7 +635,7 @@ impl<'a> Engine<'a> {
     }
 
     fn schedule_handoff(&mut self, id: usize, source: Position) {
-        let product = self.scenario.orders[id].product.as_str();
+        let product = self.orders[id].order.product.as_str();
         let Some(delays) = self.handoff_delays.get(&(product, self.node_id(source))) else {
             return;
         };
@@ -508,7 +652,7 @@ impl<'a> Engine<'a> {
         let Some((source, ready_at)) = self.jobs[id].ready_from else {
             return true;
         };
-        let product = self.scenario.orders[id].product.as_str();
+        let product = self.orders[id].order.product.as_str();
         self.handoff_delays
             .get(&(product, self.node_id(source)))
             .and_then(|delays| delays.get(self.node_id(destination)))
@@ -538,7 +682,12 @@ impl<'a> Engine<'a> {
         self.release_location(id);
         let requirements = self.requirements(id).cloned().unwrap_or_default();
         for (product, count) in requirements {
-            *self.summary.inventory.get_mut(&product).unwrap() -= count;
+            let stock = if self.scenario.products[&product].supply == Supply::Make {
+                &mut self.jobs[id].reserved
+            } else {
+                &mut self.summary.inventory
+            };
+            *stock.get_mut(&product).unwrap() -= count;
             self.log(
                 id,
                 "component_consumed",
@@ -547,7 +696,7 @@ impl<'a> Engine<'a> {
                 Some((product, count)),
             );
         }
-        self.occupied[position.0][position.1] = true;
+        self.resource_owner.insert(self.resource(position), id);
         self.node_summary(position).starts += 1;
         self.jobs[id].ready_from = None;
         self.jobs[id].location = Location::Running(position, self.now);
@@ -562,7 +711,7 @@ impl<'a> Engine<'a> {
         match self.jobs[id].location {
             Location::Ready(position, since, blocked) => {
                 self.unbuffered.remove(&(self.jobs[id].ready_sequence, id));
-                self.occupied[position.0][position.1] = false;
+                self.resource_owner.remove(self.resource(position));
                 self.node_summary(position).blocked_ms += self.now - since;
                 if blocked {
                     self.log(
@@ -588,11 +737,11 @@ impl<'a> Engine<'a> {
     }
 
     fn item(&self, id: usize) -> &super::Item {
-        &self.scenario.products[&self.scenario.orders[id].product]
+        &self.scenario.products[&self.orders[id].order.product]
     }
 
     fn next_stage(&self, id: usize) -> Option<usize> {
-        self.routes[self.scenario.orders[id].product.as_str()]
+        self.routes[self.orders[id].order.product.as_str()]
             .get(self.jobs[id].step)
             .copied()
     }
@@ -605,15 +754,25 @@ impl<'a> Engine<'a> {
             .map(|_| &item.bom)
     }
 
+    fn available_quantity(&self, id: usize, product: &str) -> u64 {
+        let stock = if self.scenario.products[product].supply == Supply::Make {
+            &self.jobs[id].reserved
+        } else {
+            &self.summary.inventory
+        };
+        stock.get(product).copied().unwrap_or_default()
+    }
+
     fn has_material(&self, id: usize) -> bool {
         self.requirements(id).is_none_or(|bom| {
-            bom.iter().all(|(product, count)| {
-                self.summary
-                    .inventory
-                    .get(product)
-                    .is_some_and(|stock| stock >= count)
-            })
+            bom.iter()
+                .all(|(product, &count)| self.available_quantity(id, product) >= count)
         })
+    }
+
+    fn resource(&self, position: Position) -> &'a str {
+        let node = &self.scenario.stages[position.0].nodes[position.1];
+        node.equipment.as_deref().unwrap_or(&node.id)
     }
 
     fn log(
@@ -624,7 +783,7 @@ impl<'a> Engine<'a> {
         step: Option<usize>,
         material: Option<(String, u64)>,
     ) {
-        let order = &self.scenario.orders[id];
+        let order = &self.orders[id].order;
         let route = step.map(|step| &self.item(id).route[step]);
         let operation = route.map(|step| step.operation.clone());
         let stage = route.map(|step| step.stage.clone());

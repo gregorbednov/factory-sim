@@ -1,13 +1,19 @@
+mod command_icons;
+mod documents;
 mod editor_ui;
 mod geometry;
 mod i18n;
 mod inspector;
 mod library;
 mod model_workspace;
+mod network_ui;
+mod plc_ui;
 mod process_ui;
 mod production_ui;
 mod render;
+mod route_editor_ui;
 mod snap;
+mod technology_ui;
 mod viewport;
 
 use std::{
@@ -20,7 +26,7 @@ use std::{
 use anyhow::{Context, Result, anyhow};
 use chrono::Datelike;
 use clap::ValueEnum;
-use editor_ui::{ACCENT, MUTE, TEXT, WARN, theme};
+use editor_ui::{ACCENT, MUTE, PanelVisibility, SidePanel, TEXT, WARN, theme};
 use eframe::{
     egui::{self, Color32, RichText, Ui},
     egui_wgpu::{WgpuSetup, WgpuSetupCreateNew},
@@ -32,10 +38,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     examples,
+    history::History,
     product::{self, Product, UpAxis},
-    project::{Direction, Driver, Part, PartKind, Pipe, Project, Tag},
+    project::{Direction, Part, PartKind, Pipe, Project, Tag},
     runtime::{Action, Session},
-    sim::{HZ, Quality, Snapshot},
+    sim::{HZ, PLAYBACK_SPEEDS, Quality, Snapshot},
 };
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, ValueEnum, PartialEq)]
@@ -66,7 +73,7 @@ impl Backend {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct Settings {
     backend: Backend,
     #[serde(default)]
@@ -139,76 +146,39 @@ pub fn open(
             if run {
                 session.runtime.handle.execute(Action::Run)?;
             }
-            Ok(Box::new(Studio {
-                project,
-                session,
+            let config = documents::Config {
                 backend,
                 settings,
                 path_for_settings,
-                path,
                 gpu,
-                selection: None,
-                camera: viewport::Camera::default(),
-                process: process_ui::View::default(),
-                object_drag: None,
-                dirty: false,
-                unsaved: false,
-                notice: None,
-                dialog: None,
-                serial: 0,
-                show_tags: false,
-                shown: false,
                 fps_limit,
-                rates: Rates::default(),
-                workspace: Workspace::Physical,
-                model: model_workspace::ModelWorkspace::default(),
-            }))
+            };
+            Ok(Box::new(documents::Window::new(
+                config, project, path, session,
+            )?))
         }),
     )
     .map_err(|e| anyhow!("starting {} editor: {e}", backend.label()))
 }
 
 enum Dialog {
-    New,
     Library(library::Library),
     File {
-        action: FileAction,
+        overwrite: bool,
         path: String,
         error: Option<String>,
     },
-    OpenProject(OpenTarget),
-    Drivers {
-        json: String,
-        error: Option<String>,
-    },
-    Production {
-        json: String,
-        error: Option<String>,
-    },
     Import(ImportProduct),
-    Settings,
 }
 
-enum FileAction {
-    Open,
-    Save { then_open: Option<OpenTarget> },
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum StandRibbon {
+    #[default]
+    Simulation,
+    Library,
+    Plc,
+    View,
 }
-
-#[derive(Clone)]
-enum OpenTarget {
-    File(PathBuf),
-    Example(&'static examples::Example),
-}
-
-const PROJECT_COMMANDS: [&str; 7] = [
-    "New",
-    "Open",
-    "Examples",
-    "Save",
-    "I/O",
-    "Production",
-    "Settings",
-];
 
 struct ImportProduct {
     path: String,
@@ -385,12 +355,189 @@ enum Workspace {
     ProcessDiagram,
 }
 
+impl Workspace {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Physical => "Simulation testbed",
+            Self::Production => "Planning and technology",
+            Self::ProcessDiagram => "Functional automation diagram",
+        }
+    }
+
+    fn purpose(self) -> &'static str {
+        match self {
+            Self::Physical => "Place equipment and run the scene",
+            Self::Production => "Routes, operations and DES runs",
+            Self::ProcessDiagram => "Equipment connections and control loops",
+        }
+    }
+}
+
+fn ribbon_tab(ui: &mut Ui, label: &str, selected: bool, enabled: bool) -> bool {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let color = if selected {
+        ACCENT
+    } else if enabled {
+        TEXT
+    } else {
+        MUTE.gamma_multiply(0.6)
+    };
+    let text = ui.painter().layout_no_wrap(label.into(), font, color);
+    let (_, response) = ui.allocate_exact_size(
+        egui::vec2(text.size().x + 20.0, 27.0),
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, enabled, selected, label));
+    let rect = response.rect;
+    if selected || (enabled && response.hovered()) {
+        ui.painter().rect(
+            rect,
+            egui::CornerRadius {
+                nw: 5,
+                ne: 5,
+                sw: 0,
+                se: 0,
+            },
+            if selected {
+                ui.visuals().selection.bg_fill
+            } else {
+                ui.visuals().widgets.hovered.bg_fill
+            },
+            if selected {
+                egui::Stroke::new(1.0, ACCENT)
+            } else {
+                egui::Stroke::NONE
+            },
+            egui::StrokeKind::Inside,
+        );
+    }
+    let origin = rect.center() - text.size() / 2.0;
+    ui.painter().galley(origin, text.clone(), color);
+    if selected {
+        ui.painter()
+            .galley(origin + egui::vec2(0.45, 0.0), text, color);
+    }
+    response.clicked()
+}
+
+fn ribbon_rule(ui: &Ui, rect: egui::Rect) {
+    ui.painter().hline(
+        rect.left()..=ui.clip_rect().right(),
+        rect.bottom(),
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+}
+
+fn ribbon_group(ui: &mut Ui, label: &str, controls: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(32.0);
+            controls(ui);
+        });
+        ui.label(egui::RichText::new(label).small().color(MUTE));
+    });
+    ui.separator();
+}
+
+fn draw_card_text(ui: &Ui, rect: egui::Rect, inset: f32, title: &str, description: &str) {
+    let painter = ui.painter().with_clip_rect(rect.shrink(3.0));
+    let pos = rect.min + egui::vec2(inset, 8.0);
+    let width = rect.width() - inset - 6.0;
+    let title = painter.layout(title.into(), egui::FontId::proportional(13.5), TEXT, width);
+    let next = pos + egui::vec2(0.0, title.size().y + 4.0);
+    painter.galley(pos, title, TEXT);
+    painter.galley(
+        next,
+        painter.layout(
+            description.into(),
+            egui::FontId::proportional(11.5),
+            MUTE,
+            width,
+        ),
+        MUTE,
+    );
+}
+
+const WORKSPACE_CARD_HEIGHT: f32 = 53.0;
+const WORKSPACE_RIBBON_HEIGHT: f32 = 81.0;
+
+fn workspace_card(
+    ui: &mut Ui,
+    workspace: Workspace,
+    language: Language,
+    selected: bool,
+    trigger: bool,
+) -> egui::Response {
+    use command_icons::Icon;
+    let title = language.text(workspace.label());
+    let description = language.text(workspace.purpose());
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(314.0, WORKSPACE_CARD_HEIGHT),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{title}. {description}"))
+    });
+    let style = ui.style().interact_selectable(&response, selected);
+    ui.painter().rect(
+        rect,
+        5.0,
+        style.weak_bg_fill,
+        style.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    let icon = match workspace {
+        Workspace::Physical => Icon::Testbed,
+        Workspace::Production => Icon::Model,
+        Workspace::ProcessDiagram => Icon::Automation,
+    };
+    let image = egui::Rect::from_center_size(
+        rect.left_center() + egui::vec2(22.0, 0.0),
+        egui::vec2(22.0, 22.0),
+    );
+    command_icons::paint(
+        ui.painter(),
+        image,
+        icon,
+        if selected { ACCENT } else { MUTE },
+    );
+    draw_card_text(ui, rect, 42.0, title, description);
+    if trigger {
+        let center = rect.right_center() - egui::vec2(14.0, 0.0);
+        ui.painter().add(egui::Shape::line(
+            vec![
+                center + egui::vec2(-4.0, -2.0),
+                center + egui::vec2(0.0, 2.0),
+                center + egui::vec2(4.0, -2.0),
+            ],
+            egui::Stroke::new(1.5, TEXT),
+        ));
+    }
+    response
+}
+
+#[derive(Clone)]
+enum EditSnapshot {
+    Scene(Project),
+    Model(String),
+}
+
+#[derive(Serialize)]
+enum EquipmentCopy {
+    Stand(crate::project::PartCopy),
+    Planning(crate::des::technology::Change),
+}
+
 struct Studio {
+    clipboard: Option<EquipmentCopy>,
     project: Project,
     session: Session,
     backend: Backend,
     settings: Settings,
-    path_for_settings: Option<PathBuf>,
     path: Option<PathBuf>,
     gpu: String,
     selection: Option<String>,
@@ -403,11 +550,19 @@ struct Studio {
     dialog: Option<Dialog>,
     serial: u64,
     show_tags: bool,
-    shown: bool,
     fps_limit: Option<u32>,
     rates: Rates,
     workspace: Workspace,
+    stand_ribbon: StandRibbon,
+    diagram_view: bool,
+    panels: [PanelVisibility; 2],
+    plc: Option<plc_ui::Editor>,
+    playback_speed: f64,
+    speed_input: String,
     model: model_workspace::ModelWorkspace,
+    history: History<EditSnapshot>,
+    history_base: Project,
+    scene_changed: bool,
 }
 
 #[derive(Default)]
@@ -450,12 +605,59 @@ impl Studio {
 
     fn edit(&mut self) {
         self.dirty = true;
+        self.note_scene_change();
+    }
+
+    fn note_scene_change(&mut self) {
         self.unsaved = true;
+        self.scene_changed = true;
+    }
+
+    fn record_scene_history(&mut self) {
+        if self.scene_changed {
+            self.scene_changed = false;
+            let after = self.project.clone();
+            let before = std::mem::replace(&mut self.history_base, after.clone());
+            self.history
+                .record(EditSnapshot::Scene(before), EditSnapshot::Scene(after));
+        }
+    }
+
+    fn step_history(&mut self, redo: bool) {
+        match self.history.step(redo) {
+            Some(EditSnapshot::Scene(mut project)) => {
+                // The embedded model is saved independently from scene edits.
+                project
+                    .production_model
+                    .clone_from(&self.project.production_model);
+                self.history_base = project.clone();
+                self.project = project;
+                self.scene_changed = false;
+                self.plc = None;
+                self.dirty = true;
+                self.unsaved = true;
+                self.object_drag = None;
+                self.process.cancel_drag();
+                if self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|id| !self.project.parts.iter().any(|part| &part.id == id))
+                {
+                    self.selection = None;
+                }
+            }
+            Some(EditSnapshot::Model(scenario)) => self.model.restore_draft(scenario),
+            None => {}
+        }
     }
 
     fn apply_edits(&mut self) -> Result<()> {
         if self.dirty {
             let session = Session::new(self.project.clone(), true)?;
+            session
+                .runtime
+                .handle
+                .execute(Action::PlaybackSpeed(self.playback_speed))?;
             self.session = session;
             self.dirty = false;
         }
@@ -473,7 +675,7 @@ impl Studio {
                 .execute(Action::SetPipes(pipes.clone()));
             if result.is_ok() {
                 self.project.replace_pipes(pipes);
-                self.unsaved = true;
+                self.note_scene_change();
             }
             self.set_error(result);
         }
@@ -496,7 +698,7 @@ impl Studio {
         let id = loop {
             self.serial += 1;
             let id = format!("part-{}", self.serial);
-            if !self.project.parts.iter().any(|part| part.id == id) {
+            if !self.project.part_id_reserved(&id) {
                 break id;
             }
         };
@@ -521,6 +723,7 @@ impl Studio {
             name,
             position: [x, y, z],
             product: product.map(str::to_owned),
+            accumulator_capacity: None,
             yaw: 0.0,
             kind,
         });
@@ -543,142 +746,536 @@ impl Studio {
         }
     }
 
-    fn remove_part(&mut self, id: &str) {
+    fn remove_part(&mut self, id: &str) -> bool {
         if self.session.runtime.handle.snapshot().running || !self.project.remove_part(id) {
-            return;
+            return false;
         }
         if self.selection.as_deref() == Some(id) {
             self.selection = None;
         }
         self.edit();
+        true
     }
 
-    fn top(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+    fn workspace_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
         let language = self.settings.language;
-        ui.add_space(7.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Factory Sim")
-                    .size(22.0)
-                    .strong()
-                    .color(ACCENT),
-            );
-            ui.separator();
-            let mut title_rect = ui.available_rect_before_wrap();
-            title_rect.set_width(title_rect.width().min(180.0));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(title_rect), |ui| {
-                ui.add(egui::Label::new(RichText::new(&self.project.name).size(15.0)).truncate());
-            });
-            if self.unsaved {
-                let (_, indicator) =
-                    ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                ui.painter()
-                    .circle_filled(indicator.rect.center(), 3.0, WARN);
-                indicator.on_hover_text(language.text("Unsaved project"));
-            }
-            ui.separator();
-            let (playback, command, icon) = if snapshot.running {
-                ("Pause", Action::Pause, PlaybackIcon::Pause)
-            } else {
-                ("Run", Action::Run, PlaybackIcon::Play)
-            };
-            let border = ui.visuals().widgets.noninteractive.bg_stroke;
-            egui::Frame::new()
-                .stroke(border)
-                .fill(border.color)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 1.0;
-                    ui.horizontal(|ui| {
-                        for (label, icon, action, enabled) in [
-                            (playback, icon, command, true),
-                            (
-                                "Step",
-                                PlaybackIcon::Step,
-                                Action::Step(1),
-                                !snapshot.running,
-                            ),
-                            ("Reset", PlaybackIcon::Reset, Action::Reset, true),
+        match self.workspace {
+            Workspace::Physical => {
+                ui.vertical(|ui| {
+                    let previous = self.stand_ribbon;
+                    let tabs = ui.horizontal(|ui| {
+                        for (tab, label) in [
+                            (StandRibbon::Simulation, "Simulation"),
+                            (StandRibbon::Library, "Library"),
+                            (StandRibbon::Plc, "PLC"),
+                            (StandRibbon::View, "View"),
                         ] {
-                            if playback_button(ui, language.text(label), icon, enabled).clicked() {
-                                self.action(action);
+                            if ribbon_tab(
+                                ui,
+                                language.text(label),
+                                self.stand_ribbon == tab,
+                                tab != StandRibbon::Library || !snapshot.running,
+                            ) {
+                                self.stand_ribbon = tab;
+                                if tab == StandRibbon::Library {
+                                    self.open_library();
+                                }
                             }
                         }
                     });
+                    ribbon_rule(ui, tabs.response.rect);
+                    if previous == StandRibbon::Library
+                        && self.stand_ribbon != StandRibbon::Library
+                        && matches!(self.dialog, Some(Dialog::Library(_)))
+                    {
+                        self.dialog = None;
+                    }
+                    ui.horizontal_top(|ui| self.stand_tools(ui, snapshot));
                 });
-            let spacing = ui.spacing();
-            let button_font = egui::TextStyle::Button.resolve(ui.style());
-            let command_width = PROJECT_COMMANDS
-                .iter()
-                .map(|label| {
-                    let text_width = ui
-                        .painter()
-                        .layout_no_wrap(language.text(label).to_owned(), button_font.clone(), TEXT)
-                        .size()
-                        .x;
-                    (text_width + 2.0 * spacing.button_padding.x)
-                        .max(spacing.interact_size.x)
-                        .ceil()
-                        + spacing.item_spacing.x
-                })
-                .sum::<f32>();
-            let compact = ui.available_width() < command_width;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if compact {
-                    ui.menu_button(language.text("Menu"), |ui| {
-                        for command in PROJECT_COMMANDS {
-                            self.project_command_ui(ui, command, snapshot.running);
+            }
+            Workspace::Production => {
+                self.model.ribbon(ui, language);
+                if self.model.equipment_graph_visible() {
+                    self.clipboard_buttons(ui, snapshot.running);
+                }
+            }
+            Workspace::ProcessDiagram => {
+                ui.vertical(|ui| {
+                    let tabs = ui.horizontal(|ui| {
+                        for (view, label) in [(false, "Diagram tools"), (true, "View")] {
+                            if ribbon_tab(ui, language.text(label), self.diagram_view == view, true)
+                            {
+                                self.diagram_view = view;
+                            }
                         }
                     });
-                } else {
-                    for command in PROJECT_COMMANDS.into_iter().rev() {
-                        self.project_command_ui(ui, command, snapshot.running);
-                    }
-                }
-            });
-        });
-    }
-
-    fn project_command_ui(&mut self, ui: &mut Ui, command: &str, running: bool) {
-        let language = self.settings.language;
-        if command == "Examples" {
-            ui.add_enabled_ui(!running, |ui| {
-                ui.menu_button(language.text(command), |ui| {
-                    for example in examples::PROJECTS {
-                        if ui.button(language.text(example.title)).clicked() {
-                            self.dialog = Some(Dialog::OpenProject(OpenTarget::Example(example)));
-                            ui.close();
-                        }
-                    }
+                    ribbon_rule(ui, tabs.response.rect);
+                    ui.horizontal_top(|ui| self.diagram_tools(ui));
                 });
-            });
-        } else if ui.button(language.text(command)).clicked() {
-            self.project_command(command);
-            if egui::containers::menu::is_in_menu(ui) {
-                ui.close();
             }
         }
     }
 
-    fn project_command(&mut self, command: &str) {
-        self.dialog = Some(match command {
-            "New" => Dialog::New,
-            "Open" => Dialog::File {
-                action: FileAction::Open,
-                path: self.project_path_text(""),
-                error: None,
-            },
-            "Save" => self.save_dialog(None),
-            "I/O" => Dialog::Drivers {
-                json: serde_json::to_string_pretty(&self.project.drivers).unwrap(),
-                error: None,
-            },
-            "Production" => Dialog::Production {
-                json: serde_json::to_string_pretty(&self.project.production_settings()).unwrap(),
-                error: None,
-            },
-            "Settings" => Dialog::Settings,
-            _ => unreachable!("unknown toolbar command"),
+    fn diagram_tools(&mut self, ui: &mut Ui) {
+        use command_icons::Icon;
+        use process_ui::{Tool, View};
+        let language = self.settings.language;
+        if self.diagram_view {
+            ribbon_group(ui, language.text("View"), |ui| {
+                let enabled = View::has_nodes(&self.project);
+                if ui
+                    .add_enabled(enabled, egui::Button::new("−"))
+                    .on_hover_text(language.text("Zoom out"))
+                    .clicked()
+                {
+                    self.process.command(Tool::ZoomOut);
+                }
+                if command_icons::icon_button(
+                    ui,
+                    Icon::Fit,
+                    language.text("Fit diagram"),
+                    language.text("Fit diagram"),
+                    enabled,
+                    false,
+                )
+                .clicked()
+                {
+                    self.process.command(Tool::Fit);
+                }
+                if ui
+                    .add_enabled(enabled, egui::Button::new("+"))
+                    .on_hover_text(language.text("Zoom in"))
+                    .clicked()
+                {
+                    self.process.command(Tool::ZoomIn);
+                }
+                if command_icons::icon_button(
+                    ui,
+                    Icon::Grid,
+                    language.text("Grid"),
+                    language.text("Grid"),
+                    true,
+                    self.process.active(Tool::Grid),
+                )
+                .clicked()
+                {
+                    self.process.command(Tool::Grid);
+                }
+            });
+
+            self.panel_tools(ui);
+        } else {
+            ribbon_group(ui, language.text("Diagram sheets"), |ui| {
+                if ui
+                    .selectable_label(
+                        self.process.active(Tool::Sheets),
+                        language.text("Diagram variants"),
+                    )
+                    .clicked()
+                {
+                    self.process.command(Tool::Sheets);
+                }
+            });
+            let selected = View::has_selected_node(&self.project, self.selection.as_deref());
+            ribbon_group(ui, language.text("Selected node"), |ui| {
+                for (label, tool) in [
+                    ("Diagram properties", Tool::Properties),
+                    ("Water connections", Tool::Connections),
+                ] {
+                    if ui
+                        .add_enabled(
+                            selected,
+                            egui::Button::selectable(
+                                selected && self.process.active(tool),
+                                language.text(label),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        self.process.command(tool);
+                    }
+                }
+            });
+        }
+    }
+
+    fn stand_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+        let language = self.settings.language;
+        match self.stand_ribbon {
+            StandRibbon::Simulation => {
+                ribbon_group(ui, language.text("Simulation controls"), |ui| {
+                    let (label, action, icon) = if snapshot.running {
+                        ("Pause", Action::Pause, PlaybackIcon::Pause)
+                    } else {
+                        ("Run", Action::Run, PlaybackIcon::Play)
+                    };
+                    for (label, icon, action, enabled) in [
+                        (label, icon, action, true),
+                        (
+                            "Step",
+                            PlaybackIcon::Step,
+                            Action::Step(1),
+                            !snapshot.running,
+                        ),
+                        ("Reset", PlaybackIcon::Reset, Action::Reset, true),
+                    ] {
+                        if playback_button(ui, language.text(label), icon, enabled).clicked() {
+                            self.action(action);
+                        }
+                    }
+                    let hint = language.text("Playback speed range");
+                    let input = ui
+                        .add(
+                            egui::TextEdit::singleline(&mut self.speed_input)
+                                .desired_width(47.0)
+                                .hint_text("1"),
+                        )
+                        .on_hover_text(hint);
+                    let mut speed = (input.lost_focus()
+                        || (input.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))))
+                    .then(|| self.speed_input.trim().replace(',', ".").parse::<f64>());
+                    ui.label("×");
+                    egui::ComboBox::from_id_salt("simulation-speed")
+                        .width(13.0)
+                        .selected_text("")
+                        .show_ui(ui, |ui| {
+                            for preset in PLAYBACK_SPEEDS {
+                                if ui
+                                    .selectable_label(
+                                        self.playback_speed == preset,
+                                        format!("{preset}×"),
+                                    )
+                                    .clicked()
+                                {
+                                    speed = Some(Ok(preset));
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(hint);
+                    if let Some(speed) = speed {
+                        match speed
+                            .ok()
+                            .filter(|s| crate::sim::PLAYBACK_SPEED_RANGE.contains(s))
+                        {
+                            Some(speed) if speed != self.playback_speed => {
+                                let result = self
+                                    .session
+                                    .runtime
+                                    .handle
+                                    .execute(Action::PlaybackSpeed(speed));
+                                if result.is_ok() {
+                                    self.playback_speed = speed;
+                                }
+                                self.set_error(result);
+                            }
+                            None => self.set_error(Err(anyhow!(hint.to_owned()))),
+                            _ => {}
+                        }
+                        self.speed_input = self.playback_speed.to_string();
+                    }
+                });
+                self.edit_tools(ui, snapshot.running);
+            }
+            StandRibbon::View => self.panel_tools(ui),
+            StandRibbon::Library => {
+                ribbon_group(ui, language.text("Element categories"), |ui| {
+                    let active = match self.dialog.as_ref() {
+                        Some(Dialog::Library(library)) => Some(library.category()),
+                        _ => None,
+                    };
+                    for category in std::iter::once(None).chain(library::Category::ALL.map(Some)) {
+                        let label = category.map_or("All elements", library::Category::label);
+                        if ui
+                            .add_enabled(
+                                !snapshot.running,
+                                egui::Button::selectable(
+                                    active == Some(category),
+                                    language.text(label),
+                                ),
+                            )
+                            .clicked()
+                        {
+                            self.open_library();
+                            if let Some(Dialog::Library(library)) = &mut self.dialog {
+                                library.set_category(category);
+                            }
+                        }
+                    }
+                });
+                ribbon_group(ui, language.text("Import"), |ui| {
+                    let label = language.text("Import 3D model…");
+                    if command_icons::button(
+                        ui,
+                        command_icons::Icon::Import,
+                        label,
+                        label,
+                        !snapshot.running,
+                    )
+                    .clicked()
+                    {
+                        self.dialog = Some(Dialog::Import(ImportProduct::default()));
+                    }
+                });
+            }
+            StandRibbon::Plc => {
+                let editor = self
+                    .plc
+                    .get_or_insert_with(|| plc_ui::Editor::new(&self.project));
+                ribbon_group(ui, language.text("PLC connections"), |ui| {
+                    for section in plc_ui::Section::ALL {
+                        ui.selectable_value(
+                            &mut editor.section,
+                            section,
+                            language.text(section.label()),
+                        );
+                    }
+                });
+                let mut apply = false;
+                let mut discard = false;
+                ribbon_group(ui, language.text("Setup"), |ui| {
+                    apply = ui
+                        .add_enabled(
+                            !snapshot.running,
+                            egui::Button::new(language.text("Apply profiles")),
+                        )
+                        .on_hover_text(language.text("Applying profiles restarts the simulation."))
+                        .clicked();
+                    discard = ui.button(language.text("Discard changes")).clicked();
+                });
+                if apply {
+                    let result = (|| {
+                        let mut project = self.project.clone();
+                        project.drivers = editor.drivers()?;
+                        let session = Session::new(project.clone(), true)?;
+                        session
+                            .runtime
+                            .handle
+                            .execute(Action::PlaybackSpeed(self.playback_speed))?;
+                        Ok::<_, anyhow::Error>((project, session))
+                    })();
+                    match result {
+                        Ok((project, session)) => {
+                            self.project = project;
+                            self.session = session;
+                            self.dirty = false;
+                            editor.error = None;
+                            editor.section = plc_ui::Section::Status;
+                            self.note_scene_change();
+                        }
+                        Err(error) => editor.error = Some(format!("{error:#}")),
+                    }
+                } else if discard {
+                    self.plc = Some(plc_ui::Editor::new(&self.project));
+                }
+            }
+        }
+    }
+
+    fn panels(&mut self) -> &mut PanelVisibility {
+        &mut self.panels[usize::from(self.workspace == Workspace::ProcessDiagram)]
+    }
+
+    fn panel_tools(&mut self, ui: &mut Ui) {
+        let language = self.settings.language;
+        let panels = self.panels();
+        ribbon_group(ui, language.text("Panels"), |ui| {
+            for panel in [SidePanel::Scene, SidePanel::Inspector] {
+                let visible = panels.get(panel);
+                if ui
+                    .selectable_label(visible, language.text(panel.label()))
+                    .clicked()
+                {
+                    panels.set(panel, !visible);
+                }
+            }
         });
+    }
+
+    fn can_remove_selection(&self, running: bool) -> bool {
+        self.workspace == Workspace::Physical
+            && self.stand_ribbon != StandRibbon::Plc
+            && !running
+            && self.selection.is_some()
+            && self
+                .dialog
+                .as_ref()
+                .is_none_or(|dialog| matches!(dialog, Dialog::Library(_)))
+    }
+
+    fn remove_selection(&mut self, running: bool) {
+        if self.can_remove_selection(running)
+            && let Some(id) = self.selection.clone()
+        {
+            self.object_drag = None;
+            self.remove_part(&id);
+        }
+    }
+
+    fn clipboard_enabled(&mut self, running: bool) -> (bool, bool) {
+        match self.workspace {
+            Workspace::Physical if !running && self.stand_ribbon != StandRibbon::Plc => (
+                self.selection.is_some(),
+                matches!(self.clipboard, Some(EquipmentCopy::Stand(_))),
+            ),
+            Workspace::Production if self.model.equipment_graph_visible() => (
+                self.model.has_selected_equipment(),
+                matches!(self.clipboard, Some(EquipmentCopy::Planning(_))),
+            ),
+            _ => (false, false),
+        }
+    }
+
+    fn copy_equipment(&mut self, ctx: &egui::Context, cut: bool) {
+        let copy = match self.workspace {
+            Workspace::Physical => self
+                .selection
+                .as_deref()
+                .and_then(|id| self.project.copy_part(id))
+                .map(EquipmentCopy::Stand),
+            Workspace::Production => self.model.copy_equipment().map(EquipmentCopy::Planning),
+            _ => None,
+        };
+        if let Some(copy) = copy {
+            if cut {
+                match self.workspace {
+                    Workspace::Physical => {
+                        let Some(id) = self.selection.clone() else {
+                            return;
+                        };
+                        if !self.remove_part(&id) {
+                            return;
+                        }
+                        self.object_drag = None;
+                    }
+                    Workspace::Production => {
+                        if let Err(error) = self.model.remove_selected_equipment() {
+                            self.set_error(Err(error));
+                            return;
+                        }
+                    }
+                    _ => return,
+                }
+            }
+            if let Ok(text) = serde_json::to_string(&copy) {
+                ctx.copy_text(text);
+            }
+            self.clipboard = Some(copy);
+        }
+    }
+
+    fn paste_equipment(&mut self) {
+        let result = match (&self.clipboard, self.workspace) {
+            (Some(EquipmentCopy::Stand(copy)), Workspace::Physical) => {
+                self.project.with_pasted_part(copy).map(|(project, id)| {
+                    self.project = project;
+                    self.selection = Some(id);
+                    self.show_tags = false;
+                    self.object_drag = None;
+                    self.edit();
+                })
+            }
+            (Some(EquipmentCopy::Planning(copy)), Workspace::Production) => {
+                self.model.paste_equipment(copy)
+            }
+            _ => return,
+        };
+        self.set_error(result);
+    }
+
+    fn clipboard_buttons(&mut self, ui: &mut Ui, running: bool) {
+        use command_icons::{Icon, button};
+        let lang = self.settings.language;
+        let (copy, paste) = self.clipboard_enabled(running);
+        let label = lang.text("Cut");
+        if button(ui, Icon::Cut, label, &format!("{label} · Ctrl+X"), copy).clicked() {
+            self.copy_equipment(ui.ctx(), true);
+        }
+        let label = lang.text("Copy");
+        if button(ui, Icon::Copy, label, &format!("{label} · Ctrl+C"), copy).clicked() {
+            self.copy_equipment(ui.ctx(), false);
+        }
+        let label = lang.text("Paste");
+        if button(ui, Icon::Paste, label, &format!("{label} · Ctrl+V"), paste).clicked() {
+            self.paste_equipment();
+        }
+    }
+
+    fn clipboard_shortcuts(&mut self, ui: &Ui, running: bool) {
+        if ui.ctx().text_edit_focused()
+            || ui.ctx().any_popup_open()
+            || self
+                .dialog
+                .as_ref()
+                .is_some_and(|d| !matches!(d, Dialog::Library(_)))
+        {
+            return;
+        }
+        let (copy, paste) = self.clipboard_enabled(running);
+        let requested = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Cut if copy => Some(egui::Key::X),
+                egui::Event::Copy if copy => Some(egui::Key::C),
+                egui::Event::Paste(text)
+                    if paste
+                        && self
+                            .clipboard
+                            .as_ref()
+                            .and_then(|c| serde_json::to_string(c).ok())
+                            .as_ref()
+                            == Some(text) =>
+                {
+                    Some(egui::Key::V)
+                }
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                    ..
+                } if modifiers.command_only() => match key {
+                    egui::Key::C | egui::Key::X if copy => Some(*key),
+                    egui::Key::V if paste => Some(*key),
+                    _ => None,
+                },
+                _ => None,
+            })
+        });
+        match requested {
+            Some(egui::Key::X) => self.copy_equipment(ui.ctx(), true),
+            Some(egui::Key::C) => self.copy_equipment(ui.ctx(), false),
+            Some(egui::Key::V) => self.paste_equipment(),
+            _ => {}
+        }
+    }
+
+    fn edit_tools(&mut self, ui: &mut Ui, running: bool) {
+        use command_icons::{Icon, button};
+        let language = self.settings.language;
+        ribbon_group(ui, language.text("Edit"), |ui| {
+            self.clipboard_buttons(ui, running);
+            let label = language.text("Remove object");
+            if button(
+                ui,
+                Icon::Delete,
+                label,
+                &format!("{label} · Delete"),
+                self.can_remove_selection(running),
+            )
+            .clicked()
+            {
+                self.remove_selection(running);
+            }
+        });
+    }
+
+    fn open_library(&mut self) {
+        if !matches!(self.dialog, Some(Dialog::Library(_))) {
+            self.dialog = Some(Dialog::Library(library::Library::new(
+                &self.project,
+                self.settings.language,
+            )));
+        }
     }
 
     fn project_path_text(&self, fallback: &str) -> String {
@@ -687,75 +1284,68 @@ impl Studio {
             .map_or_else(|| fallback.to_owned(), |path| path.display().to_string())
     }
 
-    fn save_dialog(&self, then_open: Option<OpenTarget>) -> Dialog {
+    fn save_dialog(&self) -> Dialog {
         Dialog::File {
-            action: FileAction::Save { then_open },
+            overwrite: false,
             path: self.project_path_text("line.json"),
             error: None,
         }
     }
 
+    fn has_project_changes(&self) -> bool {
+        self.unsaved || self.model.has_unsaved_draft()
+    }
+
+    fn save_project_command(&mut self, save_as: bool) {
+        if !save_as && let Some(path) = self.path.clone() {
+            if let Err(error) = self.save_project(&path) {
+                self.dialog = Some(Dialog::File {
+                    overwrite: false,
+                    path: path.display().to_string(),
+                    error: Some(error.to_string()),
+                });
+            }
+        } else {
+            self.dialog = Some(self.save_dialog());
+        }
+    }
+
     fn save_project(&mut self, path: &Path) -> Result<()> {
-        self.project.save(path)?;
+        let include_model =
+            self.workspace == Workspace::Production || self.model.has_unsaved_draft();
+        let mut document = self.project.clone();
+        if include_model {
+            document.production_model = Some(self.model.project_model()?);
+        }
+        document.save(path)?;
+        self.project.production_model = document.production_model;
+        if include_model {
+            self.model.mark_draft_saved();
+        }
         self.path = Some(path.to_owned());
         self.unsaved = false;
+        self.notice = Some((self.settings.language.text("Project saved").into(), false));
         Ok(())
-    }
-
-    fn open_project(&mut self, path: &Path) -> Result<()> {
-        self.replace_project(Project::load(path)?, Some(path.to_owned()))
-    }
-
-    fn replace_project(&mut self, project: Project, path: Option<PathBuf>) -> Result<()> {
-        let session = Session::new(project.clone(), true)?;
-        self.project = project;
-        self.session = session;
-        self.path = path;
-        self.selection = None;
-        self.dirty = false;
-        self.unsaved = false;
-        self.camera = viewport::Camera::default();
-        self.process = process_ui::View::default();
-        self.object_drag = None;
-        Ok(())
-    }
-
-    fn resume_open(&mut self, target: OpenTarget) {
-        match target {
-            OpenTarget::File(path) => {
-                if let Err(error) = self.open_project(&path) {
-                    self.dialog = Some(Dialog::File {
-                        action: FileAction::Open,
-                        path: path.display().to_string(),
-                        error: Some(error.to_string()),
-                    });
-                }
-            }
-            OpenTarget::Example(example) => {
-                let result = (|| self.replace_project(example.project()?, None))();
-                self.set_error(result);
-            }
-        }
     }
 
     fn left(&mut self, ui: &mut Ui, running: bool) {
         let language = self.settings.language;
         ui.horizontal(|ui| {
             ui.label(RichText::new(language.text("Scene")).size(19.0).strong());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_enabled_ui(!running, |ui| {
-                    if ui.button(language.text("+ Add")).clicked() {
-                        self.dialog = Some(Dialog::Library(library::Library::new(
-                            &self.project,
-                            language,
-                        )));
-                    }
-                });
-            });
+            if editor_ui::panel_close(ui, language, SidePanel::Scene) {
+                self.panels().scene = false;
+            }
         });
         ui.separator();
         let mut selection = self.selection.clone();
-        let remove = editor_ui::scene_list(ui, language, &self.project, &mut selection, running);
+        let remove = editor_ui::scene_list(
+            ui,
+            language,
+            &self.project,
+            &mut selection,
+            running,
+            self.workspace == Workspace::ProcessDiagram,
+        );
         if selection != self.selection {
             self.selection = selection;
             self.show_tags = false;
@@ -770,17 +1360,34 @@ impl Studio {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.show_tags, false, language.text("Inspector"));
             ui.selectable_value(&mut self.show_tags, true, language.text("All tags"));
+            if editor_ui::panel_close(ui, language, SidePanel::Inspector) {
+                self.panels().inspector = false;
+            }
         });
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| {
             if self.show_tags {
+                if self.workspace == Workspace::ProcessDiagram
+                    && !process_ui::View::has_nodes(&self.project)
+                {
+                    ui.label(language.text("No tags available"));
+                    return;
+                }
                 if self.dirty {
                     for tag in self.project.tags().values() {
-                        self.tag_row(ui, tag, snapshot);
+                        if self.workspace != Workspace::ProcessDiagram
+                            || process_ui::displays_tag(&self.project, &tag.id)
+                        {
+                            self.tag_row(ui, tag, snapshot);
+                        }
                     }
                 } else {
                     for state in snapshot.tags.values() {
-                        self.tag_row(ui, &state.tag, snapshot);
+                        if self.workspace != Workspace::ProcessDiagram
+                            || process_ui::displays_tag(&self.project, &state.tag.id)
+                        {
+                            self.tag_row(ui, &state.tag, snapshot);
+                        }
                     }
                 }
                 return;
@@ -808,19 +1415,10 @@ impl Studio {
                 self.project.parts[index] = part;
                 self.edit();
             }
-            if ui
-                .add_enabled(
-                    !snapshot.running,
-                    egui::Button::new(language.text("Remove object")).shortcut_text("Delete"),
-                )
-                .clicked()
-            {
-                self.remove_part(&id);
-                return;
-            }
             ui.separator();
-            if let Some(pipes) =
-                inspector::pipes(ui, language, &self.project, &id, !snapshot.running)
+            if self.workspace == Workspace::Physical
+                && let Some(pipes) =
+                    inspector::pipes(ui, language, &self.project, &id, !snapshot.running)
             {
                 self.update_pipes(pipes);
             }
@@ -967,89 +1565,50 @@ impl Studio {
                 } else {
                     let choice = egui::Window::new(language.text("Element library"))
                         .open(&mut open)
-                        .default_pos(ctx.content_rect().min + egui::vec2(28.0, 88.0))
+                        .default_pos(ctx.content_rect().min + egui::vec2(28.0, 123.0))
                         .default_width(610.0)
                         .show(ctx, |ui| catalog.ui(ui, &self.project, snapshot, language))
                         .and_then(|response| response.inner.flatten());
-                    match choice {
-                        Some(library::Choice::Place(entry)) => {
-                            self.add_part(
-                                entry.kind,
-                                entry.product.as_deref(),
-                                Some(entry.name),
-                                None,
-                            );
-                            done = true;
-                        }
-                        Some(library::Choice::Import) => {
-                            self.dialog = Some(Dialog::Import(ImportProduct::default()));
-                            done = true;
-                        }
-                        None => {}
+                    if let Some(entry) = choice {
+                        self.add_part(entry.kind, entry.product.as_deref(), Some(entry.name), None);
                     }
                 }
             }
-            Dialog::New => {
-                egui::Window::new(language.text("New project"))
-                    .open(&mut open)
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        if self.unsaved {
-                            ui.colored_label(
-                                WARN,
-                                language.text("There are unsaved changes in the current project."),
-                            );
-                        }
-                        if ui.button(language.text("Create empty project")).clicked() {
-                            let project = Project::empty(language.text("Untitled line"));
-                            match Session::new(project.clone(), true) {
-                                Ok(session) => {
-                                    self.project = project;
-                                    self.session = session;
-                                    self.path = None;
-                                    self.selection = None;
-                                    self.dirty = false;
-                                    self.unsaved = true;
-                                    self.camera = viewport::Camera::default();
-                                    self.process = process_ui::View::default();
-                                    done = true;
-                                }
-                                Err(error) => self.set_error(Err(error)),
-                            }
-                        }
-                    });
-            }
             Dialog::File {
-                action,
+                overwrite,
                 path,
                 error,
             } => {
-                let (title, submit) = match action {
-                    FileAction::Open => ("Open project", "Open"),
-                    FileAction::Save { then_open: None } => ("Save project", "Save"),
-                    FileAction::Save { .. } => ("Save current project", "Save and open"),
-                };
                 let response =
-                    egui::Modal::new(egui::Id::unique(("project file", title))).show(ctx, |ui| {
+                    egui::Modal::new(egui::Id::unique("save project file")).show(ctx, |ui| {
                         ui.set_width(430.0);
-                        ui.heading(language.text(title));
+                        ui.heading(language.text("Save project"));
                         ui.label(language.text("Project file path"));
                         let edit =
                             ui.add(egui::TextEdit::singleline(path).desired_width(f32::INFINITY));
                         if let Some(error) = error {
                             ui.colored_label(WARN, language.error(error));
                         }
+                        if edit.changed() {
+                            *overwrite = false;
+                        }
+                        let destination = Path::new(path.trim());
+                        let mut ready = !destination.as_os_str().is_empty();
+                        if ready
+                            && self.path.as_deref() != Some(destination)
+                            && destination.exists()
+                        {
+                            ui.checkbox(overwrite, language.text("Replace the existing file"));
+                            ready = *overwrite;
+                        }
                         ui.horizontal(|ui| {
                             let submit = ui
-                                .add_enabled(
-                                    !path.trim().is_empty(),
-                                    egui::Button::new(language.text(submit)),
-                                )
+                                .add_enabled(ready, egui::Button::new(language.text("Save")))
                                 .clicked();
                             let cancel = ui.button(language.text("Cancel")).clicked();
                             let enter =
                                 edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            (submit || (enter && !path.trim().is_empty()), cancel)
+                            (submit || (ready && enter), cancel)
                         })
                         .inner
                     });
@@ -1057,58 +1616,11 @@ impl Studio {
                 if cancelled || response.should_close() {
                     done = true;
                 } else if submitted {
-                    let path = PathBuf::from(path.trim());
-                    match action {
-                        FileAction::Open if self.unsaved => {
-                            self.dialog = Some(Dialog::OpenProject(OpenTarget::File(path)));
-                            done = true;
-                        }
-                        FileAction::Open => match self.open_project(&path) {
-                            Ok(()) => done = true,
-                            Err(failure) => *error = Some(failure.to_string()),
-                        },
-                        FileAction::Save { then_open } => match self.save_project(&path) {
-                            Ok(()) => {
-                                done = true;
-                                if let Some(destination) = then_open.take() {
-                                    self.resume_open(destination);
-                                }
-                            }
-                            Err(failure) => *error = Some(failure.to_string()),
-                        },
+                    match self.save_project(Path::new(path.trim())) {
+                        Ok(()) => done = true,
+                        Err(failure) => *error = Some(failure.to_string()),
                     }
                 }
-            }
-            Dialog::OpenProject(target) if !self.unsaved => {
-                self.resume_open(target.clone());
-                done = true;
-            }
-            Dialog::OpenProject(target) => {
-                let response =
-                    egui::Modal::new(egui::Id::unique("confirm open project")).show(ctx, |ui| {
-                        ui.set_width(430.0);
-                        ui.heading(language.text("Unsaved project"));
-                        ui.label(language.text("Save changes before opening the other project?"));
-                        let destination = match target {
-                            OpenTarget::File(path) => path.display().to_string(),
-                            OpenTarget::Example(example) => language.text(example.title).to_owned(),
-                        };
-                        ui.label(RichText::new(destination).color(MUTE));
-                        ui.horizontal(|ui| {
-                            if ui.button(language.text("Save…")).clicked() {
-                                self.dialog = Some(self.save_dialog(Some(target.clone())));
-                                done = true;
-                            }
-                            if ui.button(language.text("Open without saving")).clicked() {
-                                self.resume_open(target.clone());
-                                done = true;
-                            }
-                            if ui.button(language.text("Cancel")).clicked() {
-                                done = true;
-                            }
-                        });
-                    });
-                done |= response.should_close();
             }
             Dialog::Import(import) => {
                 let product = egui::Window::new(language.text("Import 3D product"))
@@ -1128,197 +1640,170 @@ impl Studio {
                     done = true;
                 }
             }
-            Dialog::Production { json, error } => {
-                egui::Window::new(language.text("Production"))
-                    .open(&mut open)
-                    .default_width(600.0)
-                    .show(ctx, |ui| {
-                        if let Some(settings) = editor_ui::production(
-                            ui,
-                            language,
-                            &self.project,
-                            json,
-                            error,
-                            !snapshot.running,
-                        ) {
-                            self.project = settings;
-                            self.edit();
-                            done = true;
-                        }
-                    });
-            }
-            Dialog::Settings => {
-                egui::Window::new(language.text("Language and graphics"))
-                    .open(&mut open)
-                    .id(egui::Id::unique("studio-preferences"))
-                    .resizable(false)
-                    .show(ctx, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(language.text("Language"));
-                            ui.radio_value(
-                                &mut self.settings.language,
-                                Language::Russian,
-                                "Русский",
-                            );
-                            ui.radio_value(
-                                &mut self.settings.language,
-                                Language::English,
-                                "English",
-                            );
-                        });
-                        ui.separator();
-                        let previous_quality = self.settings.graphics_quality;
-                        editor_ui::graphics_quality(
-                            ui,
-                            language,
-                            &mut self.settings.graphics_quality,
-                        );
-                        ui.separator();
-                        ui.label(format!(
-                            "{} · {} · {}",
-                            language.text("Active"),
-                            self.backend.label(),
-                            self.gpu
-                        ));
-                        let previous = self.settings.backend;
-                        ui.radio_value(&mut self.settings.backend, Backend::Vulkan, "Vulkan");
-                        #[cfg(not(target_os = "macos"))]
-                        ui.radio_value(&mut self.settings.backend, Backend::OpenGl, "OpenGL");
-                        let backend_changed = previous != self.settings.backend;
-                        if backend_changed
-                            || self.settings.language != language
-                            || self.settings.graphics_quality != previous_quality
-                        {
-                            let result = self.save_settings();
-                            if backend_changed && result.is_ok() {
-                                self.notice = Some((
-                                    "Backend saved. Restart Factory Sim to apply.".into(),
-                                    false,
-                                ));
-                            }
-                            self.set_error(result);
-                            ctx.request_repaint();
-                        }
-                        if self.settings.backend != self.backend {
-                            ui.label(language.text("Applied on next launch."));
-                        }
-                        if ui.button(language.text("Reset view")).clicked() {
-                            self.camera = viewport::Camera::default();
-                        }
-                    });
-            }
-            Dialog::Drivers { json, error } => {
-                egui::Window::new(language.text("PLC connections"))
-                    .open(&mut open)
-                    .default_width(630.0)
-                    .show(ctx, |ui| {
-                        for (id, state) in &snapshot.drivers {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(id).monospace());
-                                ui.label(RichText::new(language.text(state)).color(MUTE));
-                            });
-                        }
-                        ui.separator();
-                        ui.label(language.text("Driver profiles and symbol mappings"));
-                        egui::ScrollArea::vertical()
-                            .max_height(395.0)
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::TextEdit::multiline(json)
-                                        .code_editor()
-                                        .desired_width(f32::INFINITY)
-                                        .desired_rows(16),
-                                );
-                            });
-                        if let Some(error) = error.as_ref() {
-                            ui.colored_label(WARN, language.error(error));
-                        }
-                        if ui
-                            .add_enabled(
-                                !snapshot.running,
-                                egui::Button::new(language.text("Apply profiles")),
-                            )
-                            .clicked()
-                        {
-                            let res = (|| {
-                                let drivers: Vec<Driver> = serde_json::from_str(json)?;
-                                let mut project = self.project.clone();
-                                project.drivers = drivers;
-                                let session = Session::new(project.clone(), true)?;
-                                self.project = project;
-                                self.session = session;
-                                self.dirty = false;
-                                self.unsaved = true;
-                                Ok::<(), anyhow::Error>(())
-                            })();
-                            *error = res.err().map(|e| e.to_string());
-                            done = error.is_none();
-                        }
-                    });
-            }
         }
         if open && !done {
             self.dialog = Some(dialog);
         }
     }
-
-    fn save_settings(&self) -> Result<()> {
-        let path = self
-            .path_for_settings
-            .as_ref()
-            .context("no settings directory")?;
-        fs::create_dir_all(path.parent().context("invalid settings path")?)?;
-        fs::write(path, serde_json::to_vec_pretty(&self.settings)?)?;
-        Ok(())
-    }
 }
 
-impl eframe::App for Studio {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if !self.shown {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            ctx.request_repaint();
-            self.shown = true;
-        }
-    }
-
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+impl Studio {
+    fn ui(&mut self, ui: &mut Ui, shortcuts_enabled: bool) {
         let language = self.settings.language;
-        egui::Panel::top("workspaces").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (workspace, label) in [
-                    (Workspace::Physical, "Physical testbed"),
-                    (Workspace::Production, "Production model"),
-                    (Workspace::ProcessDiagram, "Process diagram"),
-                ] {
-                    ui.selectable_value(&mut self.workspace, workspace, language.text(label));
-                }
+        let snapshot = self.session.runtime.handle.snapshot();
+        if !ui.input(|input| input.pointer.any_down()) {
+            self.record_scene_history();
+        }
+        let model_before_ribbon = (self.workspace == Workspace::Production)
+            .then(|| self.model.scenario_text().to_owned());
+        if shortcuts_enabled {
+            self.clipboard_shortcuts(ui, snapshot.running);
+        }
+        egui::Panel::top("workspace-selector")
+            .exact_size(90.0)
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.set_min_height(WORKSPACE_RIBBON_HEIGHT);
+                    let response = ui
+                        .allocate_ui_with_layout(
+                            egui::vec2(314.0, WORKSPACE_RIBBON_HEIGHT),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.add_space(
+                                    (WORKSPACE_RIBBON_HEIGHT - WORKSPACE_CARD_HEIGHT) / 2.0,
+                                );
+                                workspace_card(ui, self.workspace, language, false, true)
+                            },
+                        )
+                        .inner;
+                    egui::Popup::menu(&response).show(|ui| {
+                        for workspace in [
+                            Workspace::Physical,
+                            Workspace::Production,
+                            Workspace::ProcessDiagram,
+                        ] {
+                            if workspace_card(
+                                ui,
+                                workspace,
+                                language,
+                                self.workspace == workspace,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                if self.workspace != workspace
+                                    && matches!(self.dialog, Some(Dialog::Library(_)))
+                                {
+                                    self.dialog = None;
+                                }
+                                self.workspace = workspace;
+                                if workspace == Workspace::ProcessDiagram
+                                    && !process_ui::View::has_selected_node(
+                                        &self.project,
+                                        self.selection.as_deref(),
+                                    )
+                                {
+                                    self.selection = None;
+                                }
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.separator();
+                    ui.scope(|ui| {
+                        ui.style_mut().always_scroll_the_only_direction = true;
+                        egui::ScrollArea::horizontal()
+                            .id_salt(("workspace-tools", self.workspace.label(), self.stand_ribbon))
+                            .max_height(WORKSPACE_RIBBON_HEIGHT)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.horizontal_top(|ui| {
+                                    self.workspace_tools(ui, &snapshot);
+                                });
+                            });
+                    });
+                });
             });
-        });
         if self.workspace != Workspace::ProcessDiagram {
             self.process.cancel_drag();
         }
         if self.workspace == Workspace::Production {
-            egui::CentralPanel::default().show(ui, |ui| self.model.ui(ui, language, &self.project));
+            let paused = !snapshot.running;
+            let before =
+                model_before_ribbon.unwrap_or_else(|| self.model.scenario_text().to_owned());
+            let change = egui::CentralPanel::default()
+                .show(ui, |ui| {
+                    self.model.ui(ui, language, &mut self.project, paused)
+                })
+                .inner;
+            match change {
+                route_editor_ui::SceneChange::None => {}
+                route_editor_ui::SceneChange::Physical => {
+                    self.edit();
+                    self.record_scene_history();
+                    ui.ctx().request_repaint();
+                }
+            }
+            if before != self.model.scenario_text() {
+                self.history.record(
+                    EditSnapshot::Model(before),
+                    EditSnapshot::Model(self.model.scenario_text().into()),
+                );
+            }
+            self.dialogs(ui.ctx(), &snapshot);
+            if let Some((message, error)) = &self.notice {
+                let mut dismiss = false;
+                egui::Area::new(egui::Id::unique("production-project-feedback"))
+                    .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let color = if *error { WARN } else { TEXT };
+                                ui.colored_label(color, message);
+                                dismiss = ui.button("×").clicked();
+                            });
+                        });
+                    });
+                if dismiss {
+                    self.notice = None;
+                }
+            }
+            return;
+        }
+        if self.workspace == Workspace::Physical && self.stand_ribbon == StandRibbon::Plc {
+            egui::Panel::bottom("status")
+                .exact_size(31.0)
+                .show(ui, |ui| self.bottom(ui, &snapshot));
+            egui::CentralPanel::default().show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let editor = self
+                        .plc
+                        .get_or_insert_with(|| plc_ui::Editor::new(&self.project));
+                    editor.show(ui, &self.project, &snapshot, self.settings.language);
+                });
+            });
+            self.dialogs(ui.ctx(), &snapshot);
+            ui.ctx().request_repaint_after(Duration::from_millis(150));
             return;
         }
         let frame_start = Instant::now();
-        let snapshot = self.session.runtime.handle.snapshot();
         self.rates.sample(&snapshot, frame_start);
-        egui::Panel::top("toolbar")
-            .exact_size(54.0)
-            .show(ui, |ui| self.top(ui, &snapshot));
         egui::Panel::bottom("status")
             .exact_size(31.0)
             .show(ui, |ui| self.bottom(ui, &snapshot));
-        egui::Panel::left("scene")
-            .default_size(205.0)
-            .min_size(168.0)
-            .show(ui, |ui| self.left(ui, snapshot.running));
-        egui::Panel::right("inspector")
-            .default_size(268.0)
-            .min_size(224.0)
-            .show(ui, |ui| self.right(ui, &snapshot));
+        let panels = *self.panels();
+        if panels.scene {
+            egui::Panel::left("scene")
+                .default_size(205.0)
+                .min_size(168.0)
+                .show(ui, |ui| self.left(ui, snapshot.running));
+        }
+        if panels.inspector {
+            egui::Panel::right("inspector")
+                .default_size(268.0)
+                .min_size(224.0)
+                .show(ui, |ui| self.right(ui, &snapshot));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -1333,7 +1818,7 @@ impl eframe::App for Studio {
                         self.settings.language,
                     );
                     if edit.apply_diagram(&mut self.project) {
-                        self.unsaved = true;
+                        self.note_scene_change();
                     }
                     if let Some(selection) = edit.selection {
                         self.selection = selection;
@@ -1365,7 +1850,6 @@ impl eframe::App for Studio {
                         Some(entry.name),
                         Some(at),
                     );
-                    self.dialog = None;
                 }
                 if let Some(selection) = interaction.selection {
                     self.selection = selection;
@@ -1384,17 +1868,16 @@ impl eframe::App for Studio {
             });
         self.dialogs(ui.ctx(), &snapshot);
         let ctx = ui.ctx();
-        if !snapshot.running
-            && self.dialog.is_none()
+        if shortcuts_enabled
+            && self.can_remove_selection(snapshot.running)
             && !ctx.text_edit_focused()
-            && !egui::Popup::is_any_open(ctx)
-            && let Some(id) = self.selection.clone()
+            && !ctx.any_popup_open()
             && ctx.input_mut(|input| {
                 input.modifiers.is_none()
                     && input.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
             })
         {
-            self.remove_part(&id);
+            self.remove_selection(snapshot.running);
             ctx.request_repaint();
         }
         if snapshot.running {
@@ -1528,6 +2011,7 @@ mod localization_tests {
                 position: [0.0; 3],
                 yaw: 0.0,
                 product: None,
+                accumulator_capacity: None,
                 kind,
             });
         }

@@ -307,6 +307,7 @@ mod tests {
             position: [-2.9, 0.86, 0.0],
             yaw: 0.0,
             product: None,
+            accumulator_capacity: None,
             kind: PartKind::Crate {
                 size: [0.8, 0.3, 0.98],
                 mass: 2.0,

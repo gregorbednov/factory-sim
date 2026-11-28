@@ -36,8 +36,14 @@ pub struct Handoff {
     pub instance: String,
     pub input_product: String,
     pub product: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_product: Option<String>,
     pub from_node: String,
     pub to_node: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_equipment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_equipment: Option<String>,
     pub from_port: String,
     pub to_port: String,
     pub from_operation: String,
@@ -46,6 +52,18 @@ pub struct Handoff {
     pub ready_ms: u64,
     pub planned_acceptance_ms: u64,
     pub within_ms: u64,
+}
+
+impl Handoff {
+    fn route_product(&self) -> &str {
+        self.route_product.as_deref().unwrap_or(&self.product)
+    }
+    pub fn sender(&self) -> &str {
+        self.from_equipment.as_deref().unwrap_or(&self.from_node)
+    }
+    pub fn receiver(&self) -> &str {
+        self.to_equipment.as_deref().unwrap_or(&self.to_node)
+    }
 }
 
 impl Assignment {
@@ -81,8 +99,8 @@ impl Assignment {
             .get(&handoff.to_port)
             .context("assignment receiving port is absent")?;
         ensure!(
-            source.part == handoff.from_node
-                && receiver.part == handoff.to_node
+            source.part == handoff.sender()
+                && receiver.part == handoff.receiver()
                 && source.terminal == MaterialTerminal::Outlet
                 && receiver.terminal == MaterialTerminal::Intake,
             "scene ports must belong to the assigned source and receiving machines"
@@ -101,7 +119,7 @@ impl Assignment {
         let part = scene
             .parts
             .iter()
-            .find(|part| part.id == handoff.from_node)
+            .find(|part| part.id == handoff.sender())
             .unwrap();
         let PartKind::Machine { machine } = &part.kind else {
             unreachable!()
@@ -166,15 +184,33 @@ pub fn export_assignment(
             && !request.input_product.is_empty(),
         "both port IDs and the input product are required"
     );
+    let equipment = |id: Option<&str>| {
+        report
+            .scenario
+            .stages
+            .iter()
+            .flat_map(|stage| &stage.nodes)
+            .find(|node| Some(node.id.as_str()) == id)
+            .and_then(|node| node.equipment.clone())
+    };
+    let material = ready
+        .operation
+        .as_ref()
+        .and_then(|operation| report.scenario.operation_catalog.get(operation))
+        .and_then(|definition| definition.output.as_ref())
+        .unwrap_or(&accepted.product);
     let handoff = Handoff {
         run_id: report.run_id.clone(),
         scenario_name: report.scenario.name.clone(),
         scenario_version: report.scenario.version,
         instance: request.instance.into(),
         input_product: request.input_product.into(),
-        product: accepted.product.clone(),
+        product: material.clone(),
+        route_product: (material != &accepted.product).then(|| accepted.product.clone()),
         from_node: ready.node.clone().unwrap(),
         to_node: request.to_node.into(),
+        from_equipment: equipment(ready.node.as_deref()),
+        to_equipment: equipment(accepted.node.as_deref()),
         from_port: request.from_port.into(),
         to_port: request.to_port.into(),
         from_operation: ready.operation.clone().unwrap(),
@@ -530,7 +566,7 @@ pub fn apply_feedback(
 
     let mut revised = scenario.clone();
     let same_handoff = |delay: &HandoffDelay| {
-        delay.product == handoff.product
+        delay.product == handoff.route_product()
             && delay.from_node == handoff.from_node
             && delay.to_node == handoff.to_node
     };
@@ -541,7 +577,7 @@ pub fn apply_feedback(
         .map_or(0, |delay| delay.min_ms);
     revised.handoff_delays.retain(|delay| !same_handoff(delay));
     revised.handoff_delays.push(HandoffDelay {
-        product: handoff.product.clone(),
+        product: handoff.route_product().into(),
         from_node: handoff.from_node.clone(),
         to_node: handoff.to_node.clone(),
         min_ms: observed_min_ms,
@@ -634,6 +670,35 @@ mod tests {
                 within_ms: 3000,
             },
         )
+    }
+
+    #[test]
+    fn assignment_keeps_route_identity_and_replays_the_intermediate_product() -> Result<()> {
+        let mut scenario = Scenario::parse(include_str!("../examples/handoff-des.json"))?;
+        let item = scenario.products.remove("machined-base").unwrap();
+        scenario.products.insert("finished-part".into(), item);
+        scenario.orders[0].product = "finished-part".into();
+        scenario.stages[0].nodes[0].id = "cutting-cell".into();
+        scenario.stages[0].nodes[0].equipment = Some("m1".into());
+        scenario.operation_catalog.insert(
+            "cut".into(),
+            des::OperationDefinition {
+                name: "Cut stock".into(),
+                output: Some("machined-base".into()),
+                ..Default::default()
+            },
+        );
+        let planned = assignment(&scenario)?;
+        assert_eq!(planned.handoff.product, "machined-base");
+        assert_eq!(planned.handoff.route_product(), "finished-part");
+        assert_eq!(planned.handoff.from_node, "cutting-cell");
+        assert_eq!(planned.handoff.sender(), "m1");
+        let feedback =
+            crate::experiment::replay_assignment(planned, SCENE, Some(LATE), 960, &[], |_| {})?;
+        let revised = apply_feedback(&scenario, &feedback, 1)?;
+        assert_eq!(revised.scenario.handoff_delays[0].product, "finished-part");
+        assert_eq!(revised.scenario.handoff_delays[0].from_node, "cutting-cell");
+        Ok(())
     }
 
     #[test]

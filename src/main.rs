@@ -3,6 +3,8 @@ mod des_cli;
 mod examples;
 mod exchange;
 mod experiment;
+#[cfg(any(feature = "studio", test))]
+mod history;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod network;
