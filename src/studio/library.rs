@@ -13,6 +13,7 @@ use crate::{
     project::{
         HeatedTank, Part, PartKind, Project, default_drain_flow, default_open_valve_resistance,
         default_pump_head,
+        media::{ATMOSPHERE_KPA, AirDevice, GlycolDevice, Medium},
     },
     sim::Snapshot,
 };
@@ -80,6 +81,65 @@ pub(super) fn presets() -> impl Iterator<Item = PartKind> {
                 size: [0.50, 0.42, 0.48],
                 conductance_w_k: 1000.0,
                 resistance: 8.0,
+                secondary_medium: Medium::Water,
+            },
+            PartKind::Glycol {
+                size: [0.46, 0.68, 0.46],
+                device: GlycolDevice::Buffer {
+                    volume_l: 5.0,
+                    initial_temperature_c: 15.0,
+                },
+            },
+            PartKind::Glycol {
+                size: [0.42, 0.32, 0.32],
+                device: GlycolDevice::Pump {
+                    shutoff_head_m: 3.0,
+                    max_flow_l_s: 0.35,
+                },
+            },
+            PartKind::Glycol {
+                size: [0.56, 0.44, 0.40],
+                device: GlycolDevice::Cooler {
+                    ambient_temperature_c: 15.0,
+                    conductance_w_k: 210.0,
+                    max_power_w: 3000.0,
+                },
+            },
+            PartKind::Air {
+                size: [0.48, 0.42, 0.40],
+                device: AirDevice::Source {
+                    max_pressure_kpa_abs: 650.0,
+                    max_flow_g_s: 6.0,
+                },
+            },
+            PartKind::Air {
+                size: [0.44, 0.70, 0.44],
+                device: AirDevice::Receiver {
+                    volume_l: 2.0,
+                    initial_pressure_kpa_abs: ATMOSPHERE_KPA,
+                },
+            },
+            PartKind::Air {
+                size: [0.38, 0.28, 0.30],
+                device: AirDevice::Valve {
+                    supply_area_mm2: 1.4,
+                    exhaust_area_mm2: 1.8,
+                },
+            },
+            PartKind::Air {
+                size: [0.24, 0.24, 0.24],
+                device: AirDevice::Exhaust,
+            },
+            PartKind::Air {
+                size: [0.64, 0.32, 0.44],
+                device: AirDevice::Cylinder {
+                    stroke: 0.45,
+                    bore_m: 0.032,
+                    dead_volume_l: 0.035,
+                    spring_preload_n: 24.0,
+                    spring_n_m: 150.0,
+                    damping_n_s_m: 95.0,
+                },
             },
             PartKind::WaterFiller {
                 size: [0.35, 0.40, 0.40],
@@ -99,6 +159,10 @@ pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -
             } => size[1] * 0.5,
             PartKind::Staff { .. } | PartKind::Robot { .. } => 0.0,
             PartKind::WaterFiller { size, .. } => size[1] + 0.25,
+            PartKind::Air {
+                device: AirDevice::Cylinder { .. },
+                ..
+            } => 0.6,
             _ if kind.water_size().is_some() => kind.water_size().unwrap()[1] * 0.5,
             PartKind::FlowGuide { height, .. } => 0.71 + height * 0.5,
             _ => 0.6,
@@ -206,11 +270,13 @@ pub(super) enum Category {
     Guards,
     Stations,
     Water,
+    Glycol,
+    Pneumatics,
     Products,
 }
 
 impl Category {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Transport,
         Self::Sensors,
         Self::Flow,
@@ -218,6 +284,8 @@ impl Category {
         Self::Stations,
         Self::Water,
         Self::Products,
+        Self::Glycol,
+        Self::Pneumatics,
     ];
 
     #[cfg(feature = "studio")]
@@ -229,6 +297,8 @@ impl Category {
             Self::Guards => "Guards",
             Self::Stations => "Stations and staff",
             Self::Water => "Water circuit",
+            Self::Glycol => "Glycol circuit",
+            Self::Pneumatics => "Pneumatics",
             Self::Products => "Products",
         }
     }
@@ -268,6 +338,8 @@ impl Category {
             | PartKind::WaterHeater { .. }
             | PartKind::WaterHeatExchanger { .. }
             | PartKind::WaterFiller { .. } => Self::Water,
+            PartKind::Glycol { .. } => Self::Glycol,
+            PartKind::Air { .. } => Self::Pneumatics,
             PartKind::Crate { .. } => Self::Products,
         }
     }

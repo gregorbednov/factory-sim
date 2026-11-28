@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "name": "Охлаждение воды гликолем",
+  "parts": [
+    {
+      "id": "water",
+      "name": "Подача воды",
+      "kind": "water_source",
+      "position": [
+        -3.2,
+        0.45,
+        0
+      ],
+      "size": [
+        0.5,
+        0.9,
+        0.5
+      ],
+      "temperature_c": 32,
+      "max_flow_l_s": 0.3
+    },
+    {
+      "id": "heater",
+      "name": "Нагреватель воды",
+      "kind": "water_heater",
+      "position": [
+        -1.8,
+        0.4,
+        0
+      ],
+      "size": [
+        0.42,
+        0.3,
+        0.34
+      ],
+      "max_power_w": 3000
+    },
+    {
+      "id": "exchanger",
+      "name": "Теплообменник",
+      "kind": "water_heat_exchanger",
+      "position": [
+        0,
+        0.44,
+        0
+      ],
+      "size": [
+        0.55,
+        0.42,
+        0.48
+      ],
+      "conductance_w_k": 1200,
+      "resistance": 8,
+      "secondary_medium": "propylene_glycol30"
+    },
+    {
+      "id": "drain",
+      "name": "Слив воды",
+      "kind": "water_drain",
+      "position": [
+        2,
+        0.1,
+        0
+      ],
+      "size": [
+        0.42,
+        0.13,
+        0.42
+      ],
+      "max_flow_l_s": 0.3
+    },
+    {
+      "id": "buffer",
+      "name": "Буфер гликоля",
+      "kind": "glycol",
+      "position": [
+        -2.8,
+        0.52,
+        2.4
+      ],
+      "size": [
+        0.52,
+        0.72,
+        0.52
+      ],
+      "device": {
+        "type": "buffer",
+        "volume_l": 3,
+        "initial_temperature_c": 14
+      }
+    },
+    {
+      "id": "circulator",
+      "name": "Циркуляционный насос",
+      "kind": "glycol",
+      "position": [
+        -1.5,
+        0.32,
+        1.25
+      ],
+      "size": [
+        0.42,
+        0.32,
+        0.32
+      ],
+      "device": {
+        "type": "pump",
+        "shutoff_head_m": 3,
+        "max_flow_l_s": 0.35
+      }
+    },
+    {
+      "id": "cooler",
+      "name": "Охладитель гликоля",
+      "kind": "glycol",
+      "position": [
+        1.75,
+        0.38,
+        2.1
+      ],
+      "size": [
+        0.63,
+        0.52,
+        0.42
+      ],
+      "device": {
+        "type": "cooler",
+        "ambient_temperature_c": 10,
+        "conductance_w_k": 300,
+        "max_power_w": 3000
+      }
+    }
+  ],
+  "pipes": [
+    {
+      "from": "water",
+      "to": "heater"
+    },
+    {
+      "from": "heater",
+      "to": "exchanger"
+    },
+    {
+      "from": "exchanger",
+      "to": "drain"
+    },
+    {
+      "from": "buffer",
+      "to": "circulator"
+    },
+    {
+      "from": "circulator",
+      "to": "exchanger",
+      "to_port": 1
+    },
+    {
+      "from": "exchanger",
+      "to": "cooler",
+      "from_port": 1
+    },
+    {
+      "from": "cooler",
+      "to": "buffer"
+    }
+  ],
+  "initial_commands": {
+    "heater.power_pct": 65,
+    "circulator.enabled": true,
+    "cooler.enabled": true
+  },
+  "drivers": [
+    {
+      "id": "process_modbus",
+      "enabled": false,
+      "protocol": "modbus_server",
+      "address": "127.0.0.1:1503",
+      "on_disconnect": "reset",
+      "bindings": [
+        {
+          "tag": "circulator.enabled",
+          "area": "coil",
+          "address": 0
+        },
+        {
+          "tag": "cooler.enabled",
+          "area": "coil",
+          "address": 1
+        },
+        {
+          "tag": "circulator.flow_l_s",
+          "area": "input_register",
+          "address": 0,
+          "scale": 10000
+        },
+        {
+          "tag": "buffer.supply_temperature_c",
+          "area": "input_register",
+          "address": 1,
+          "scale": 100
+        },
+        {
+          "tag": "buffer.return_temperature_c",
+          "area": "input_register",
+          "address": 2,
+          "scale": 100
+        },
+        {
+          "tag": "exchanger.heat_w",
+          "area": "input_register",
+          "address": 3,
+          "scale": 1
+        },
+        {
+          "tag": "cooler.heat_removed_w",
+          "area": "input_register",
+          "address": 4,
+          "scale": 1
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,10 @@ use eframe::egui::{self, RichText, Ui};
 use super::{i18n::Language, production_ui};
 use crate::{
     production::Equipment,
-    project::{Part, PartKind, Pipe, Project, Tag, Value},
+    project::{
+        Part, PartKind, Pipe, Project, Tag, Value,
+        media::{AirDevice, GlycolDevice, Medium},
+    },
 };
 
 pub(super) fn properties(
@@ -452,6 +455,7 @@ pub(super) fn properties(
                 size,
                 conductance_w_k,
                 resistance,
+                secondary_medium,
             } => {
                 changed |= dimensions(ui, size, 0.02..=1000.0);
                 changed |= parameter(
@@ -468,6 +472,138 @@ pub(super) fn properties(
                     0.0..=f32::MAX,
                     0.1,
                 );
+                let connected = project.pipes.iter().any(|pipe| {
+                    (pipe.from == part.id && pipe.from_port == 1)
+                        || (pipe.to == part.id && pipe.to_port == 1)
+                });
+                ui.add_enabled_ui(!connected, |ui| {
+                    let before = *secondary_medium;
+                    egui::ComboBox::new("secondary-medium", language.text("Secondary medium"))
+                        .selected_text(language.text(if before == Medium::Water {
+                            "Water"
+                        } else {
+                            "Propylene glycol 30%"
+                        }))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                secondary_medium,
+                                Medium::Water,
+                                language.text("Water"),
+                            );
+                            ui.selectable_value(
+                                secondary_medium,
+                                Medium::PropyleneGlycol30,
+                                language.text("Propylene glycol 30%"),
+                            );
+                        });
+                    changed |= before != *secondary_medium;
+                });
+            }
+            PartKind::Glycol { size, device } => {
+                changed |= dimensions(ui, size, 0.02..=1000.0);
+                let fields: &mut [(&str, &mut f32, f32, f32, f32)] = match device {
+                    GlycolDevice::Buffer {
+                        volume_l,
+                        initial_temperature_c,
+                    } => &mut [
+                        ("Buffer volume (L)", volume_l, 0.001, 100000.0, 0.1),
+                        (
+                            "Initial temperature (°C)",
+                            initial_temperature_c,
+                            -10.0,
+                            95.0,
+                            0.1,
+                        ),
+                    ],
+                    GlycolDevice::Pump {
+                        shutoff_head_m,
+                        max_flow_l_s,
+                    } => &mut [
+                        ("Shutoff head (m)", shutoff_head_m, 0.01, 1000.0, 0.1),
+                        ("Maximum flow (L/s)", max_flow_l_s, 0.0001, 1000.0, 0.01),
+                    ],
+                    GlycolDevice::Cooler {
+                        ambient_temperature_c,
+                        conductance_w_k,
+                        max_power_w,
+                    } => &mut [
+                        (
+                            "Ambient temperature (°C)",
+                            ambient_temperature_c,
+                            -10.0,
+                            95.0,
+                            0.1,
+                        ),
+                        ("Thermal conductance (W/K)", conductance_w_k, 0.01, 1e8, 1.0),
+                        ("Cooling capacity (W)", max_power_w, 0.01, 1e8, 1.0),
+                    ],
+                };
+                for (name, value, min, max, speed) in fields {
+                    changed |= parameter(ui, language.text(name), value, *min..=*max, *speed);
+                }
+            }
+            PartKind::Air { size, device } => {
+                changed |= dimensions(ui, size, 0.02..=1000.0);
+                let fields: &mut [(&str, &mut f32, f32, f32, f32)] = match device {
+                    AirDevice::Source {
+                        max_pressure_kpa_abs,
+                        max_flow_g_s,
+                    } => &mut [
+                        (
+                            "Maximum absolute pressure (kPa)",
+                            max_pressure_kpa_abs,
+                            crate::project::media::ATMOSPHERE_KPA,
+                            10000.0,
+                            1.0,
+                        ),
+                        ("Maximum mass flow (g/s)", max_flow_g_s, 0.001, 1e5, 0.1),
+                    ],
+                    AirDevice::Receiver {
+                        volume_l,
+                        initial_pressure_kpa_abs,
+                    } => &mut [
+                        ("Receiver volume (L)", volume_l, 0.001, 1e5, 0.1),
+                        (
+                            "Initial absolute pressure (kPa)",
+                            initial_pressure_kpa_abs,
+                            0.001,
+                            10000.0,
+                            1.0,
+                        ),
+                    ],
+                    AirDevice::Valve {
+                        supply_area_mm2,
+                        exhaust_area_mm2,
+                    } => &mut [
+                        ("Supply orifice (mm²)", supply_area_mm2, 0.0, 10000.0, 0.05),
+                        (
+                            "Exhaust orifice (mm²)",
+                            exhaust_area_mm2,
+                            0.0,
+                            10000.0,
+                            0.05,
+                        ),
+                    ],
+                    AirDevice::Cylinder {
+                        stroke,
+                        bore_m,
+                        dead_volume_l,
+                        spring_preload_n,
+                        spring_n_m,
+                        damping_n_s_m,
+                    } => &mut [
+                        ("Stroke (m)", stroke, 0.001, 10.0, 0.01),
+                        ("Bore (m)", bore_m, 0.001, 2.0, 0.001),
+                        ("Dead volume (L)", dead_volume_l, 0.001, 100.0, 0.001),
+                        ("Spring preload (N)", spring_preload_n, 0.0, 1e5, 1.0),
+                        ("Spring stiffness (N/m)", spring_n_m, 0.0, 1e5, 1.0),
+                        ("Damping (N·s/m)", damping_n_s_m, 0.0, 1e5, 1.0),
+                    ],
+                    AirDevice::Exhaust => &mut [],
+                };
+                for (name, value, min, max, speed) in fields {
+                    changed |= parameter(ui, language.text(name), value, *min..=*max, *speed);
+                }
             }
             PartKind::WaterFiller {
                 size,
@@ -506,20 +642,35 @@ pub(super) fn pipes(
     editable: bool,
 ) -> Option<Vec<Pipe>> {
     let mut change = None;
-    for (outlet, label) in [(false, "Water inlet"), (true, "Water outlet")] {
-        let count = project
-            .parts
-            .iter()
-            .find(|part| part.id == id)
-            .unwrap()
-            .kind
-            .water_port_count(outlet);
+    let kind = &project.parts.iter().find(|part| part.id == id)?.kind;
+    for outlet in [false, true] {
+        let count = kind.water_port_count(outlet);
         for port in 0..count {
-            let label_text = language.text(label);
-            if count > 1 {
-                ui.label(format!("{} {}", label_text, port + 1));
+            let label = match (kind.port_medium(outlet, port), outlet, port) {
+                (Some(Medium::Air), true, 0) if count > 1 => "Working port (A)",
+                (Some(Medium::Air), true, 1) => "Exhaust port (R)",
+                (Some(Medium::Air), false, _)
+                    if matches!(
+                        kind,
+                        PartKind::Air {
+                            device: AirDevice::Valve { .. },
+                            ..
+                        }
+                    ) =>
+                {
+                    "Supply port (P)"
+                }
+                (Some(Medium::Air), true, _) => "Air outlet",
+                (Some(Medium::Air), false, _) => "Air inlet",
+                (Some(Medium::PropyleneGlycol30), true, _) => "Glycol outlet",
+                (Some(Medium::PropyleneGlycol30), false, _) => "Glycol inlet",
+                (_, true, _) => "Water outlet",
+                (_, false, _) => "Water inlet",
+            };
+            if count > 1 && matches!(label, "Water outlet" | "Water inlet") {
+                ui.label(format!("{} {}", language.text(label), port + 1));
             } else {
-                ui.label(label_text);
+                ui.label(language.text(label));
             }
             change = pipe_port(ui, language, project, id, editable, outlet, port).or(change);
         }

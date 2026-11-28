@@ -2,6 +2,9 @@ mod cell;
 mod feed;
 mod filling;
 mod fluid;
+mod media;
+#[cfg(test)]
+mod media_tests;
 #[cfg(test)]
 mod process_tests;
 mod thermal;
@@ -23,7 +26,10 @@ use serde::Serialize;
 
 use crate::{
     production::{self, Emitter},
-    project::{Direction, MaterialTerminal, Part, PartKind, Project, Tag, Value},
+    project::{
+        Direction, MaterialTerminal, Part, PartKind, Project, Tag, Value,
+        media::{AirDevice, GlycolDevice},
+    },
 };
 
 // Current fixed simulation tick rate. Display refresh and PLC polling are independent.
@@ -80,6 +86,9 @@ pub struct Snapshot {
     #[cfg(any(feature = "studio", feature = "web"))]
     #[serde(skip)]
     pub water_outlet_volume_l: BTreeMap<(String, u8), f64>,
+    #[cfg(any(feature = "studio", feature = "web"))]
+    #[serde(skip)]
+    pub air_outlet_mass_g: BTreeMap<(String, u8), f64>,
     #[cfg(any(feature = "studio", feature = "web"))]
     #[serde(skip)]
     pub machine_grips: BTreeMap<String, [f32; 3]>,
@@ -162,8 +171,11 @@ pub struct Simulation {
     cells: cell::Cells,
     heated_tanks: BTreeMap<String, thermal::Tank>,
     water: fluid::Network,
+    media: media::Media,
     #[cfg(any(feature = "studio", feature = "web"))]
     water_outlet_volume_l: BTreeMap<(String, u8), f64>,
+    #[cfg(any(feature = "studio", feature = "web"))]
+    air_outlet_mass_g: BTreeMap<(String, u8), f64>,
     cell_parts: Arc<[Part]>,
     observations: Option<Vec<crate::des::Sample>>,
     transfer_trace: Option<transfers::Recorder>,
@@ -306,8 +318,11 @@ impl Simulation {
         cell_parts.sort_by(|a, b| a.id.cmp(&b.id));
         let mut simulation = Self {
             water: fluid::Network::new(&project),
+            media: media::Media::new(&project),
             #[cfg(any(feature = "studio", feature = "web"))]
             water_outlet_volume_l: BTreeMap::new(),
+            #[cfg(any(feature = "studio", feature = "web"))]
+            air_outlet_mass_g: BTreeMap::new(),
             project,
             running: false,
             tick: 0,
@@ -379,7 +394,16 @@ impl Simulation {
             | PartKind::WaterFilter { size, .. }
             | PartKind::WaterInstrument { size, .. }
             | PartKind::WaterHeater { size, .. }
-            | PartKind::WaterHeatExchanger { size, .. } => {
+            | PartKind::WaterHeatExchanger { size, .. }
+            | PartKind::Glycol { size, .. }
+            | PartKind::Air {
+                size,
+                device:
+                    AirDevice::Source { .. }
+                    | AirDevice::Receiver { .. }
+                    | AirDevice::Valve { .. }
+                    | AirDevice::Exhaust,
+            } => {
                 self.world.colliders.insert(cuboid(size).position(isometry));
             }
             PartKind::FlowGuide {
@@ -405,7 +429,11 @@ impl Simulation {
                 mass,
                 part.product.clone(),
             ),
-            PartKind::Pusher { stroke, .. } => {
+            PartKind::Pusher { stroke, .. }
+            | PartKind::Air {
+                device: AirDevice::Cylinder { stroke, .. },
+                ..
+            } => {
                 let base = self
                     .world
                     .bodies
@@ -420,10 +448,12 @@ impl Simulation {
                     carriage,
                     &mut self.world.bodies,
                 );
-                let slider = PrismaticJointBuilder::new(Vector::z_axis())
-                    .limits([0.0, stroke])
-                    .motor_position(0.0, 2200.0, 125.0)
-                    .motor_max_force(8000.0);
+                let mut slider = PrismaticJointBuilder::new(Vector::z_axis()).limits([0.0, stroke]);
+                if matches!(part.kind, PartKind::Pusher { .. }) {
+                    slider = slider
+                        .motor_position(0.0, 2200.0, 125.0)
+                        .motor_max_force(8000.0);
+                }
                 let joint = self.world.joints.insert(base, carriage, slider, true);
                 self.pushers.insert(
                     part.id.clone(),
@@ -782,6 +812,7 @@ impl Simulation {
             self.spawn(id, position, yaw, size, mass, product);
         }
 
+        self.step_air(f64::from(DT), &mut sensors);
         self.world.step(&self.surfaces);
         self.tick += 1;
         if !self.cell_parts.is_empty() {
@@ -792,12 +823,33 @@ impl Simulation {
         for part in &self.project.parts {
             let id = &part.id;
             match part.kind {
-                PartKind::Pusher { stroke, .. } => {
+                PartKind::Pusher { stroke, .. }
+                | PartKind::Air {
+                    device: AirDevice::Cylinder { stroke, .. },
+                    ..
+                } => {
                     let pusher = &self.pushers[id];
                     let travel = (self.world.bodies[pusher.carriage].translation() - pusher.origin)
                         .dot(&pusher.axis)
                         .clamp(0.0, stroke);
                     sensors.push((tag_id(id, "position"), Value::Float(travel)));
+                    if let PartKind::Air {
+                        device:
+                            AirDevice::Cylinder {
+                                bore_m,
+                                dead_volume_l,
+                                ..
+                            },
+                        ..
+                    } = part.kind
+                    {
+                        let volume =
+                            media::chamber_volume(bore_m, dead_volume_l, f64::from(travel));
+                        sensors.push((
+                            tag_id(id, "pressure_kpa_abs"),
+                            Value::Float((self.media.pressure(id, volume) / 1000.0) as f32),
+                        ));
+                    }
                     sensors.push((
                         tag_id(id, "front"),
                         Value::Bool(travel >= stroke - 0.02_f32.min(stroke * 0.2)),
@@ -861,6 +913,7 @@ impl Simulation {
     fn refresh_water_sensors(&mut self) {
         let mut sensors = Vec::new();
         self.step_heated_tanks(0.0, &mut sensors);
+        self.step_air(0.0, &mut sensors);
         for (id, value) in sensors {
             self.tags.get_mut(&id).unwrap().value = value;
         }
@@ -878,9 +931,97 @@ impl Simulation {
         Ok(())
     }
 
+    fn step_air(&mut self, dt: f64, sensors: &mut Vec<(String, Value)>) {
+        let position = |id: &str, stroke: f32| {
+            let pusher = &self.pushers[id];
+            f64::from(
+                (self.world.bodies[pusher.carriage].translation() - pusher.origin)
+                    .dot(&pusher.axis)
+                    .clamp(0.0, stroke),
+            )
+        };
+        let flows = self.media.advance_air(
+            &self.project,
+            dt,
+            |id, role| flag(&self.tags, id, role),
+            position,
+        );
+        for part in &self.project.parts {
+            let PartKind::Air { device, .. } = part.kind else {
+                continue;
+            };
+            let id = &part.id;
+            let [flow, exhaust] = flows.get(id.as_str()).copied().unwrap_or_default();
+            sensors.push((tag_id(id, "mass_flow_g_s"), Value::Float(flow as f32)));
+            #[cfg(any(feature = "studio", feature = "web"))]
+            if dt > 0.0 {
+                for (port, rate) in [(0, flow), (1, exhaust)] {
+                    if rate != 0.0 {
+                        *self
+                            .air_outlet_mass_g
+                            .entry((id.clone(), port))
+                            .or_default() += rate * dt;
+                    }
+                }
+            }
+            match device {
+                AirDevice::Receiver { volume_l, .. } => {
+                    let pressure = self.media.pressure(id, media::litres(volume_l));
+                    sensors.push((
+                        tag_id(id, "pressure_kpa_abs"),
+                        Value::Float((pressure / 1000.0) as f32),
+                    ));
+                }
+                AirDevice::Valve { .. } => {
+                    sensors.push((tag_id(id, "exhaust_flow_g_s"), Value::Float(exhaust as f32)))
+                }
+                AirDevice::Cylinder {
+                    stroke,
+                    bore_m,
+                    dead_volume_l,
+                    spring_preload_n,
+                    spring_n_m,
+                    damping_n_s_m,
+                } => {
+                    let pusher = &self.pushers[id];
+                    let travel = f64::from(
+                        (self.world.bodies[pusher.carriage].translation() - pusher.origin)
+                            .dot(&pusher.axis)
+                            .clamp(0.0, stroke),
+                    );
+                    let pressure = self
+                        .media
+                        .pressure(id, media::chamber_volume(bore_m, dead_volume_l, travel));
+                    if dt == 0.0 {
+                        sensors.push((
+                            tag_id(id, "pressure_kpa_abs"),
+                            Value::Float((pressure / 1000.0) as f32),
+                        ));
+                        continue;
+                    }
+                    let body = &mut self.world.bodies[pusher.carriage];
+                    let velocity = f64::from(body.linvel().dot(&pusher.axis));
+                    let force = (pressure - media::ATMOSPHERE_PA) * media::area(bore_m)
+                        - f64::from(spring_preload_n)
+                        - f64::from(spring_n_m) * travel
+                        - f64::from(damping_n_s_m) * velocity;
+                    body.apply_impulse(pusher.axis * (force * dt) as f32, true);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn step_heated_tanks(&mut self, dt: f64, sensors: &mut Vec<(String, Value)>) {
         let filler_batches = self.filler_batches(dt);
-        let flows = self.water.solve(
+        let rings = self
+            .media
+            .rings(&self.project, |id| flag(&self.tags, id, "enabled"));
+        let glycol_supply = rings
+            .iter()
+            .map(|ring| (ring.exchanger.id.as_str(), ring.supply))
+            .collect();
+        let mut flows = self.water.solve(
             dt,
             |id, role| {
                 self.tags
@@ -893,9 +1034,61 @@ impl Simulation {
             },
             |id| self.heated_tanks[id].storage(),
             |id| filler_batches.get(id).map_or(0.0, |batch| batch.limit_l_s),
+            &glycol_supply,
         );
+        let mut glycol = BTreeMap::new();
+        for ring in rings {
+            let exchanger = flows.entry(ring.exchanger.id.clone()).or_default();
+            let (returned, removed) = self.media.finish_ring(
+                &ring,
+                *exchanger,
+                flag(&self.tags, &ring.cooler.id, "enabled"),
+                dt,
+            );
+            let mut hot = ring.supply;
+            if hot.rate_l_s > 0.0 {
+                hot.temperature_c +=
+                    exchanger.power_w / (hot.rate_l_s * media::GLYCOL_HEAT_CAPACITY);
+            }
+            exchanger.second_outlet = hot;
+            glycol.insert(ring.buffer.id.as_str(), (hot.rate_l_s, returned));
+            glycol.insert(ring.pump.id.as_str(), (hot.rate_l_s, 0.0));
+            glycol.insert(ring.cooler.id.as_str(), (hot.rate_l_s, removed));
+        }
         for part in &self.project.parts {
             let id = &part.id;
+            if matches!(part.kind, PartKind::Air { .. }) {
+                continue;
+            }
+            if let PartKind::Glycol { device, .. } = part.kind {
+                let (rate, extra) = glycol.get(id.as_str()).copied().unwrap_or_default();
+                sensors.push((tag_id(id, "flow_l_s"), Value::Float(rate as f32)));
+                match device {
+                    GlycolDevice::Buffer { .. } => {
+                        let temperature = self.media.buffer_temperature(id);
+                        sensors.push((
+                            tag_id(id, "supply_temperature_c"),
+                            Value::Float(temperature as f32),
+                        ));
+                        sensors.push((
+                            tag_id(id, "return_temperature_c"),
+                            Value::Float(if rate > 0.0 { extra } else { temperature } as f32),
+                        ));
+                    }
+                    GlycolDevice::Cooler { .. } => {
+                        sensors.push((tag_id(id, "heat_removed_w"), Value::Float(extra as f32)))
+                    }
+                    _ => {}
+                }
+                #[cfg(any(feature = "studio", feature = "web"))]
+                if dt > 0.0 && rate > 0.0 {
+                    *self
+                        .water_outlet_volume_l
+                        .entry((id.clone(), 0))
+                        .or_default() += rate * dt;
+                }
+                continue;
+            }
             let outlets = part.kind.water_port_count(true);
             if outlets == 0 && !part.kind.has_water_inlet() {
                 continue;
@@ -1110,6 +1303,8 @@ impl Simulation {
             drivers: self.drivers.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]
             water_outlet_volume_l: self.water_outlet_volume_l.clone(),
+            #[cfg(any(feature = "studio", feature = "web"))]
+            air_outlet_mass_g: self.air_outlet_mass_g.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]
             machine_grips: self.machine_grips(),
             #[cfg(any(feature = "studio", feature = "web"))]
