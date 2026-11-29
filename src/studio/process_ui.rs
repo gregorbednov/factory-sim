@@ -1,3 +1,6 @@
+#[path = "process_ui/loops.rs"]
+mod loops;
+
 #[path = "process_ui/spds.rs"]
 mod spds;
 
@@ -16,9 +19,9 @@ use crate::{
     project::{
         Direction, Part, PartKind, Pipe, Project, Value, WaterMeasurement,
         diagram::{
-            COORDINATE_LIMIT, DiagramKind, DiagramNode, DiagramVariant, Instrument,
+            AutomationLoop, COORDINATE_LIMIT, DiagramKind, DiagramNode, DiagramVariant, Instrument,
             InstrumentFunction, InstrumentLocation, InstrumentNotation, LineDetails, PipeEnds,
-            ProcessDiagram, Quantity,
+            ProcessDiagram, Quantity, SpdsView,
         },
     },
     sim::{Quality, Snapshot},
@@ -53,6 +56,7 @@ pub(super) struct View {
     selected_pipe: Option<PipeEnds>,
     instrument_tag: Option<String>,
     variants: variants::Controls,
+    loops: loops::Controls,
     drag: Option<Drag>,
 }
 
@@ -63,6 +67,7 @@ pub(super) struct Edit {
     pub pipes: Option<Vec<Pipe>>,
     variant: Option<String>,
     variants: Option<BTreeMap<String, DiagramVariant>>,
+    automation_loops: Option<Vec<AutomationLoop>>,
 }
 
 impl Edit {
@@ -72,6 +77,10 @@ impl Edit {
 
     pub fn apply_diagram(&mut self, project: &mut Project) -> bool {
         let mut changed = false;
+        if let Some(loops) = self.automation_loops.take() {
+            project.automation_loops = loops;
+            changed = true;
+        }
         if let Some(variants) = self.variants.take() {
             project.diagram_variants = variants;
             changed = true;
@@ -213,6 +222,14 @@ impl View {
             .filter(|part| has_water_ports(part))
             .map(|part| (part.id.as_str(), part))
             .collect();
+        let loop_panel_was_open = self.loops.open;
+        if let Some(view) = self.loops.show(ui, project, language, &mut edit) {
+            self.open_spds(project, current_sheet, &parts, view, language, &mut edit);
+            return edit;
+        }
+        if edit.automation_loops.is_some() || loop_panel_was_open != self.loops.open {
+            self.fit = true;
+        }
         if parts.is_empty() {
             ui.centered_and_justified(|ui| {
                 ui.label(language.text("Add water equipment to see a process diagram."));
@@ -510,6 +527,56 @@ impl View {
             }
         }
         edit
+    }
+
+    fn open_spds(
+        &mut self,
+        project: &Project,
+        source: &ProcessDiagram,
+        parts: &BTreeMap<&str, &Part>,
+        view: SpdsView,
+        language: Language,
+        edit: &mut Edit,
+    ) {
+        if project.process_diagram.spds_view == Some(view) {
+            self.variants.active = None;
+        } else if let Some((id, _)) = project
+            .diagram_variants
+            .iter()
+            .find(|(_, variant)| variant.sheet.spds_view == Some(view))
+        {
+            self.variants.active = Some(id.clone());
+        } else {
+            let mut variants = edit
+                .variants
+                .take()
+                .unwrap_or_else(|| project.diagram_variants.clone());
+            let id = (1..)
+                .map(|n| format!("spds-{n}"))
+                .find(|id| !variants.contains_key(id))
+                .unwrap();
+            let mut sheet = ProcessDiagram {
+                spds_view: Some(view),
+                nodes: source.nodes.clone(),
+                routes: source.routes.clone(),
+                ..Default::default()
+            };
+            for (part, point) in positions(project, parts, source) {
+                sheet.nodes.entry(part.to_owned()).or_default().position = Some([point.x, point.y]);
+            }
+            variants.insert(
+                id.clone(),
+                DiagramVariant {
+                    name: spds::label(view, language).to_owned(),
+                    sheet,
+                },
+            );
+            edit.variants = Some(variants);
+            self.variants.active = Some(id);
+        }
+        self.fit = true;
+        self.drag = None;
+        self.selected_pipe = None;
     }
 
     fn zoom(&mut self, factor: f32, anchor: Vec2) {
@@ -1732,10 +1799,11 @@ fn draw_node(
         let reference_offset = if document
             && matches!(
                 part.kind,
-                PartKind::Steam {
-                    device: SteamDevice::Valve { .. },
-                    ..
-                }
+                PartKind::WaterValve { .. }
+                    | PartKind::Steam {
+                        device: SteamDevice::Valve { .. },
+                        ..
+                    }
             ) {
             (-32.0, -42.0)
         } else {

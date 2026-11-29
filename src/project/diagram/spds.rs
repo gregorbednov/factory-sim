@@ -43,6 +43,9 @@ pub enum AutomationFunction {
     TemperatureControl {
         command_tag: String,
     },
+    LevelControl {
+        command_tag: String,
+    },
     HighLevelAlarm {
         alarm_tag: String,
         threshold_pct: f32,
@@ -57,84 +60,118 @@ impl AutomationLoop {
     ) -> Result<()> {
         let mut positions = BTreeSet::new();
         for circuit in loops {
-            let number = circuit.number;
             ensure!(
-                number > 0 && positions.insert(number),
-                "invalid or duplicate automation loop number {number}"
+                circuit.number > 0 && positions.insert(circuit.number),
+                "invalid or duplicate automation loop number {}",
+                circuit.number
             );
-            let check_tag = |id: &str, direction, boolean| -> Result<&str> {
-                let tag = tags
-                    .get(id)
-                    .with_context(|| format!("unknown automation tag {id}"))?;
-                ensure!(
-                    tag.direction == direction
-                        && if boolean {
-                            matches!(tag.default, Value::Bool(_))
-                        } else {
-                            matches!(tag.default, Value::Float(_))
-                        },
-                    "invalid automation tag {id} in loop {number}"
-                );
-                let (part, _) = tag
-                    .id
-                    .split_once('.')
-                    .context("automation tag without equipment")?;
-                ensure!(
-                    project
-                        .parts
-                        .iter()
-                        .any(|p| p.id == part && p.kind.water_size().is_some()),
-                    "unknown automation equipment {part}"
-                );
-                Ok(part)
-            };
-            ensure!(
-                circuit.measurement.working_max.is_finite(),
-                "invalid working limit in automation loop {number}"
-            );
-            let measurement = circuit.measurement.tag.as_str();
-            let owner = check_tag(measurement, Direction::Sensor, false)?;
-            let part = project.parts.iter().find(|p| p.id == owner).unwrap();
-            if let MeasurementPoint::Outlet { port } = circuit.measurement.point {
-                ensure!(
-                    part.kind.port_medium(true, port).is_some(),
-                    "invalid measurement outlet in automation loop {number}"
-                );
-            }
-            match &circuit.function {
-                AutomationFunction::TemperatureControl { command_tag } => {
-                    ensure!(
-                        Quantity::for_tag(measurement) == Some(Quantity::Temperature),
-                        "temperature measurement required in automation loop {number}"
-                    );
-                    check_tag(command_tag, Direction::Actuator, false)?;
-                }
-                AutomationFunction::HighLevelAlarm {
-                    alarm_tag,
-                    threshold_pct,
-                } => {
-                    ensure!(
-                        Quantity::for_tag(measurement) == Some(Quantity::Level)
-                            && (0.0..=100.0).contains(&circuit.measurement.working_max)
-                            && (0.0..=circuit.measurement.working_max).contains(threshold_pct)
-                            && check_tag(alarm_tag, Direction::Sensor, true)? == owner,
-                        "level and alarm must refer to the same equipment in automation loop {number}"
-                    );
-                }
-            }
+            // Preserve unresolved endpoints in saved drafts so they can be repaired.
+            circuit.validate(project, tags, true)?;
         }
         Ok(())
     }
 
-    #[cfg(any(feature = "studio", feature = "web", test))]
-    pub(crate) fn uses_part(&self, part: &str) -> bool {
-        let target = match &self.function {
-            AutomationFunction::TemperatureControl { command_tag } => command_tag,
+    pub fn target_tag(&self) -> &str {
+        match &self.function {
+            AutomationFunction::TemperatureControl { command_tag }
+            | AutomationFunction::LevelControl { command_tag } => command_tag,
             AutomationFunction::HighLevelAlarm { alarm_tag, .. } => alarm_tag,
+        }
+    }
+
+    pub fn command_tag(&self) -> Option<&str> {
+        (!matches!(self.function, AutomationFunction::HighLevelAlarm { .. }))
+            .then(|| self.target_tag())
+    }
+
+    pub fn validate(
+        &self,
+        project: &Project,
+        tags: &BTreeMap<String, Tag>,
+        allow_missing: bool,
+    ) -> Result<()> {
+        let number = self.number;
+        let check_tag = |id: &str, direction, boolean| -> Result<Option<&str>> {
+            let (owner, role) = id
+                .split_once('.')
+                .with_context(|| format!("invalid automation tag {id}"))?;
+            ensure!(
+                !owner.is_empty() && !role.is_empty(),
+                "invalid automation tag {id}"
+            );
+            let Some(tag) = tags.get(id) else {
+                ensure!(allow_missing, "unknown automation tag {id}");
+                return Ok(None);
+            };
+            ensure!(
+                tag.direction == direction
+                    && if boolean {
+                        matches!(tag.default, Value::Bool(_))
+                    } else {
+                        matches!(tag.default, Value::Float(_))
+                    },
+                "invalid automation tag {id} in loop {number}"
+            );
+            ensure!(
+                project
+                    .parts
+                    .iter()
+                    .any(|p| p.id == owner && p.kind.water_size().is_some()),
+                "unknown automation equipment {owner}"
+            );
+            Ok(Some(tag.id.split_once('.').unwrap().0))
         };
-        [&self.measurement.tag, target]
-            .iter()
-            .any(|id| id.split_once('.').is_some_and(|(owner, _)| owner == part))
+        ensure!(
+            number > 0 && self.measurement.working_max.is_finite(),
+            "invalid working limit or position in automation loop {number}"
+        );
+        let measurement = self.measurement.tag.as_str();
+        let owner = check_tag(measurement, Direction::Sensor, false)?;
+        if let Some(owner) = owner
+            && let MeasurementPoint::Outlet { port } = self.measurement.point
+        {
+            let part = project.parts.iter().find(|p| p.id == owner).unwrap();
+            ensure!(
+                part.kind.port_medium(true, port).is_some(),
+                "invalid measurement outlet in automation loop {number}"
+            );
+        }
+        let temperature = matches!(self.function, AutomationFunction::TemperatureControl { .. });
+        let expected = if temperature {
+            Quantity::Temperature
+        } else {
+            Quantity::Level
+        };
+        if owner.is_some() {
+            ensure!(
+                Quantity::for_tag(measurement) == Some(expected),
+                "invalid measurement quantity in automation loop {number}"
+            );
+        }
+        if !temperature {
+            ensure!(
+                (0.0..=100.0).contains(&self.measurement.working_max),
+                "invalid level limit in automation loop {number}"
+            );
+        }
+        match &self.function {
+            AutomationFunction::HighLevelAlarm {
+                alarm_tag,
+                threshold_pct,
+            } => {
+                let alarm_owner = check_tag(alarm_tag, Direction::Sensor, true)?;
+                ensure!(
+                    (0.0..=self.measurement.working_max).contains(threshold_pct)
+                        && owner.zip(alarm_owner).is_none_or(|(a, b)| a == b),
+                    "invalid level threshold or alarm equipment in automation loop {number}"
+                );
+            }
+            AutomationFunction::TemperatureControl { command_tag }
+            | AutomationFunction::LevelControl { command_tag } => {
+                check_tag(command_tag, Direction::Actuator, false)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -167,6 +204,38 @@ mod tests {
             matches!(&loaded.automation_loops[1].function, AutomationFunction::HighLevelAlarm {
             alarm_tag, threshold_pct,
         } if alarm_tag == "exchanger.condensate_high" && *threshold_pct == 80.0)
+        );
+    }
+
+    #[test]
+    fn tank_loop_keeps_a_repairable_binding_after_valve_removal() {
+        let mut project: Project =
+            serde_json::from_str(include_str!("../../../examples/heated-tank.json")).unwrap();
+        let circuit = AutomationLoop {
+            number: 1,
+            measurement: Measurement {
+                tag: "tank.level_pct".into(),
+                point: MeasurementPoint::Vessel,
+                working_max: 100.0,
+            },
+            function: AutomationFunction::LevelControl {
+                command_tag: "valve.opening_pct".into(),
+            },
+        };
+        circuit.validate(&project, &project.tags(), false).unwrap();
+        project.automation_loops.push(circuit.clone());
+        assert!(project.remove_part("valve"));
+        project.validate().unwrap();
+        let loaded: Project =
+            serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
+        loaded.validate().unwrap();
+        assert_eq!(loaded.automation_loops, vec![circuit.clone()]);
+        assert!(
+            circuit
+                .validate(&loaded, &loaded.tags(), false)
+                .unwrap_err()
+                .to_string()
+                .contains("unknown automation tag valve.opening_pct")
         );
     }
 
