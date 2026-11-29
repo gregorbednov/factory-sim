@@ -39,7 +39,7 @@ enum GraphAction {
 pub(super) struct RouteEditor {
     pub(super) library_open: bool,
     view: View,
-    technology: super::technology_ui::Canvas,
+    pub(super) technology: super::technology_ui::Canvas,
     product: String,
     component: String,
     quantity: u64,
@@ -211,7 +211,6 @@ impl RouteEditor {
                     language,
                     editor.scenario.technology.as_ref(),
                     project,
-                    paused,
                     &mut self.library_open,
                 );
                 if self.technology.take_materialize_request()

@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "sorting-pusher",
+  "name": "Sorting pusher",
+  "behavior": {"kind": "pusher", "stroke": 1.45, "speed": 1.6}
+}

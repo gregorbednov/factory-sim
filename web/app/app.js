@@ -461,7 +461,7 @@ document.addEventListener("keydown", event => {
   if (!command) return;
   if (!byId("production-workspace").hidden) {
     const button = byId(command + "-equipment");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || !button.getClientRects().length) return;
     button.click();
   } else {
     if (!physicalDemo || location.hash === "#process-diagram") return;
@@ -549,11 +549,18 @@ for (const value of ["drawing", "view"]) {
 
 function selectProductionTab(tab) {
   if (activeTab) activeTab.productionTab = tab;
+  const graph = tab === "modeling";
+  byId("planning-graph-tools").hidden = !graph;
+  byId("planning-calculation-tools").hidden = graph;
+  document.querySelector("[data-planning-calculation]").setAttribute("aria-pressed",String(!graph));
+  for (const control of document.querySelectorAll(".ribbon-tabs [data-technology-page]")) {
+    control.setAttribute("aria-pressed",String(graph && control.dataset.current === "true"));
+  }
   for (const button of document.querySelectorAll("[data-production-tab]")) {
     button.setAttribute("aria-pressed", String(button.dataset.productionTab === tab));
   }
   for (const panel of document.querySelectorAll("[data-production-content]")) {
-    panel.hidden = panel.dataset.productionContent !== "modeling" && panel.dataset.productionContent !== tab;
+    panel.hidden = panel.dataset.productionContent !== tab;
   }
 }
 
@@ -563,10 +570,14 @@ function openProductionPanel(tab) {
   panel?.scrollIntoView({block: "start"});
   panel?.focus({preventScroll: true});
 }
+document.querySelector("[data-planning-calculation]").addEventListener("click", () => selectProductionTab("calculation"));
+for (const control of document.querySelectorAll(".ribbon-tabs [data-technology-page]")) {
+  control.addEventListener("click", () => selectProductionTab("modeling"));
+}
 document.addEventListener("production-panel", event => openProductionPanel(event.detail));
 for (const button of document.querySelectorAll("[data-production-tab]")) {
   button.addEventListener("click", () => openProductionPanel(
-    button.getAttribute("aria-pressed") === "true" ? "modeling" : button.dataset.productionTab
+    button.dataset.productionTab
   ));
 }
 
@@ -668,6 +679,7 @@ async function boot() {
     speed.disabled = false;
     if (document.activeElement !== speed) speed.value = String(playback_speed);
     byId("library").disabled = running;
+    byId("import-equipment").disabled = running;
     if (running && activeTab.standTab === "library") selectStandTab("simulation");
     for (const button of document.querySelectorAll("[data-library-category]")) {
       button.disabled = running;
@@ -752,6 +764,16 @@ async function boot() {
   byId("remove").addEventListener("click", action(() => demo.remove_selected()));
   byId("reset").addEventListener("click", action(() => demo.reset()));
   byId("import").addEventListener("click", openModelDialog);
+  const equipmentFile = byId("equipment-file");
+  byId("import-equipment").addEventListener("click", () => equipmentFile.click());
+  equipmentFile.addEventListener("change", action(async () => {
+    const file = equipmentFile.files[0];
+    equipmentFile.value = "";
+    if (!file) return;
+    const tab = activeTab;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (activeTab === tab) demo.import_equipment(bytes);
+  }));
   byId("model-cancel").addEventListener("click", () => modelDialog.close());
   byId("model-form").addEventListener("submit", async (event) => {
     event.preventDefault();

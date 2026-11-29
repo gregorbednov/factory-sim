@@ -6,6 +6,13 @@ const kinds = {
   assembly: "Сборочный стол",
   sink: "Потребитель",
 };
+const equipmentIcons = {
+  source: "M2 5 L2 16 L12 16 L12 12 M5 8 L18 8 M14 4 L18 8 L14 12",
+  machine: "M7 2 L13 2 L13 6 L11.5 8 L11.5 11 L10 13 L8.5 11 L8.5 8 L7 6 L7 2 M8.5 10 L11.5 8 M3 15 L17 15 L17 18 L3 18 L3 15",
+  buffer: "M2 2 L2 18 M18 2 L18 18 M2 8 L18 8 M2 16 L18 16 M4 8 L4 3 L9 3 L9 8 M4 16 L4 11 L9 11 L9 16 M12 16 L12 11 L16 11 L16 16",
+  assembly: "M2 12 L18 12 M4 12 L4 18 M16 12 L16 18 M3 4 L8 4 L8 6 L10 6 L10 8 L8 8 L8 10 L3 10 L3 4 M12 4 L17 4 L17 10 L12 10 L12 8 L14 8 L14 6 L12 6 L12 4",
+  sink: "M8 12 L8 16 L18 16 L18 5 M2 8 L15 8 M11 4 L15 8 L11 12",
+};
 const rowHeight = 26;
 const operationLabel = op => op.name+" · "+op.duration_ms+" мс · "+op.scrap/100+"%";
 const directions = ["input", "output"];
@@ -44,27 +51,42 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   }
   if (!graph.system) block.append(button("Разделить оборудование и технологические карты",()=>apply({kind:"network",edit:{kind:"enable"}})));
   const position = [20 + graph.nodes.length % 4 * 235, 20 + Math.floor(graph.nodes.length / 4) * 180];
-  const palette = row(...Object.entries(kinds).map(([node_kind, name]) => button("+ " + name,
-    () => {
+  const palette = document.querySelector("#planning-add .ribbon-buttons");
+  for (const [node_kind, name] of Object.entries(kinds)) {
+    const add = button("", () => {
       let label = name;
       for (let i=2; graph.nodes.some(node => node.name === label); i++) label = name + " " + i;
       apply({kind:"add",node_kind,name:label,equipment:null,position});
-    })));
+    });
+    add.className = "icon-command";
+    add.title = name;
+    add.setAttribute("aria-label", name);
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", equipmentIcons[node_kind]);
+    svg.append(path);
+    add.append(svg);
+    palette.append(add);
+  }
   const available = stand.filter(object => !graph.nodes.some(node =>
     (node.equipment ?? (node.stand_preset ? node.id : undefined)) === object.id));
-  const equipment = select("", [["", "Выберите оборудование стенда"], ...available.map(object => [
+  const equipment = select("", [["", "Добавить со стенда"], ...available.map(object => [
     object.id, available.some(other => other.name === object.name && other.id !== object.id) ? object.name + " · " + object.id : object.name,
   ])]);
-  const importButton = button("Добавить со стенда", () => {
+  equipment.options[0].hidden = true;
+  equipment.disabled = !available.length;
+  equipment.setAttribute("aria-label","Добавить со стенда");
+  equipment.addEventListener("change", () => {
     const object = available.find(item => item.id === equipment.value);
-    if (object) apply({kind: "add", node_kind: object.kind, name: object.name, equipment: object.id, position});
-  }, false);
-  equipment.addEventListener("change", () => { importButton.disabled = !equipment.value; });
+    equipment.value = "";
+    if (object) equipment.disabled = apply({kind:"add",node_kind:object.kind,name:object.name,equipment:object.id,position});
+  });
   const addMissing = button("Добавить недостающее на стенд", materialize,
     canMaterialize && graph.nodes.some(node => node.stand_preset));
   if (!graph.nodes.some(node => node.stand_preset)) addMissing.title = "Сохраните тип из библиотеки в свойствах узла.";
-  const standMenu = element("details");
-  standMenu.append(element("summary","Стенд"),field("Объект стенда", equipment), importButton, addMissing);
+  document.querySelector("#planning-stand .ribbon-buttons").append(equipment,addMissing);
   const selected = graph.nodes.find(node => node.id === state.draft?.id);
   const paste = button("Вставить", () => {
     if (state.clipboard) apply(state.clipboard);
@@ -85,17 +107,27 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   paste.id = "paste-equipment";
   copy.title = "Копировать оборудование · Ctrl+C";
   paste.title = "Вставить оборудование · Ctrl+V";
-  palette.append(standMenu,cut,copy,paste);
-  block.append(palette);
-
-  const hint = element("small", state.output
-    ? "Выберите вход для соединения. Повторный выбор выхода отменяет соединение."
-    : "Перетяните выход на вход или щёлкните их по очереди. Для перемещения потяните за карточку.");
-  block.append(hint);
+  const selectedLink = graph.links.find(link => state.physicalLink &&
+    samePort(state.physicalLink.from,link.from) && samePort(state.physicalLink.to,link.to));
+  const remove = button("Удалить", () => {
+    if (selectedLink) removeLink(selectedLink);
+    else if (selected) apply({kind:"remove",id:selected.id});
+  }, Boolean(selected || selectedLink));
+  const tools = document.querySelector("#planning-edit .ribbon-buttons");
+  for (const [control, source] of [[cut,"cut-part"],[copy,"copy-part"],[paste,"paste-part"],[remove,"remove"]]) {
+    const template = document.getElementById(source);
+    const label = control.textContent;
+    control.className = template.className;
+    control.setAttribute("aria-label",label);
+    control.title ||= label;
+    control.replaceChildren(template.querySelector("svg").cloneNode(true));
+    tools.append(control);
+  }
+  inspector.hidden = Boolean(state.hideProperties);
   const board = element("div", "", "technology-canvas");
   const viewport = element("div", "", "technology-diagram");
   viewport.setAttribute("aria-label", "Схема потоков изделий");
-  viewport.style.width = Math.max(660, ...graph.nodes.map(n => n.position[0] + width + 25)) + "px";
+  viewport.style.width = Math.max(0, ...graph.nodes.map(n => n.position[0] + width + 25)) + "px";
   const cards = new Map();
   function connect(from,to) {
     state.physicalLink=undefined;
@@ -121,8 +153,6 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     const header = titleHeight(cards.get(node.id));
     return [x + (port.direction === "output" ? width : 0), y + (graph.system ? header/2 : header+rowOffset(offset))];
   };
-  const selectedLink = graph.links.find(link => state.physicalLink &&
-    samePort(state.physicalLink.from,link.from) && samePort(state.physicalLink.to,link.to));
   function removeLink(link) {
     if (apply({kind:"disconnect",link})) state.physicalLink=undefined;
   }
@@ -234,7 +264,7 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
       revealTitle = title;
     }
   }
-  fitGraphCards(viewport,cards,360,draw);
+  fitGraphCards(viewport,cards,0,draw);
   requestAnimationFrame(() => {
     if (!board.isConnected) return;
     board.scrollTo(...(state.scroll ?? [0,0]));
@@ -326,8 +356,7 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
       refresh();
     }));
   }
-  actions.append(button("Сохранить узел", () => apply({kind: "save",node})),
-    button("Удалить узел", () => apply({kind: "remove", id:node.id})));
+  actions.append(button("Сохранить узел", () => apply({kind: "save",node})));
   props.append(actions);
   for (const link of graph.links.filter(link => link.from.node === node.id || link.to.node === node.id)) {
     const label = end => graph.system ? nodeById(end.node).name : nodeById(end.node).name + " · " + portLabel(portById(nodeById(end.node),end.port));

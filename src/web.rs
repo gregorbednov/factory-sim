@@ -795,6 +795,24 @@ impl WebApp {
         Ok(())
     }
 
+    pub fn import_equipment(&self, bytes: &[u8]) -> Result<(), JsValue> {
+        let mut demo = self.demo.borrow_mut();
+        if demo.sim.running {
+            return Err(js_error(
+                "Поставьте симуляцию на паузу перед импортом оборудования.",
+            ));
+        }
+        let package =
+            project::equipment_package::EquipmentPackage::parse(bytes).map_err(js_error)?;
+        let (project, id) = package.place_in_scene(demo.project()).map_err(js_error)?;
+        *demo.edit() = project;
+        demo.selection = Some(id);
+        demo.library = None;
+        demo.show_tags = false;
+        demo.context.request_repaint();
+        Ok(())
+    }
+
     pub fn import_model(
         &self,
         file_name: &str,

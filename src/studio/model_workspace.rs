@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File},
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -91,6 +91,21 @@ struct Artifact {
     data: String,
 }
 
+enum Notice {
+    Info(String),
+    Error(String),
+    FilesSaved(PathBuf),
+}
+
+impl Notice {
+    fn after_export(result: Result<()>, directory: &Path) -> Self {
+        match result {
+            Ok(()) => Self::FilesSaved(directory.to_owned()),
+            Err(error) => Self::Error(format!("{error:#}")),
+        }
+    }
+}
+
 enum Completion {
     Validated(String),
     InvalidModel {
@@ -134,8 +149,8 @@ pub(super) struct ModelWorkspace {
     replacement: Option<String>,
     backup_path: String,
     backup_error: Option<String>,
-    export_directory: String,
-    notice: Option<(bool, String)>,
+    export_directory: Option<PathBuf>,
+    notice: Option<Notice>,
     pending: Option<Pending>,
     runs: Vec<RunEntry>,
     selected_run: usize,
@@ -178,7 +193,7 @@ impl Default for ModelWorkspace {
             replacement: None,
             backup_path: String::new(),
             backup_error: None,
-            export_directory: "production-results".into(),
+            export_directory: None,
             notice: None,
             pending: None,
             runs: Vec::new(),
@@ -330,10 +345,16 @@ impl ModelWorkspace {
     }
 
     pub fn equipment_graph_visible(&mut self) -> bool {
-        matches!(
-            self.classify_draft(),
-            DraftKind::Diagram | DraftKind::System
-        ) && self.route_editor.technology_page() == Page::Equipment
+        self.view == View::Scenario
+            && matches!(
+                self.classify_draft(),
+                DraftKind::Diagram | DraftKind::System
+            )
+            && self.route_editor.technology_page() == Page::Equipment
+    }
+
+    pub fn can_remove_graph_selection(&self) -> bool {
+        self.has_selected_equipment() || self.route_editor.technology.selected_link.is_some()
     }
 
     pub fn has_selected_equipment(&self) -> bool {
@@ -364,11 +385,14 @@ impl ModelWorkspace {
 
     pub fn remove_selected_equipment(&mut self) -> anyhow::Result<()> {
         let mut editor = des::Editor::parse(&self.scenario)?;
-        editor.apply(des::Edit::Technology {
-            edit: des::technology::Change::Remove {
+        let edit = if let Some(link) = &self.route_editor.technology.selected_link {
+            des::technology::Change::Disconnect { link: link.clone() }
+        } else {
+            des::technology::Change::Remove {
                 id: self.route_editor.selected_equipment().to_owned(),
-            },
-        })?;
+            }
+        };
+        editor.apply(des::Edit::Technology { edit })?;
         self.scenario = editor.json()?;
         self.route_editor.clear_equipment_selection();
         Ok(())
@@ -402,57 +426,92 @@ impl ModelWorkspace {
         if kind != DraftKind::System && self.route_editor.technology_page() != Page::Equipment {
             self.route_editor.select_technology_page(Page::Equipment);
         }
-        ui.horizontal_wrapped(|ui| {
-            self.modeling_tools(ui, language, kind);
-            ui.separator();
-            if kind == DraftKind::System {
-                ui.toggle_value(
-                    &mut self.route_editor.library_open,
-                    language.text("Operation catalog"),
-                );
-            }
-            self.calculation_tools(ui, language);
-            for (view, label) in [
-                (View::Results, "DES results"),
-                (View::Experiment, "Testbed experiment"),
+        let tabs = ui.horizontal(|ui| {
+            for (page, label) in [
+                (Page::Equipment, "Technology system"),
+                (Page::Routes, "Route map"),
             ] {
-                if ui
-                    .selectable_label(self.view == view, language.text(label))
-                    .clicked()
-                {
-                    self.notice = None;
-                    self.view = if self.view == view {
-                        View::Scenario
-                    } else {
-                        view
-                    };
+                if page == Page::Routes && kind != DraftKind::System {
+                    continue;
                 }
-            }
-        });
-    }
-
-    fn modeling_tools(&mut self, ui: &mut Ui, language: Language, kind: DraftKind) {
-        if kind == DraftKind::System {
-            for (page, label) in [(Page::Equipment, "Equipment"), (Page::Routes, "Route map")] {
-                if ui
-                    .selectable_label(
-                        self.route_editor.view() == EditorView::Technology
-                            && self.route_editor.technology_page() == page,
-                        language.text(label),
-                    )
-                    .clicked()
-                {
+                if super::ribbon_tab(
+                    ui,
+                    language.text(label),
+                    self.view == View::Scenario && self.route_editor.technology_page() == page,
+                    true,
+                ) {
+                    self.view = View::Scenario;
                     self.route_editor.select_technology_page(page);
                 }
             }
-        } else if ui
-            .selectable_label(
-                self.route_editor.view() == EditorView::Technology,
-                language.text("Technology system"),
-            )
-            .clicked()
+            if super::ribbon_tab(
+                ui,
+                language.text("Calculation"),
+                self.view != View::Scenario,
+                true,
+            ) {
+                self.view = View::Results;
+            }
+        });
+        super::ribbon_rule(ui, tabs.response.rect);
+    }
+
+    pub fn ribbon_tools(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        project: &Project,
+        paused: bool,
+    ) {
+        if self.view != View::Scenario {
+            super::ribbon_group(ui, language.text("Calculation"), |ui| {
+                self.calculation_tools(ui, language)
+            });
+            super::ribbon_group(ui, language.text("View"), |ui| {
+                for (view, label) in [
+                    (View::Results, "DES results"),
+                    (View::Experiment, "Testbed experiment"),
+                ] {
+                    if ui
+                        .selectable_label(self.view == view, language.text(label))
+                        .clicked()
+                    {
+                        self.view = view;
+                    }
+                }
+            });
+            return;
+        }
+        let equipment = self.equipment_graph_visible();
+        let operations = self.classify_draft() == DraftKind::System;
+        if equipment
+            && let Ok(editor) = des::Editor::parse(&self.scenario)
+            && let Some(graph) = &editor.scenario.technology
         {
-            self.route_editor.select_technology_page(Page::Equipment);
+            self.route_editor
+                .technology
+                .ribbon_tools(ui, language, graph, project, paused);
+        }
+        if equipment || operations {
+            super::ribbon_group(ui, language.text("Panels"), |ui| {
+                if equipment
+                    && ui
+                        .selectable_label(
+                            !self.route_editor.technology.hide_properties,
+                            language.text("Inspector"),
+                        )
+                        .clicked()
+                {
+                    self.route_editor.technology.hide_properties =
+                        !self.route_editor.technology.hide_properties;
+                }
+                if operations {
+                    ui.toggle_value(
+                        &mut self.route_editor.library_open,
+                        language.text("Operations"),
+                    );
+                }
+            });
         }
     }
 
@@ -506,12 +565,9 @@ impl ModelWorkspace {
         language: Language,
         project: &mut Project,
         paused: bool,
+        frame: &eframe::Frame,
     ) -> SceneChange {
         self.poll(language);
-        let dirty = self.scenario != self.saved_scenario;
-        if dirty {
-            ui.colored_label(WARN, language.text("Unsaved production draft"));
-        }
         if let Some(pending) = &self.pending {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -527,12 +583,35 @@ impl ModelWorkspace {
                 }
             });
         }
-        if let Some((error, message)) = &self.notice {
-            if *error {
-                ui.colored_label(WARN, message);
-            } else {
+        match &self.notice {
+            Some(Notice::FilesSaved(directory)) => {
+                let open = ui
+                    .horizontal_wrapped(|ui| {
+                        ui.label(language.text("Files saved"));
+                        ui.button(language.text("Open folder"))
+                            .on_hover_text(directory.display().to_string())
+                            .clicked()
+                    })
+                    .inner;
+                if open {
+                    let result =
+                        std::fs::read_dir(directory).and_then(|_| open::that_detached(directory));
+                    if let Err(error) = result {
+                        self.notice = Some(Notice::Error(format!(
+                            "{} «{}»: {error}",
+                            language.text("Could not open folder"),
+                            directory.display()
+                        )));
+                    }
+                }
+            }
+            Some(Notice::Info(message)) => {
                 ui.label(message);
             }
+            Some(Notice::Error(message)) => {
+                ui.colored_label(WARN, message);
+            }
+            None => {}
         }
         if let Some((input, transfers)) = &self.invalid_transfers {
             if *input != self.scenario {
@@ -541,11 +620,12 @@ impl ModelWorkspace {
                 for (map, link, label) in transfers {
                     if ui.link(label).clicked() {
                         self.route_editor.open_transfer(map, link);
+                        self.view = View::Scenario;
                     }
                 }
             }
         }
-        if dirty || self.pending.is_some() || self.notice.is_some() {
+        if self.pending.is_some() || self.notice.is_some() {
             ui.separator();
         }
         let enabled = self.pending.is_none();
@@ -555,39 +635,78 @@ impl ModelWorkspace {
             } else {
                 "Testbed experiment"
             };
-            egui::Panel::bottom("planning-output")
-                .default_size(250.0)
-                .resizable(true)
+            ui.heading(language.text(title));
+            egui::ScrollArea::vertical()
+                .id_salt("planning-output-scroll")
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.heading(language.text(title));
-                        if ui.button(language.text("Close")).clicked() {
-                            self.view = View::Scenario;
-                        }
-                    });
-                    egui::ScrollArea::vertical()
-                        .id_salt("planning-output-scroll")
-                        .show(ui, |ui| match self.view {
-                            View::Results => self.result_ui(ui, language, enabled),
-                            View::Experiment | View::Apply => {
-                                let cells = self.classify_draft() == DraftKind::Cells;
-                                self.measurement_tools(ui, language, cells);
-                                if self.view == View::Apply {
-                                    self.apply_ui(ui, language, enabled);
-                                } else {
-                                    self.experiment_ui(ui, language, project, enabled);
-                                }
+                    if !self.artifacts.is_empty() {
+                        ui.separator();
+                        ui.strong(language.text("Latest files"));
+                        let mut save = false;
+                        let mut open = false;
+                        ui.horizontal_wrapped(|ui| {
+                            save = ui.button(language.text("Save files")).clicked();
+                            if self
+                                .artifacts
+                                .iter()
+                                .any(|artifact| artifact.filename == "scenario.json")
+                            {
+                                open = ui.button(language.text("Open revised scenario")).clicked();
                             }
-                            View::Scenario => {}
                         });
+                        if save
+                            && let Some(directory) =
+                                pick_export_directory(frame, language, &mut self.export_directory)
+                        {
+                            let result = save_artifacts(
+                                directory,
+                                self.artifacts
+                                    .iter()
+                                    .map(|artifact| (artifact.filename, artifact.data.as_str())),
+                            );
+                            self.notice = Some(Notice::after_export(result, directory));
+                        }
+                        if open
+                            && let Some(file) = self
+                                .artifacts
+                                .iter()
+                                .find(|file| file.filename == "scenario.json")
+                        {
+                            self.request_scenario(file.data.clone());
+                        }
+                        ui.label(
+                            self.artifacts
+                                .iter()
+                                .map(|file| file.filename)
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        );
+                        ui.separator();
+                    }
+
+                    match self.view {
+                        View::Results => self.result_ui(ui, language, enabled, frame),
+                        View::Experiment | View::Apply => {
+                            let cells = self.classify_draft() == DraftKind::Cells;
+                            self.measurement_tools(ui, language, cells);
+                            if self.view == View::Apply {
+                                self.apply_ui(ui, language, enabled);
+                            } else {
+                                self.experiment_ui(ui, language, project, enabled);
+                            }
+                        }
+                        View::Scenario => {}
+                    }
                 });
+            self.confirm_replacement(ui, language);
+            return SceneChange::None;
         }
         if self.route_editor.library_open && self.classify_draft() == DraftKind::System {
             egui::Panel::left("planning-library")
                 .default_size(280.0)
                 .resizable(true)
                 .show(ui, |ui| {
-                    ui.heading(language.text("Operation catalog"));
+                    ui.heading(language.text("Operations"));
                     egui::ScrollArea::vertical()
                         .id_salt("library-scroll")
                         .show(ui, |ui| {
@@ -596,58 +715,16 @@ impl ModelWorkspace {
                         });
                 });
         }
-        let mut change = SceneChange::None;
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            if !self.artifacts.is_empty() {
-                ui.separator();
-                ui.strong(language.text("Latest files"));
-                path_field(
-                    ui,
-                    language.text("Output directory"),
-                    &mut self.export_directory,
-                );
-                let mut save = false;
-                let mut open = false;
-                ui.horizontal_wrapped(|ui| {
-                    save = ui.button(language.text("Save files")).clicked();
-                    if self
-                        .artifacts
-                        .iter()
-                        .any(|artifact| artifact.filename == "scenario.json")
-                    {
-                        open = ui.button(language.text("Open revised scenario")).clicked();
-                    }
-                });
-                if save {
-                    let result = save_artifacts(
-                        &self.export_directory,
-                        self.artifacts
-                            .iter()
-                            .map(|artifact| (artifact.filename, artifact.data.as_str())),
-                    );
-                    self.finish_action(result, language.text("Files saved"));
-                }
-                if open
-                    && let Some(file) = self
-                        .artifacts
-                        .iter()
-                        .find(|file| file.filename == "scenario.json")
-                {
-                    self.request_scenario(file.data.clone());
-                }
-                ui.label(
-                    self.artifacts
-                        .iter()
-                        .map(|file| file.filename)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                ui.separator();
-            }
-            change = self
-                .route_editor
-                .show(ui, language, &mut self.scenario, project, paused);
-        });
+        let full_canvas = self.equipment_graph_visible();
+        let mut show_editor = |ui: &mut Ui| {
+            self.route_editor
+                .show(ui, language, &mut self.scenario, project, paused)
+        };
+        let change = if full_canvas {
+            show_editor(ui)
+        } else {
+            egui::ScrollArea::vertical().show(ui, show_editor).inner
+        };
         if let Some(node) = self.route_editor.take_experiment_target() {
             self.view = View::Experiment;
             self.experiment_target = Some(node);
@@ -659,7 +736,7 @@ impl ModelWorkspace {
         change
     }
 
-    fn result_ui(&mut self, ui: &mut Ui, language: Language, enabled: bool) {
+    fn result_ui(&mut self, ui: &mut Ui, language: Language, enabled: bool, frame: &eframe::Frame) {
         if self.runs.is_empty() {
             ui.label(language.text("Run a scenario to see the journal."));
             return;
@@ -714,14 +791,12 @@ impl ModelWorkspace {
                 run.end_ms as f64 / 1000.0
             ));
         });
-        path_field(
-            ui,
-            language.text("Output directory"),
-            &mut self.export_directory,
-        );
-        if ui.button(language.text("Save DES results")).clicked() {
+        if ui.button(language.text("Save DES results")).clicked()
+            && let Some(directory) =
+                pick_export_directory(frame, language, &mut self.export_directory)
+        {
             let result = save_artifacts(
-                &self.export_directory,
+                directory,
                 [
                     ("passport.json", run.files.passport.as_str()),
                     ("summary.json", run.files.summary.as_str()),
@@ -729,10 +804,7 @@ impl ModelWorkspace {
                 ]
                 .into_iter(),
             );
-            self.notice = Some(match result {
-                Ok(()) => (false, language.text("Files saved").into()),
-                Err(error) => (true, format!("{error:#}")),
-            });
+            self.notice = Some(Notice::after_export(result, directory));
         }
         ui.collapsing(language.text("DES summary"), |ui| {
             ui.monospace(&run.files.summary);
@@ -940,7 +1012,7 @@ impl ModelWorkspace {
         let seeds = match parse_seeds(&self.seeds) {
             Ok(seeds) => seeds,
             Err(error) => {
-                self.finish_action(Err(error), "");
+                self.notice = Some(Notice::Error(format!("{error:#}")));
                 return;
             }
         };
@@ -1207,12 +1279,11 @@ impl ModelWorkspace {
         let cancelled = pending.progress.cancel.load(Ordering::Relaxed);
         self.pending = None;
         if cancelled {
-            self.notice = Some((false, language.text("Experiment cancelled").into()));
+            self.notice = Some(Notice::Info(language.text("Experiment cancelled").into()));
             return;
         }
         self.notice = Some(match result {
-            Ok(Completion::Validated(input)) => (
-                false,
+            Ok(Completion::Validated(input)) => Notice::Info(
                 language
                     .text(if self.scenario == input {
                         "Scenario is valid"
@@ -1227,7 +1298,7 @@ impl ModelWorkspace {
                 transfers,
             }) => {
                 self.invalid_transfers = Some((input, transfers));
-                (true, message)
+                Notice::Error(message)
             }
             Ok(Completion::Run(run)) => {
                 self.view = View::Results;
@@ -1235,23 +1306,15 @@ impl ModelWorkspace {
                 self.selected_run = self.runs.len() - 1;
                 self.journal_offset = 0;
                 self.selected_handoff = 0;
-                (false, language.text("Run completed").into())
+                Notice::Info(language.text("Run completed").into())
             }
             Ok(Completion::Files(files, description)) => {
                 self.artifacts = files;
-                (
-                    false,
+                Notice::Info(
                     description.unwrap_or_else(|| language.text("Files ready to save").into()),
                 )
             }
-            Err(error) => (true, format!("{error:#}")),
-        });
-    }
-
-    fn finish_action(&mut self, result: Result<()>, success: &str) {
-        self.notice = Some(match result {
-            Ok(()) => (false, success.into()),
-            Err(error) => (true, format!("{error:#}")),
+            Err(error) => Notice::Error(format!("{error:#}")),
         });
     }
 }
@@ -1381,12 +1444,24 @@ fn write_new(path: &Path, contents: &str) -> Result<()> {
         .with_context(|| format!("write {}", path.display()))
 }
 
+fn pick_export_directory<'a>(
+    frame: &eframe::Frame,
+    language: Language,
+    previous: &'a mut Option<PathBuf>,
+) -> Option<&'a Path> {
+    let mut dialog = rfd::FileDialog::new()
+        .set_parent(frame)
+        .set_title(language.text("Select results folder"));
+    if let Some(directory) = previous.as_deref().filter(|path| path.is_dir()) {
+        dialog = dialog.set_directory(directory);
+    }
+    Some(previous.insert(dialog.pick_folder()?).as_path())
+}
+
 fn save_artifacts<'a>(
-    directory: &str,
+    directory: &Path,
     files: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> Result<()> {
-    ensure!(!directory.trim().is_empty(), "enter an output directory");
-    let directory = Path::new(directory.trim());
     fs::create_dir_all(directory).with_context(|| format!("create {}", directory.display()))?;
     let files: Vec<_> = files
         .map(|(name, contents)| (directory.join(name), contents))

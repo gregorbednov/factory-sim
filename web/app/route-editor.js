@@ -237,6 +237,9 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       product = view.product || "";
       render(view, source ? JSON.parse(source) : undefined, equipmentRows, source && (view.scenario.technology || !tab || tab === "technology") ? JSON.parse(engine.production_stand_nodes(source)) : []);
     } catch (error) {
+      for (const id of ["planning-add","planning-edit","planning-stand","planning-panels"]) {
+        document.getElementById(id).hidden = true;
+      }
       root.replaceChildren(element("p", String(error), "route-error"));
     }
   };
@@ -249,7 +252,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       if (action.kind === "technology" && ["add","paste"].includes(action.edit.kind)) {
         technologyState.physicalLink = undefined;
         technologyState.draft = JSON.parse(edited).technology.nodes.at(-1);
-        if (action.edit.kind === "paste") {
+        if (action.edit.kind === "paste" || action.edit.equipment) {
           technologyState.revealNode = technologyState.draft.id;
           technologyState.output = technologyState.link = undefined;
         }
@@ -330,8 +333,15 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
     const feedback = element("p", message, "route-feedback" + (messageError ? " route-error" : ""));
     feedback.setAttribute("role", "status");
     block.append(feedback);
-    const technologyButton = document.querySelector('[data-technology-page="equipment"]');
-    technologyButton.textContent = system ? "Оборудование" : "Технологическая система";
+    const equipmentPage = tab === "technology" && Boolean(scenario.technology) && technologyState.networkPage !== "maps";
+    for (const id of ["planning-add","planning-edit","planning-stand"]) {
+      const group = document.getElementById(id);
+      group.hidden = !equipmentPage;
+      group.firstElementChild.replaceChildren();
+    }
+    document.getElementById("planning-panels").hidden = !(equipmentPage || system);
+    document.getElementById("planning-properties").hidden = !equipmentPage;
+    document.getElementById("planning-properties").setAttribute("aria-pressed",String(!technologyState.hideProperties));
     for (const control of document.querySelectorAll("[data-technology-page]")) {
       control.hidden = !system && control.dataset.technologyPage !== "equipment";
       control.disabled = false;
@@ -339,8 +349,9 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
         control.setAttribute("aria-pressed", String(Boolean(technologyState.libraryOpen)));
         continue;
       }
-      control.setAttribute("aria-pressed", String(tab === "technology" &&
-        (technologyState.networkPage ?? "equipment") === control.dataset.technologyPage));
+      const current = tab === "technology" && (technologyState.networkPage ?? "equipment") === control.dataset.technologyPage;
+      control.dataset.current = String(current);
+      control.setAttribute("aria-pressed",String(current && !document.getElementById("planning-graph-tools").hidden));
     }
     if (tab === "technology") {
       let passages = [];
@@ -774,7 +785,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
 
   function restoreGraph() {
     graphSelection = routeReturn = undefined;
-    technologyState = {networkPage: technologyState.networkPage,clipboard:technologyState.clipboard};
+    technologyState = {networkPage: technologyState.networkPage,clipboard:technologyState.clipboard,hideProperties:technologyState.hideProperties,libraryOpen:technologyState.libraryOpen};
     cellEdit = "";
     message = "";
   }
@@ -802,7 +813,8 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
     technologyState.revealNode = node.id;
     refresh();
   }, selectTechnologyPage(page) {
-    if (page === "catalog") technologyState.libraryOpen = !technologyState.libraryOpen;
+    if (page === "properties") technologyState.hideProperties = !technologyState.hideProperties;
+    else if (page === "catalog") technologyState.libraryOpen = !technologyState.libraryOpen;
     else technologyState.networkPage = page;
     tab = "technology";
     routeReturn = assignmentRemoval = undefined;

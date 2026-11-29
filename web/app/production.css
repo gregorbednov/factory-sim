@@ -83,7 +83,6 @@ pre { overflow: auto; margin: 0; padding: var(--space-sm); background: var(--col
 }
 
 #production-workspace {
-  #scenario-dirty { margin: 0 0 .65rem; color: var(--warning); font-size: var(--text-sm); }
   #scenario-status:empty, #scenario-form { display: none; }
   .route-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
   .route-heading > label:first-child { flex: 1 1 15rem; max-width: 26rem; }
@@ -175,8 +174,6 @@ pre { overflow: auto; margin: 0; padding: var(--space-sm); background: var(--col
 .technology-diagram path.transfer-hit { pointer-events:stroke; stroke:transparent; stroke-width:14; cursor:pointer; }
 .technology-diagram path.selected-transfer { stroke:var(--color-focus); stroke-width:4; }
 .technology-diagram path.transfer-hit:focus-visible { stroke:var(--color-focus); stroke-opacity:.2; outline:none; }
-#production-ribbon { flex-wrap:wrap; align-items:center; }
-#production-ribbon .ribbon-buttons { flex-wrap:wrap; }
 #results-dock,#experiment-dock { scroll-margin-top:8rem; margin-block:1rem; }
 #production-workspace #events button { min-height:28px; padding:0 .4rem; }
 @media(max-width:60rem) {
@@ -205,7 +202,33 @@ pre { overflow: auto; margin: 0; padding: var(--space-sm); background: var(--col
 }
 #production-workspace .pair-caption { grid-column:1/-1; text-align:center; line-height:26px; }
 
-.technology-diagram { min-height:inherit; }
+.planning-graph .technology-diagram { min-width:100%; min-height:100%; }
 .technology-diagram > svg.wire-preview { z-index:3; pointer-events:none; }
 .technology-diagram .wire-preview path { stroke-dasharray:6 4; }
 #production-workspace .technology-node .wire-target::after { background:var(--color-accent); border-color:var(--color-accent); }
+
+#production-workspace { flex:1; min-height:0; width:100%; max-width:none; margin:0; overflow:auto; box-sizing:border-box; }
+#production-workspace:has([data-production-content="modeling"]:not([hidden]) .planning-layout) {
+  display:flex; flex-direction:column; padding:0;
+}
+#production-workspace [data-production-content="modeling"]:has(.planning-layout),
+#route-editor:has(.planning-layout), #production-workspace .route-editor:has(.planning-layout) {
+  display:flex; flex-direction:column; flex:1; min-height:0; margin:0; gap:0;
+}
+#production-workspace [hidden] { display:none !important; }
+.planning-layout { grid-template-rows:minmax(0,1fr); flex:1; min-height:0; gap:0; align-items:stretch; position:relative; }
+.planning-graph { display:flex; flex-direction:column; min-height:0; overflow:auto; }
+.planning-graph .technology-canvas { flex:1; min-height:0; max-height:none; border-radius:0; }
+.planning-layout .graph-inspector,.planning-layout .operation-library { max-height:100%; box-sizing:border-box; background:var(--color-paper); }
+#planning-stand select { field-sizing:content; max-width:12rem; cursor:pointer; font:inherit; font-size:.82rem; }
+#production-ribbon { grid-template-columns:minmax(0,1fr); }
+#production-ribbon .ribbon-groups,#production-ribbon .ribbon-tabs { overflow-x:auto; }
+#production-ribbon .ribbon-tabs button { flex:none; }
+@media(max-width:60rem) {
+  .planning-layout,.planning-layout:has(.operation-library) { grid-template-columns:minmax(0,1fr); }
+  .planning-layout .graph-inspector,.planning-layout .operation-library {
+    position:absolute; inset-block:0; z-index:3; width:min(19rem,80%); overflow:auto;
+  }
+  .planning-layout .operation-library { left:0; z-index:4; }
+  .planning-layout .graph-inspector { right:0; }
+}

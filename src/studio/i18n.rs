@@ -23,6 +23,7 @@ impl Language {
             "Route settings" => "Параметры карты",
             "Add operation step" => "Добавить шаг операции",
             "Validated previous version" => "Проверена предыдущая версия модели",
+            "Add" => "Добавить",
             "Testbed" => "Стенд",
             "Route map" => "Техкарта",
             "Testbed experiment" => "Эксперимент на стенде",
@@ -187,7 +188,6 @@ impl Language {
                 "Постройте путь от источников до потребителей. DES рассчитает поток по соединённым портам."
             }
             "Create technology diagram" => "Создать технологическую схему",
-            "Select stand equipment" => "Выбрать оборудование стенда",
             "Add from testbed" => "Добавить со стенда",
             "Testbed library type" => "Тип из библиотеки стенда",
             "No library type" => "Без шаблона",
@@ -298,7 +298,6 @@ impl Language {
             }
             "Save draft and continue" => "Сохранить и продолжить",
             "Replace draft" => "Заменить",
-            "Unsaved production draft" => "Есть несохранённые изменения модели",
             "Model stored in project. Save the project to keep it." => {
                 "Модель записана в проект. Сохраните проект, чтобы оставить её в файле."
             }
@@ -416,9 +415,11 @@ impl Language {
             "Apply observations" => "Применить наблюдения",
             "Calculating…" => "Выполняется расчёт…",
             "Latest files" => "Файлы результата",
-            "Output directory" => "Каталог результатов",
+            "Select results folder" => "Выберите папку для результатов",
             "Save files" => "Сохранить файлы",
             "Open revised scenario" => "Открыть новый сценарий",
+            "Open folder" => "Открыть папку",
+            "Could not open folder" => "Не удалось открыть папку",
             "Files saved" => "Файлы сохранены",
             "Two machines and a buffer" => "Два станка и буфер",
             "Handoff between machines" => "Передача между станками",
@@ -567,6 +568,7 @@ impl Language {
             "Equipment" => "Оборудование",
             "Stations and staff" => "Станции и персонал",
             "Products" => "Изделия",
+            "Import equipment…" => "Импорт оборудования…",
             "Import 3D model…" => "Импорт 3D-модели…",
             "Remove object" => "Удалить объект",
             "Inspector" => "Свойства",
@@ -609,7 +611,6 @@ impl Language {
             "Untitled line" => "Линия без названия",
             "Save project" => "Сохранить проект",
             "Open project" => "Открыть проект",
-            "Project file path" => "Путь к файлу проекта",
             "Import 3D product" => "Импорт 3D-изделия",
             "Initial simulated date, seed and work calendars" => {
                 "Начальная дата симуляции, зерно генератора и рабочие календари"
@@ -643,7 +644,6 @@ impl Language {
             "Inches" => "Дюймы",
             "The model importer stopped unexpectedly" => "Импорт модели неожиданно прервался",
             "STEP (.step, .stp), OBJ or STL" => "STEP (.step, .stp), OBJ или STL",
-            "Model file path" => "Путь к файлу модели",
             "File units" => "Единицы файла",
             "Up axis" => "Ось вверх",
             "Import and place" => "Импортировать и разместить",

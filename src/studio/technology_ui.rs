@@ -23,11 +23,12 @@ const ROW: f32 = 26.0;
 #[derive(Default)]
 pub struct Canvas {
     pub(super) selected: String,
-    selected_link: Option<Link>,
+    pub(super) selected_link: Option<Link>,
     draft: Option<Node>,
     output: Option<Endpoint>,
     dragging: Option<([f32; 2], String)>,
-    stand_selection: String,
+    pending_add: Option<Change>,
+    pub(super) hide_properties: bool,
     materialize: bool,
     reveal: bool,
     pub experiment_target: Option<String>,
@@ -76,13 +77,104 @@ impl Canvas {
         self.layers.select_page(page);
     }
 
+    pub fn ribbon_tools(
+        &mut self,
+        ui: &mut Ui,
+        lang: Language,
+        graph: &Technology,
+        project: &Project,
+        paused: bool,
+    ) {
+        let stand = technology::stand_nodes(project);
+        let proposed = [
+            20.0 + (graph.nodes.len() % 4) as f32 * 235.0,
+            20.0 + (graph.nodes.len() / 4) as f32 * 180.0,
+        ];
+        super::ribbon_group(ui, lang.text("Add"), |ui| {
+            use super::command_icons::{Icon, button};
+            for (kind, icon) in [
+                (Kind::Source, Icon::Source),
+                (Kind::Machine, Icon::Machine),
+                (Kind::Buffer, Icon::Buffer),
+                (Kind::Assembly, Icon::Assembly),
+                (Kind::Sink, Icon::Sink),
+            ] {
+                let base = lang.text(kind_label(kind));
+                if button(ui, icon, base, base, true).clicked() {
+                    let mut name = base.to_string();
+                    let mut suffix = 2;
+                    while graph.nodes.iter().any(|node| node.name == name) {
+                        name = format!("{base} {suffix}");
+                        suffix += 1;
+                    }
+                    self.pending_add = Some(Change::Add {
+                        node_kind: kind,
+                        name,
+                        equipment: None,
+                        position: proposed,
+                    });
+                }
+            }
+        });
+        super::ribbon_group(ui, lang.text("Testbed"), |ui| {
+            let available: Vec<_> = stand
+                .iter()
+                .filter(|object| {
+                    !graph
+                        .nodes
+                        .iter()
+                        .any(|node| node.stand_id() == Some(object.id))
+                })
+                .collect();
+            ui.add_enabled_ui(!available.is_empty(), |ui| {
+                egui::ComboBox::from_id_salt("tech-stand")
+                    .selected_text(lang.text("Add from testbed"))
+                    .show_ui(ui, |ui| {
+                        for object in &available {
+                            let duplicate = available
+                                .iter()
+                                .any(|other| other.name == object.name && other.id != object.id);
+                            let label = if duplicate {
+                                format!("{} · {}", object.name, object.id)
+                            } else {
+                                object.name.to_owned()
+                            };
+                            if ui
+                                .selectable_label(false, label)
+                                .on_hover_text(object.id)
+                                .clicked()
+                            {
+                                self.pending_add = Some(Change::Add {
+                                    node_kind: object.kind,
+                                    name: object.name.into(),
+                                    equipment: Some(object.id.into()),
+                                    position: proposed,
+                                });
+                                ui.close();
+                            }
+                        }
+                    });
+            });
+            self.materialize = ui
+                .add_enabled(
+                    paused && graph.nodes.iter().any(|node| node.stand_preset.is_some()),
+                    egui::Button::new(lang.text("Add missing to testbed")),
+                )
+                .on_disabled_hover_text(lang.text(if paused {
+                    "Save a testbed library type on a node first"
+                } else {
+                    "Pause to edit properties"
+                }))
+                .clicked();
+        });
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
         lang: Language,
         graph: Option<&Technology>,
         project: &Project,
-        paused: bool,
         library_open: &mut bool,
     ) -> Option<Edit> {
         let Some(graph) = graph else {
@@ -102,111 +194,31 @@ impl Canvas {
             return change.map(|edit| Edit::Technology { edit });
         }
         let mut open_operation = None;
-        let stand = technology::stand_nodes(project);
         let presets = super::library::stand_presets(lang);
-        let proposed = [
-            20.0 + (graph.nodes.len() % 4) as f32 * 235.0,
-            20.0 + (graph.nodes.len() / 4) as f32 * 180.0,
-        ];
-        ui.horizontal_wrapped(|ui| {
-            for kind in [
-                Kind::Source,
-                Kind::Machine,
-                Kind::Buffer,
-                Kind::Assembly,
-                Kind::Sink,
-            ] {
-                if ui
-                    .button(format!("+ {}", lang.text(kind_label(kind))))
-                    .clicked()
-                {
-                    let base = lang.text(kind_label(kind));
-                    let mut name = base.to_string();
-                    let mut suffix = 2;
-                    while graph.nodes.iter().any(|node| node.name == name) {
-                        name = format!("{base} {suffix}");
-                        suffix += 1;
-                    }
-                    change = Some(Change::Add {
-                        node_kind: kind,
-                        name,
-                        equipment: None,
-                        position: proposed,
-                    });
-                }
-            }
-        });
-        ui.menu_button(lang.text("Testbed"), |ui| {
-            let available = |id: &str| !graph.nodes.iter().any(|node| node.stand_id() == Some(id));
-            let current = stand
-                .iter()
-                .find(|object| object.id == self.stand_selection && available(object.id));
-            egui::ComboBox::from_id_salt("tech-stand")
-                .selected_text(
-                    current.map_or(lang.text("Select stand equipment"), |object| object.name),
-                )
-                .show_ui(ui, |ui| {
-                    for object in stand.iter().filter(|object| available(object.id)) {
-                        ui.selectable_value(
-                            &mut self.stand_selection,
-                            object.id.into(),
-                            object.name,
-                        )
-                        .on_hover_text(object.id);
-                    }
-                });
-            if ui
-                .add_enabled(
-                    current.is_some(),
-                    egui::Button::new(lang.text("Add from testbed")),
-                )
-                .clicked()
-                && let Some(object) = current
-            {
-                change = Some(Change::Add {
-                    node_kind: object.kind,
-                    name: object.name.into(),
-                    equipment: Some(object.id.into()),
-                    position: proposed,
-                });
-                self.stand_selection.clear();
-            }
-            self.materialize = ui
-                .add_enabled(
-                    paused && graph.nodes.iter().any(|node| node.stand_preset.is_some()),
-                    egui::Button::new(lang.text("Add missing to testbed")),
-                )
-                .on_disabled_hover_text(lang.text(if paused {
-                    "Save a testbed library type on a node first"
-                } else {
-                    "Pause to edit properties"
-                }))
-                .clicked();
-        });
-        ui.small(lang.text(if self.output.is_some() {
-            "Select an input port to connect. Select the output again to cancel."
-        } else {
-            "Drag an output to an input, or click them in order. Drag the card to move it."
-        }));
-        let inspector_width = if self.draft.is_some() && ui.available_width() > 760.0 {
-            320.0
-        } else {
-            0.0
-        };
+        if let Some(add) = self.pending_add.take() {
+            change = Some(add);
+        }
+        let inspector_width =
+            if !self.hide_properties && (self.draft.is_some() || self.selected_link.is_some()) {
+                (ui.available_width() * 0.38).min(320.0)
+            } else {
+                0.0
+            };
         let layout = if inspector_width > 0.0 {
             egui::Layout::left_to_right(egui::Align::Min)
         } else {
             egui::Layout::top_down(egui::Align::Min)
         };
         ui.with_layout(layout, |ui| {
-            let width = (ui.available_width() - inspector_width).max(200.0);
+            let height = ui.available_height();
+            let width = (ui.available_width() - inspector_width - 8.0).max(80.0);
             ui.vertical(|ui| {
                 ui.set_width(width);
                 egui::ScrollArea::both()
                     .id_salt("tech-graph")
-                    .max_height(410.0)
+                    .max_height(height)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                    .show_viewport(ui, |ui, viewport| {
                         let mut wiring = WireDrag::new();
                         let layouts: BTreeMap<_, _> = graph
                             .nodes
@@ -215,7 +227,7 @@ impl Canvas {
                                 (node.id.as_str(), EquipmentCard::new(ui, graph, node, lang))
                             })
                             .collect();
-                        let size = graph.nodes.iter().fold(vec2(660.0, 360.0), |size, node| {
+                        let size = graph.nodes.iter().fold(viewport.size(), |size, node| {
                             size.max(vec2(
                                 node.position[0] + WIDTH + 25.0,
                                 node.position[1] + layouts[node.id.as_str()].height + 25.0,
@@ -460,187 +472,212 @@ impl Canvas {
                         }
                     });
             });
+            if inspector_width == 0.0 {
+                return;
+            }
             ui.vertical(|ui| {
-                if inspector_width > 0.0 {
-                    ui.set_width(inspector_width - 12.0);
-                }
-                if let Some(node) = &mut self.draft
-                    && graph.nodes.iter().any(|entry| entry.id == node.id)
-                {
-                    ui.separator();
-                    ui.heading(lang.text(kind_label(node.kind)));
-                    let part = node.stand_id().and_then(|id| {
-                        project.parts.iter().find(|part| {
-                            part.id == id && (node.equipment.is_some() || part.name == node.name)
-                        })
-                    });
-                    if let Some(part) = part {
-                        ui.label(format!("{} · {}", lang.text("On the testbed"), part.name));
-                        if matches!(node.kind, Kind::Machine | Kind::Assembly)
-                            && ui.button(lang.text("Testbed experiment")).clicked()
+                ui.set_width((inspector_width - 12.0).max(1.0));
+                egui::ScrollArea::vertical()
+                    .id_salt("technology-properties")
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        if let Some(node) = &mut self.draft
+                            && graph.nodes.iter().any(|entry| entry.id == node.id)
                         {
-                            self.experiment_target = Some(part.id.clone());
-                        }
-                    } else if node.equipment.is_some() {
-                        ui.label(lang.text("Linked stand equipment is unavailable"));
-                    }
-                    if node.equipment.is_none()
-                        && presets.iter().any(|preset| preset.kind == node.kind)
-                    {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(lang.text("Testbed library type"));
-                            egui::ComboBox::from_id_salt(("stand-preset", &node.id))
-                                .selected_text(
-                                    presets
-                                        .iter()
-                                        .find(|preset| {
-                                            node.stand_preset.as_deref() == Some(preset.id)
-                                        })
-                                        .map_or(lang.text("No library type"), |preset| {
-                                            &preset.name
-                                        }),
-                                )
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(
-                                        &mut node.stand_preset,
-                                        None,
-                                        lang.text("No library type"),
-                                    );
-                                    for preset in
-                                        presets.iter().filter(|preset| preset.kind == node.kind)
-                                    {
-                                        ui.selectable_value(
-                                            &mut node.stand_preset,
-                                            Some(preset.id.to_owned()),
-                                            &preset.name,
-                                        );
-                                    }
-                                });
-                        });
-                    }
-                    let original = graph
-                        .nodes
-                        .iter()
-                        .find(|entry| entry.id == node.id)
-                        .unwrap();
-                    if let Some(edit) = properties(ui, lang, node, original, graph.system.is_some())
-                    {
-                        change = Some(edit);
-                    }
-                    if let Some(system) = &graph.system
-                        && matches!(node.kind, Kind::Machine | Kind::Assembly)
-                    {
-                        let assign = |id: &str, enabled| Change::Network {
-                            edit: technology::network::Edit::Assign {
-                                assignment: technology::network::Assignment {
-                                    equipment: node.id.clone(),
-                                    operation: id.to_owned(),
-                                },
-                                enabled,
-                            },
-                        };
-                        for assignment in
-                            system.assignments.iter().filter(|a| a.equipment == node.id)
-                        {
-                            if let Some(op) = system.operation(&assignment.operation) {
-                                ui.horizontal_top(|ui| {
-                                    if ui
-                                        .small_button("×")
-                                        .on_hover_text(format!(
-                                            "{} · {}",
-                                            lang.text("Remove assignment"),
-                                            op.recipe.name
-                                        ))
-                                        .clicked()
-                                    {
-                                        change = Some(assign(&assignment.operation, false));
-                                    }
-                                    let label =
-                                        egui::RichText::new(operation_label(&op.recipe, lang))
-                                            .color(ui.visuals().hyperlink_color);
-                                    if ui
-                                        .add(egui::Label::new(label).wrap().sense(Sense::click()))
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(lang.text("Open operation properties"))
-                                        .clicked()
-                                    {
-                                        open_operation = Some(op);
-                                    }
+                            ui.separator();
+                            ui.heading(lang.text(kind_label(node.kind)));
+                            let part = node.stand_id().and_then(|id| {
+                                project.parts.iter().find(|part| {
+                                    part.id == id
+                                        && (node.equipment.is_some() || part.name == node.name)
+                                })
+                            });
+                            if let Some(part) = part {
+                                ui.label(format!(
+                                    "{} · {}",
+                                    lang.text("On the testbed"),
+                                    part.name
+                                ));
+                                if matches!(node.kind, Kind::Machine | Kind::Assembly)
+                                    && ui.button(lang.text("Testbed experiment")).clicked()
+                                {
+                                    self.experiment_target = Some(part.id.clone());
+                                }
+                            } else if node.equipment.is_some() {
+                                ui.label(lang.text("Linked stand equipment is unavailable"));
+                            }
+                            if node.equipment.is_none()
+                                && presets.iter().any(|preset| preset.kind == node.kind)
+                            {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(lang.text("Testbed library type"));
+                                    egui::ComboBox::from_id_salt(("stand-preset", &node.id))
+                                        .selected_text(
+                                            presets
+                                                .iter()
+                                                .find(|preset| {
+                                                    node.stand_preset.as_deref() == Some(preset.id)
+                                                })
+                                                .map_or(lang.text("No library type"), |preset| {
+                                                    &preset.name
+                                                }),
+                                        )
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(
+                                                &mut node.stand_preset,
+                                                None,
+                                                lang.text("No library type"),
+                                            );
+                                            for preset in presets
+                                                .iter()
+                                                .filter(|preset| preset.kind == node.kind)
+                                            {
+                                                ui.selectable_value(
+                                                    &mut node.stand_preset,
+                                                    Some(preset.id.to_owned()),
+                                                    &preset.name,
+                                                );
+                                            }
+                                        });
                                 });
                             }
-                        }
-                        ui.menu_button(lang.text("Assign operation to equipment"), |ui| {
-                            ui.set_width(260.0);
-                            egui::ScrollArea::vertical()
-                                .max_height(280.0)
-                                .show(ui, |ui| {
-                                    let mut available = system
-                                        .operations
-                                        .iter()
-                                        .filter(|op| {
-                                            op.assembly == (node.kind == Kind::Assembly)
-                                                && !system.assignments.iter().any(|a| {
-                                                    a.equipment == node.id
-                                                        && a.operation == op.recipe.id
-                                                })
-                                        })
-                                        .peekable();
-                                    if available.peek().is_none() {
-                                        ui.weak(lang.text("No available operations"));
-                                    }
-                                    for op in available {
-                                        if ui
-                                            .add(
-                                                egui::Button::new(operation_label(
-                                                    &op.recipe, lang,
+                            let original = graph
+                                .nodes
+                                .iter()
+                                .find(|entry| entry.id == node.id)
+                                .unwrap();
+                            if let Some(edit) =
+                                properties(ui, lang, node, original, graph.system.is_some())
+                            {
+                                change = Some(edit);
+                            }
+                            if let Some(system) = &graph.system
+                                && matches!(node.kind, Kind::Machine | Kind::Assembly)
+                            {
+                                let assign = |id: &str, enabled| Change::Network {
+                                    edit: technology::network::Edit::Assign {
+                                        assignment: technology::network::Assignment {
+                                            equipment: node.id.clone(),
+                                            operation: id.to_owned(),
+                                        },
+                                        enabled,
+                                    },
+                                };
+                                for assignment in
+                                    system.assignments.iter().filter(|a| a.equipment == node.id)
+                                {
+                                    if let Some(op) = system.operation(&assignment.operation) {
+                                        ui.horizontal_top(|ui| {
+                                            if ui
+                                                .small_button("×")
+                                                .on_hover_text(format!(
+                                                    "{} · {}",
+                                                    lang.text("Remove assignment"),
+                                                    op.recipe.name
                                                 ))
-                                                .wrap(),
-                                            )
-                                            .clicked()
+                                                .clicked()
+                                            {
+                                                change = Some(assign(&assignment.operation, false));
+                                            }
+                                            let label = egui::RichText::new(operation_label(
+                                                &op.recipe, lang,
+                                            ))
+                                            .color(ui.visuals().hyperlink_color);
+                                            if ui
+                                                .add(
+                                                    egui::Label::new(label)
+                                                        .wrap()
+                                                        .sense(Sense::click()),
+                                                )
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                .on_hover_text(
+                                                    lang.text("Open operation properties"),
+                                                )
+                                                .clicked()
+                                            {
+                                                open_operation = Some(op);
+                                            }
+                                        });
+                                    }
+                                }
+                                ui.menu_button(lang.text("Assign operation to equipment"), |ui| {
+                                    ui.set_width(260.0);
+                                    egui::ScrollArea::vertical()
+                                        .max_height(280.0)
+                                        .show(ui, |ui| {
+                                            let mut available = system
+                                                .operations
+                                                .iter()
+                                                .filter(|op| {
+                                                    op.assembly == (node.kind == Kind::Assembly)
+                                                        && !system.assignments.iter().any(|a| {
+                                                            a.equipment == node.id
+                                                                && a.operation == op.recipe.id
+                                                        })
+                                                })
+                                                .peekable();
+                                            if available.peek().is_none() {
+                                                ui.weak(lang.text("No available operations"));
+                                            }
+                                            for op in available {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(operation_label(
+                                                            &op.recipe, lang,
+                                                        ))
+                                                        .wrap(),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    change = Some(assign(&op.recipe.id, true));
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                });
+                            }
+                            if let Some(system) = &graph.system {
+                                for route in &system.routes {
+                                    for step in &route.steps {
+                                        let used = match &step.target {
+                                            technology::network::Target::Operation(op) => {
+                                                system.assignments.iter().any(|a| {
+                                                    a.equipment == node.id && a.operation == *op
+                                                })
+                                            }
+                                            technology::network::Target::Source(id)
+                                            | technology::network::Target::Sink(id) => {
+                                                id == &node.id
+                                            }
+                                        };
+                                        if used
+                                            && ui
+                                                .link(format!("{} · {}", route.name, step.id))
+                                                .clicked()
                                         {
-                                            change = Some(assign(&op.recipe.id, true));
-                                            ui.close();
+                                            self.layers.open_route(&route.id, &step.id, "");
                                         }
                                     }
-                                });
-                        });
-                    }
-                    if let Some(system) = &graph.system {
-                        for route in &system.routes {
-                            for step in &route.steps {
-                                let used = match &step.target {
-                                    technology::network::Target::Operation(op) => system
-                                        .assignments
-                                        .iter()
-                                        .any(|a| a.equipment == node.id && a.operation == *op),
-                                    technology::network::Target::Source(id)
-                                    | technology::network::Target::Sink(id) => id == &node.id,
-                                };
-                                if used
-                                    && ui.link(format!("{} · {}", route.name, step.id)).clicked()
-                                {
-                                    self.layers.open_route(&route.id, &step.id, "");
                                 }
                             }
-                        }
-                    }
-                    for link in graph
-                        .links
-                        .iter()
-                        .filter(|link| link.from.node == node.id || link.to.node == node.id)
-                    {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(format!(
-                                "{} → {}",
-                                endpoint_label(graph, &link.from),
-                                endpoint_label(graph, &link.to)
-                            ));
-                            if ui.small_button(lang.text("Disconnect")).clicked() {
-                                change = Some(Change::Disconnect { link: link.clone() });
+                            for link in graph
+                                .links
+                                .iter()
+                                .filter(|link| link.from.node == node.id || link.to.node == node.id)
+                            {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(format!(
+                                        "{} → {}",
+                                        endpoint_label(graph, &link.from),
+                                        endpoint_label(graph, &link.to)
+                                    ));
+                                    if ui.small_button(lang.text("Disconnect")).clicked() {
+                                        change = Some(Change::Disconnect { link: link.clone() });
+                                    }
+                                });
                             }
-                        });
-                    }
-                }
+                        }
+                    });
             });
         });
         if let Some(op) = open_operation {
@@ -865,11 +902,6 @@ fn properties(
         }
         if ui.button(lang.text("Save node")).clicked() {
             change = Some(Change::Save { node: node.clone() });
-        }
-        if ui.button(lang.text("Remove node")).clicked() {
-            change = Some(Change::Remove {
-                id: node.id.clone(),
-            });
         }
     });
     change

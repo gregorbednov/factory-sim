@@ -2,6 +2,7 @@ pub mod media;
 use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
 pub mod diagram;
+pub mod equipment_package;
 mod material;
 
 pub use material::{MaterialTerminal, MaterialTopology};
@@ -850,7 +851,6 @@ impl Project {
         by_product
     }
 
-    #[cfg(any(feature = "studio", feature = "web"))]
     pub fn to_json(&self) -> Result<String> {
         let mut project = self.clone();
         project.version = SCHEMA_VERSION;
@@ -892,7 +892,6 @@ impl Project {
         project
     }
 
-    #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn part_id_reserved(&self, id: &str) -> bool {
         self.parts.iter().any(|part| part.id == id)
             || self.production_model.as_ref().is_some_and(|model| {

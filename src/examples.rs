@@ -1,4 +1,4 @@
-#[cfg(any(feature = "studio", feature = "web"))]
+#[cfg(any(feature = "studio", feature = "web", test))]
 use crate::project::Project;
 
 pub struct Example {
@@ -7,7 +7,7 @@ pub struct Example {
     pub json: &'static str,
 }
 
-#[cfg(any(feature = "studio", feature = "web"))]
+#[cfg(any(feature = "studio", feature = "web", test))]
 impl Example {
     pub fn project(&self) -> serde_json::Result<Project> {
         serde_json::from_str(self.json)

@@ -69,7 +69,6 @@ function trackScenario(value) {
 
 function refreshDraftStatus() {
   const dirty = hasUnsavedDraft();
-  byId("scenario-dirty").hidden = !dirty;
   if (dirty) window.addEventListener("beforeunload", protectDraft);
   else window.removeEventListener("beforeunload", protectDraft);
   document.dispatchEvent(new CustomEvent("production-draft-change", {detail: dirty}));
@@ -682,6 +681,7 @@ const routeEditor = mountRouteEditor({
   scene: () => currentScene?.(),
   showLegacyTools,
 });
+byId("planning-properties").addEventListener("click", () => routeEditor.selectTechnologyPage("properties"));
 for (const button of document.querySelectorAll("[data-technology-page]")) {
   button.addEventListener("click", () => routeEditor.selectTechnologyPage(button.dataset.technologyPage));
 }

@@ -55,6 +55,19 @@ enum Commands {
     Examples { id: Option<String> },
     /// Check a project and its symbol mappings.
     Validate { project: PathBuf },
+    /// Export a scene instance as an equipment package.
+    ExportEquipment { project: PathBuf, id: String },
+    /// Place one equipment package and write the resulting project to stdout.
+    ImportEquipment {
+        project: PathBuf,
+        package: PathBuf,
+        #[arg(long)]
+        id: String,
+        #[arg(long, num_args = 3, allow_negative_numbers = true)]
+        position: Vec<f32>,
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        yaw: f32,
+    },
     /// Run a project without a window.
     Run {
         project: PathBuf,
@@ -150,6 +163,34 @@ fn main() -> Result<()> {
                 project.tags().len(),
                 project.drivers.iter().filter(|d| d.enabled).count()
             );
+            Ok(())
+        }
+        Commands::ExportEquipment { project, id } => {
+            let project = Project::load(&project)?;
+            let package = project::equipment_package::EquipmentPackage::from_part(&project, &id)?;
+            println!("{}", serde_json::to_string_pretty(&package)?);
+            Ok(())
+        }
+        Commands::ImportEquipment {
+            project,
+            package,
+            id,
+            position,
+            yaw,
+        } => {
+            let mut project = Project::load(&project)?;
+            let bytes =
+                fs::read(&package).with_context(|| format!("read {}", package.display()))?;
+            let package = project::equipment_package::EquipmentPackage::parse(&bytes)?;
+            let position = if position.is_empty() {
+                [0.0, 0.6, 0.0]
+            } else {
+                position
+                    .try_into()
+                    .expect("clap checks the position length")
+            };
+            package.place(&mut project, id, position, yaw)?;
+            println!("{}", project.to_json()?);
             Ok(())
         }
         Commands::Run {

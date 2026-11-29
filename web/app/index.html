@@ -135,6 +135,8 @@
             <button class="icon-command" id="import" type="button" disabled aria-label="Импорт 3D-модели" title="Импорт 3D-модели…">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 12v5h14v-5M10 2v11m-4-4 4 4 4-4"/></svg>
             </button>
+            <button id="import-equipment" type="button" disabled>Оборудование…</button>
+            <input id="equipment-file" type="file" accept=".json,application/json" hidden>
           </div>
           <span class="ribbon-caption" aria-hidden="true">Импорт</span>
         </div>
@@ -149,17 +151,51 @@
         </div>
       </div>
     </div>
-    <div class="workspace-ribbon" id="production-ribbon" aria-label="Инструменты рабочего пространства" hidden>
-      <div class="ribbon-buttons" id="production-modeling-tools" role="group" aria-label="Граф модели">
-        <button data-technology-page="equipment" type="button" disabled>Оборудование</button>
-        <button data-technology-page="maps" type="button" hidden>Техкарта</button>
+    <div class="workspace-ribbon tabbed-ribbon" id="production-ribbon" aria-label="Инструменты планирования" hidden>
+      <div class="ribbon-tabs" aria-label="Разделы планирования">
+        <button data-technology-page="equipment" disabled>Технологическая система</button>
+        <button data-technology-page="maps" hidden>Техкарта</button>
+        <button data-planning-calculation>Расчёт</button>
       </div>
-      <div class="ribbon-buttons" role="group" aria-label="Инструменты модели">
-        <button data-technology-page="catalog" type="button" hidden>Операции</button>
-        <button id="validate-des" type="button" disabled>Проверить модель</button>
-        <button class="primary" id="run" type="submit" form="scenario-form" disabled>Запустить DES</button>
-        <button type="button" data-production-tab="calculation" aria-controls="results-dock" aria-pressed="false">Результаты</button>
-        <button type="button" data-production-tab="measurements" aria-controls="experiment-dock" aria-pressed="false">Эксперимент на стенде</button>
+      <div class="ribbon-groups" id="planning-graph-tools">
+        <div class="ribbon-group" role="group" aria-label="Добавить" id="planning-add" hidden>
+          <div class="ribbon-buttons">
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Добавить</span>
+        </div>
+        <div class="ribbon-group" role="group" aria-label="Правка" id="planning-edit" hidden>
+          <div class="ribbon-buttons">
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Правка</span>
+        </div>
+        <div class="ribbon-group" role="group" aria-label="Стенд" id="planning-stand" hidden>
+          <div class="ribbon-buttons">
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Стенд</span>
+        </div>
+        <div class="ribbon-group" role="group" aria-label="Панели" id="planning-panels" hidden>
+          <div class="ribbon-buttons">
+            <button id="planning-properties">Свойства</button>
+            <button data-technology-page="catalog">Операции</button>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Панели</span>
+        </div>
+      </div>
+      <div class="ribbon-groups" id="planning-calculation-tools" hidden>
+        <div class="ribbon-group" role="group" aria-label="Расчёт">
+          <div class="ribbon-buttons">
+            <button id="validate-des" disabled>Проверить модель</button>
+            <button class="primary" id="run" type="submit" form="scenario-form" disabled>Запустить DES</button>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Расчёт</span>
+        </div>
+        <div class="ribbon-group" role="group" aria-label="Просмотр">
+          <div class="ribbon-buttons">
+            <button data-production-tab="calculation">Результаты</button>
+            <button data-production-tab="measurements">Эксперимент на стенде</button>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Просмотр</span>
+        </div>
       </div>
     </div>
     <div class="workspace-ribbon tabbed-ribbon" id="process-ribbon" aria-label="Инструменты рабочего пространства" hidden>
@@ -231,7 +267,6 @@
     </footer>
   </main>
   <main id="production-workspace" aria-label="Планирование и технология" hidden>
-    <p id="scenario-dirty" hidden>Есть несохранённые изменения модели</p>
     <noscript><p>Для запуска модели включите JavaScript.</p></noscript>
     <form id="scenario-form"><textarea id="scenario" hidden></textarea></form>
     <p id="scenario-status" class="notice" role="status"></p>

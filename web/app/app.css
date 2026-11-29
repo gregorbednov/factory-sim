@@ -16,10 +16,18 @@
   --control-stroke: #526266;
   --warning: #f9c070;
 }
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin: 0;
+}
+body > :not(main) { flex-shrink: 0; }
 .workbench {
   display: grid;
-  grid-template-rows: auto minmax(23rem, 1fr) auto;
-  min-height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 .toolbar, .status {
   display: flex;
@@ -135,7 +143,6 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 
 .mode-navigation { min-height: 3rem; }
 .mode-navigation a[aria-current="page"] { color: var(--color-accent); text-decoration-thickness: 2px; }
-#physical-workspace { min-height: calc(100dvh - 6.75rem); }
 
 .workspace-switcher { position: relative; z-index: 12; }
 .workspace-switcher > summary { position: relative; cursor: pointer; list-style: none; border: 1px solid var(--control-stroke); background: var(--color-paper-3); }
@@ -193,7 +200,6 @@ dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .ribbon-buttons.player { gap: 0; justify-self: start; }
 .ribbon-buttons button[aria-pressed="true"] { box-shadow: inset 0 -2px var(--color-accent); color: var(--color-accent); }
 .ribbon-caption { font-size: .7rem; color: var(--color-ink-2); line-height: 1.2; }
-#physical-workspace { grid-template-rows: minmax(23rem, 1fr) auto; }
 #production-workspace, #production-workspace h2 { scroll-margin-top: 5.2rem; }
 @media (max-width: 38rem) {
   .mode-navigation { flex-wrap: wrap; }

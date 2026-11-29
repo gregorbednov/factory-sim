@@ -17,7 +17,6 @@ struct Tab {
 struct Closing {
     window: bool,
     approved: Vec<u64>,
-    saving: bool,
 }
 
 pub(super) struct Window {
@@ -26,7 +25,6 @@ pub(super) struct Window {
     next_id: u64,
     active: usize,
     close: Option<Closing>,
-    open: Option<(String, Option<String>)>,
     notice: Option<String>,
     sample_previews: Vec<egui::TextureHandle>,
     reveal_active: bool,
@@ -93,7 +91,6 @@ impl Window {
             next_id: 1,
             active: 0,
             close: None,
-            open: None,
             notice: None,
             sample_previews: Vec::new(),
             reveal_active: true,
@@ -178,7 +175,6 @@ impl Window {
         if closing.window {
             closing.approved.push(self.tabs[self.active].id);
             if let Some(index) = self.next_dirty(&closing) {
-                closing.saving = false;
                 self.activate(index);
                 self.tabs[index].studio.dialog = None;
                 self.close = Some(closing);
@@ -198,19 +194,11 @@ impl Window {
         })
     }
 
-    fn close_prompt(&mut self, ctx: &egui::Context) {
-        let Some(mut closing) = self.close.take() else {
+    fn close_prompt(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let Some(closing) = self.close.take() else {
             return;
         };
         let studio = &mut self.tabs[self.active].studio;
-        if closing.saving {
-            if studio.dialog.is_some() {
-                self.close = Some(closing);
-            } else if !studio.has_project_changes() {
-                self.finish_close(closing, ctx);
-            }
-            return;
-        }
         let language = self.config.settings.language;
         let response = egui::Modal::new(egui::Id::unique("close project")).show(ctx, |ui| {
             ui.set_width(430.0);
@@ -229,56 +217,12 @@ impl Window {
         if discard {
             self.finish_close(closing, ctx);
         } else if save {
-            studio.save_project_command(false);
-            if studio.dialog.is_some() {
-                closing.saving = true;
-                self.close = Some(closing);
-            } else if !studio.has_project_changes() {
+            if studio.save_project_command(false, frame) {
                 self.finish_close(closing, ctx);
             }
         } else if !cancel && !response.should_close() {
             self.close = Some(closing);
         }
-    }
-
-    fn open_prompt(&mut self, ctx: &egui::Context) {
-        let Some((mut path, mut error)) = self.open.take() else {
-            return;
-        };
-        let language = self.config.settings.language;
-        let response = egui::Modal::new(egui::Id::unique("open project file")).show(ctx, |ui| {
-            ui.set_width(430.0);
-            ui.heading(language.text("Open project"));
-            ui.label(language.text("Project file path"));
-            let entry = ui.text_edit_singleline(&mut path);
-            if let Some(error) = &error {
-                ui.colored_label(WARN, language.error(error));
-            }
-            let ready = !path.trim().is_empty();
-            ui.horizontal(|ui| {
-                let submit = ui
-                    .add_enabled(ready, egui::Button::new(language.text("Open")))
-                    .clicked();
-                let enter =
-                    entry.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                (
-                    submit || ready && enter,
-                    ui.button(language.text("Cancel")).clicked(),
-                )
-            })
-            .inner
-        });
-        let (submit, cancel) = response.inner;
-        if cancel || response.should_close() {
-            return;
-        }
-        if submit {
-            match self.open_project(PathBuf::from(path.trim())) {
-                Ok(()) => return,
-                Err(failure) => error = Some(format!("{failure:#}")),
-            }
-        }
-        self.open = Some((path, error));
     }
 
     fn preferences(&mut self, ctx: &egui::Context) {
@@ -345,15 +289,11 @@ impl Window {
         }
     }
 
-    fn toolbar(&mut self, ui: &mut Ui) {
+    fn toolbar(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
         use command_icons::Icon;
         let language = self.config.settings.language;
         let doc = self.tabs.get(self.active).map(|tab| &tab.studio);
-        let allowed = self.open.is_none()
-            && self.close.is_none()
-            && doc.is_none_or(|doc| {
-                !matches!(doc.dialog, Some(Dialog::File { .. })) && !doc.model.replacing_draft()
-            });
+        let allowed = self.close.is_none() && doc.is_none_or(|doc| !doc.model.replacing_draft());
         let save_enabled = allowed && doc.is_some();
         let history_enabled =
             save_enabled && doc.is_some_and(|doc| !doc.session.runtime.handle.snapshot().running);
@@ -569,7 +509,17 @@ impl Window {
             self.settings_open = !self.settings_open;
         }
         if open {
-            self.open = Some((String::new(), None));
+            let current = self
+                .tabs
+                .get(self.active)
+                .and_then(|tab| tab.studio.path.as_deref());
+            if let Some(path) = file_dialog(frame, language.text("Open project"), current)
+                .add_filter("JSON", &["json"])
+                .pick_file()
+            {
+                let result = self.open_project(path);
+                self.report(result);
+            }
         }
         if let Some(example) = example {
             egui::Popup::close_all(ui.ctx());
@@ -590,7 +540,9 @@ impl Window {
             self.tabs[self.active].studio.step_history(redo);
         }
         if let Some(save_as) = save {
-            self.tabs[self.active].studio.save_project_command(save_as);
+            self.tabs[self.active]
+                .studio
+                .save_project_command(save_as, frame);
         }
         if let Some(index) = close {
             self.request_close_tab(index);
@@ -677,7 +629,6 @@ impl eframe::App for Window {
         if let Some(index) = self.next_dirty(&closing) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.close.as_ref().is_none_or(|closing| !closing.window) {
-                self.open = None;
                 self.settings_open = false;
                 self.activate(index);
                 self.tabs[index].studio.dialog = None;
@@ -687,14 +638,12 @@ impl eframe::App for Window {
         }
     }
 
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.toolbar(ui);
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        self.toolbar(ui, frame);
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.studio.settings.clone_from(&self.config.settings);
-            tab.studio.ui(
-                ui,
-                self.open.is_none() && self.close.is_none() && !self.settings_open,
-            );
+            tab.studio
+                .ui(ui, self.close.is_none() && !self.settings_open, frame);
         } else {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
@@ -710,7 +659,6 @@ impl eframe::App for Window {
                 });
         }
         self.preferences(ui.ctx());
-        self.open_prompt(ui.ctx());
-        self.close_prompt(ui.ctx());
+        self.close_prompt(ui.ctx(), frame);
     }
 }

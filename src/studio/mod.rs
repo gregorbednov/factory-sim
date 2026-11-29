@@ -161,13 +161,20 @@ pub fn open(
     .map_err(|e| anyhow!("starting {} editor: {e}", backend.label()))
 }
 
+fn file_dialog(frame: &eframe::Frame, title: &str, current: Option<&Path>) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new().set_parent(frame).set_title(title);
+    if let Some(directory) = current
+        .and_then(Path::parent)
+        .and_then(|dir| dir.canonicalize().ok())
+    {
+        dialog.set_directory(directory)
+    } else {
+        dialog
+    }
+}
+
 enum Dialog {
     Library(library::Library),
-    File {
-        overwrite: bool,
-        path: String,
-        error: Option<String>,
-    },
     Import(ImportProduct),
 }
 
@@ -181,7 +188,7 @@ enum StandRibbon {
 }
 
 struct ImportProduct {
-    path: String,
+    path: PathBuf,
     units: Option<Units>,
     up: Option<UpAxis>,
     mass: f32,
@@ -217,10 +224,10 @@ impl Units {
     }
 }
 
-impl Default for ImportProduct {
-    fn default() -> Self {
+impl ImportProduct {
+    fn new(path: PathBuf) -> Self {
         Self {
-            path: String::new(),
+            path,
             units: None,
             up: None,
             mass: 2.0,
@@ -228,9 +235,7 @@ impl Default for ImportProduct {
             error: None,
         }
     }
-}
 
-impl ImportProduct {
     fn show(&mut self, ui: &mut Ui, paused: bool, language: Language) -> Option<Product> {
         if let Some(pending) = &self.pending
             && paused
@@ -256,16 +261,19 @@ impl ImportProduct {
                     .first()
                     .map(|file| file.path().to_path_buf())
             }) {
-                self.path = path.to_string_lossy().into_owned();
+                self.path = path;
+                self.error = None;
             }
-            ui.label(language.text("STEP (.step, .stp), OBJ or STL"));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.path)
-                    .hint_text(language.text("Model file path"))
-                    .desired_width(f32::INFINITY),
-            );
-            let path = PathBuf::from(self.path.trim());
-            let extension = path
+            ui.label(
+                self.path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .as_ref(),
+            )
+            .on_hover_text(self.path.display().to_string());
+            let extension = self
+                .path
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .unwrap_or_default()
@@ -314,15 +322,13 @@ impl ImportProduct {
                 0.05,
             );
             if ui
-                .add_enabled(
-                    paused && !self.path.trim().is_empty(),
-                    egui::Button::new(language.text("Import and place")),
-                )
+                .add_enabled(paused, egui::Button::new(language.text("Import and place")))
                 .clicked()
             {
                 let (send, receive) = mpsc::channel();
                 let context = ui.ctx().clone();
                 let mass = self.mass;
+                let path = self.path.clone();
                 let job = std::thread::Builder::new()
                     .name("product-import".into())
                     .spawn(move || {
@@ -757,7 +763,7 @@ impl Studio {
         true
     }
 
-    fn workspace_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+    fn workspace_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot, frame: &eframe::Frame) {
         let language = self.settings.language;
         match self.workspace {
             Workspace::Physical => {
@@ -790,14 +796,20 @@ impl Studio {
                     {
                         self.dialog = None;
                     }
-                    ui.horizontal_top(|ui| self.stand_tools(ui, snapshot));
+                    ui.horizontal_top(|ui| self.stand_tools(ui, snapshot, frame));
                 });
             }
             Workspace::Production => {
-                self.model.ribbon(ui, language);
-                if self.model.equipment_graph_visible() {
-                    self.clipboard_buttons(ui, snapshot.running);
-                }
+                ui.vertical(|ui| {
+                    self.model.ribbon(ui, language);
+                    ui.horizontal_top(|ui| {
+                        if self.model.equipment_graph_visible() {
+                            self.edit_tools(ui, snapshot.running);
+                        }
+                        self.model
+                            .ribbon_tools(ui, language, &self.project, !snapshot.running);
+                    });
+                });
             }
             Workspace::ProcessDiagram => {
                 ui.vertical(|ui| {
@@ -899,7 +911,7 @@ impl Studio {
         }
     }
 
-    fn stand_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+    fn stand_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot, frame: &eframe::Frame) {
         let language = self.settings.language;
         match self.stand_ribbon {
             StandRibbon::Simulation => {
@@ -1013,8 +1025,33 @@ impl Studio {
                         !snapshot.running,
                     )
                     .clicked()
+                        && let Some(path) = file_dialog(frame, label, self.path.as_deref())
+                            .add_filter(
+                                language.text("STEP (.step, .stp), OBJ or STL"),
+                                &["step", "stp", "obj", "stl"],
+                            )
+                            .pick_file()
                     {
-                        self.dialog = Some(Dialog::Import(ImportProduct::default()));
+                        self.dialog = Some(Dialog::Import(ImportProduct::new(path)));
+                    }
+                    if ui
+                        .add_enabled(
+                            !snapshot.running,
+                            egui::Button::new(language.text("Import equipment…")),
+                        )
+                        .clicked()
+                        && let Some(path) = file_dialog(
+                            frame,
+                            language.text("Import equipment…"),
+                            self.path.as_deref(),
+                        )
+                        .add_filter("JSON", &["json"])
+                        .pick_file()
+                    {
+                        self.notice = self
+                            .import_equipment(&path)
+                            .err()
+                            .map(|error| (format!("{error:#}"), true));
                     }
                 });
             }
@@ -1259,12 +1296,25 @@ impl Studio {
                 ui,
                 Icon::Delete,
                 label,
-                &format!("{label} · Delete"),
-                self.can_remove_selection(running),
+                &if self.workspace == Workspace::Production {
+                    label.to_owned()
+                } else {
+                    format!("{label} · Delete")
+                },
+                if self.workspace == Workspace::Production {
+                    self.model.can_remove_graph_selection()
+                } else {
+                    self.can_remove_selection(running)
+                },
             )
             .clicked()
             {
-                self.remove_selection(running);
+                if self.workspace == Workspace::Production {
+                    let result = self.model.remove_selected_equipment();
+                    self.set_error(result);
+                } else {
+                    self.remove_selection(running);
+                }
             }
         });
     }
@@ -1284,29 +1334,33 @@ impl Studio {
             .map_or_else(|| fallback.to_owned(), |path| path.display().to_string())
     }
 
-    fn save_dialog(&self) -> Dialog {
-        Dialog::File {
-            overwrite: false,
-            path: self.project_path_text("line.json"),
-            error: None,
-        }
-    }
-
     fn has_project_changes(&self) -> bool {
         self.unsaved || self.model.has_unsaved_draft()
     }
 
-    fn save_project_command(&mut self, save_as: bool) {
-        if !save_as && let Some(path) = self.path.clone() {
-            if let Err(error) = self.save_project(&path) {
-                self.dialog = Some(Dialog::File {
-                    overwrite: false,
-                    path: path.display().to_string(),
-                    error: Some(error.to_string()),
-                });
-            }
+    fn save_project_command(&mut self, save_as: bool, frame: &eframe::Frame) -> bool {
+        let path = if !save_as && let Some(path) = &self.path {
+            path.clone()
         } else {
-            self.dialog = Some(self.save_dialog());
+            let current = self.path.as_deref().unwrap_or(Path::new("line.json"));
+            let dialog = file_dialog(
+                frame,
+                self.settings.language.text("Save project as"),
+                Some(current),
+            )
+            .add_filter("JSON", &["json"])
+            .set_file_name(current.file_name().unwrap_or_default().to_string_lossy());
+            let Some(path) = dialog.save_file() else {
+                return false;
+            };
+            path
+        };
+        match self.save_project(&path) {
+            Ok(()) => true,
+            Err(error) => {
+                self.notice = Some((format!("{}: {error:#}", path.display()), true));
+                false
+            }
         }
     }
 
@@ -1551,6 +1605,20 @@ impl Studio {
         });
     }
 
+    fn import_equipment(&mut self, path: &Path) -> Result<()> {
+        let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let package = crate::project::equipment_package::EquipmentPackage::parse(&bytes)
+            .with_context(|| format!("parse {}", path.display()))?;
+        let (project, id) = package.place_in_scene(&self.project)?;
+        self.project = project;
+        self.selection = Some(id);
+        self.show_tags = false;
+        self.object_drag = None;
+        self.dialog = None;
+        self.edit();
+        Ok(())
+    }
+
     fn dialogs(&mut self, ctx: &egui::Context, snapshot: &Snapshot) {
         let language = self.settings.language;
         let Some(mut dialog) = self.dialog.take() else {
@@ -1571,54 +1639,6 @@ impl Studio {
                         .and_then(|response| response.inner.flatten());
                     if let Some(entry) = choice {
                         self.add_part(entry.kind, entry.product.as_deref(), Some(entry.name), None);
-                    }
-                }
-            }
-            Dialog::File {
-                overwrite,
-                path,
-                error,
-            } => {
-                let response =
-                    egui::Modal::new(egui::Id::unique("save project file")).show(ctx, |ui| {
-                        ui.set_width(430.0);
-                        ui.heading(language.text("Save project"));
-                        ui.label(language.text("Project file path"));
-                        let edit =
-                            ui.add(egui::TextEdit::singleline(path).desired_width(f32::INFINITY));
-                        if let Some(error) = error {
-                            ui.colored_label(WARN, language.error(error));
-                        }
-                        if edit.changed() {
-                            *overwrite = false;
-                        }
-                        let destination = Path::new(path.trim());
-                        let mut ready = !destination.as_os_str().is_empty();
-                        if ready
-                            && self.path.as_deref() != Some(destination)
-                            && destination.exists()
-                        {
-                            ui.checkbox(overwrite, language.text("Replace the existing file"));
-                            ready = *overwrite;
-                        }
-                        ui.horizontal(|ui| {
-                            let submit = ui
-                                .add_enabled(ready, egui::Button::new(language.text("Save")))
-                                .clicked();
-                            let cancel = ui.button(language.text("Cancel")).clicked();
-                            let enter =
-                                edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                            (submit || (ready && enter), cancel)
-                        })
-                        .inner
-                    });
-                let (submitted, cancelled) = response.inner;
-                if cancelled || response.should_close() {
-                    done = true;
-                } else if submitted {
-                    match self.save_project(Path::new(path.trim())) {
-                        Ok(()) => done = true,
-                        Err(failure) => *error = Some(failure.to_string()),
                     }
                 }
             }
@@ -1648,7 +1668,7 @@ impl Studio {
 }
 
 impl Studio {
-    fn ui(&mut self, ui: &mut Ui, shortcuts_enabled: bool) {
+    fn ui(&mut self, ui: &mut Ui, shortcuts_enabled: bool, frame: &eframe::Frame) {
         let language = self.settings.language;
         let snapshot = self.session.runtime.handle.snapshot();
         if !ui.input(|input| input.pointer.any_down()) {
@@ -1718,7 +1738,7 @@ impl Studio {
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 ui.horizontal_top(|ui| {
-                                    self.workspace_tools(ui, &snapshot);
+                                    self.workspace_tools(ui, &snapshot, frame);
                                 });
                             });
                     });
@@ -1733,7 +1753,8 @@ impl Studio {
                 model_before_ribbon.unwrap_or_else(|| self.model.scenario_text().to_owned());
             let change = egui::CentralPanel::default()
                 .show(ui, |ui| {
-                    self.model.ui(ui, language, &mut self.project, paused)
+                    self.model
+                        .ui(ui, language, &mut self.project, paused, frame)
                 })
                 .inner;
             match change {
