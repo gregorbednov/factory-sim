@@ -2,6 +2,7 @@ const repository = "gregorbednov/factory-sim";
 const platforms = [
   { file: "Windows-x64.exe", os: "Windows", arch: "x64", label: "Windows x64" },
   { file: "Linux-x64.AppImage", os: "Linux", arch: "x64", label: "Linux x64" },
+  { file: "Linux-arm64.AppImage", os: "Linux", arch: "arm64", label: "Linux ARM64" },
   { file: "macOS-arm64.dmg", os: "macOS", arch: "arm64", label: "Mac · Apple Silicon" },
   { file: "macOS-x64.dmg", os: "macOS", arch: "x64", label: "Mac · Intel" },
 ];
