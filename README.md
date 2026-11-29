@@ -21,6 +21,18 @@ python3 -m http.server 8080 --directory target/pages
 
 Локальное приложение откроется на [localhost:8080/app/](http://localhost:8080/app/). Рабочий процесс [Factory Sim Pages](.github/workflows/pages.yml) собирает и публикует сайт из ветки по умолчанию. В настройках GitHub Pages источником должны быть GitHub Actions.
 
+## Настольные пакеты
+
+В GitHub откройте [Actions → Desktop packages](https://github.com/gregorbednov/factory-sim/actions/workflows/desktop.yml), выберите завершённую сборку и скачайте ZIP нужной платформы из раздела **Artifacts**. Распакуйте архив перед установкой.
+
+| Платформа | Как запустить Factory Sim |
+| --- | --- |
+| Linux x64 (Ubuntu 22.04 или совместимая система) | Разрешите запуск файла `.AppImage` в его свойствах или выполните `chmod +x`, затем откройте его. |
+| Windows x64 | Запустите установщик `.exe`. После установки откройте Factory Sim из меню «Пуск». |
+| macOS 13 и новее | Выберите `macOS-arm64` для Apple Silicon или `macOS-x64` для Intel. Откройте `.dmg` и перетащите Factory Sim в Applications. |
+
+Workflow запускается кнопкой **Run workflow** или при отправке тега вида `v0.1.0`. Windows-пакеты собираются без подписи издателя, а macOS-приложения используют локальную подпись ad hoc без нотарификации Apple. При первом запуске система может запросить подтверждение.
+
 ## Запуск
 
 Соберите приложение с актуальным стабильным Rust и Cargo. Полная сборка включает редактор, OPC UA и MCP. На NixOS команда `nix-shell` добавляет компилятор и динамические зависимости окна и графики.
@@ -34,7 +46,7 @@ cargo run --locked -- run examples/sorting.json --ticks 1050 --script examples/d
 cargo run --locked -- run examples/sorting.json --seconds 10 --trace-every 120
 ```
 
-`studio` без аргумента открывает встроенную демонстрационную сцену. Vulkan используется по умолчанию. На Linux и Windows OpenGL выбирается в «Настройках» и применяется при следующем запуске. Разово можно указать `studio --backend opengl` или `studio --backend vulkan`. На macOS для редактора требуется установленный Vulkan Loader и видимый ему ICD MoltenVK. Запуск без окна обходится без графического адаптера. Для сборки без графических зависимостей с сохранением OPC UA и MCP используйте `--no-default-features --features opcua,mcp`.
+`studio` без аргумента открывает встроенную демонстрационную сцену. На Linux и Windows по умолчанию используется Vulkan, на macOS — Metal. На Linux и Windows OpenGL выбирается в «Настройках» и применяется при следующем запуске. Разово можно указать `studio --backend opengl` или `studio --backend vulkan`. На macOS для явно выбранного Vulkan требуются Vulkan Loader и MoltenVK. Запуск без окна обходится без графического адаптера. Для сборки без графических зависимостей с сохранением OPC UA и MCP используйте `--no-default-features --features opcua,mcp`.
 
 В прогоне с `divert-first.json` стартовая коробка проходит через боковой отвод. Счётчик `side_exit.count` в итоговом JSON равен 1.
 

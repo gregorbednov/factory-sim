@@ -48,7 +48,10 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, ValueEnum, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Backend {
+    #[cfg(target_os = "macos")]
     #[default]
+    Metal,
+    #[cfg_attr(not(target_os = "macos"), default)]
     Vulkan,
     #[cfg(not(target_os = "macos"))]
     #[value(name = "opengl")]
@@ -58,6 +61,8 @@ pub enum Backend {
 impl Backend {
     fn label(self) -> &'static str {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Metal => "Metal",
             Self::Vulkan => "Vulkan",
             #[cfg(not(target_os = "macos"))]
             Self::OpenGl => "OpenGL",
@@ -66,6 +71,8 @@ impl Backend {
 
     fn flags(self) -> wgpu::Backends {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Metal => wgpu::Backends::METAL,
             Self::Vulkan => wgpu::Backends::VULKAN,
             #[cfg(not(target_os = "macos"))]
             Self::OpenGl => wgpu::Backends::GL,

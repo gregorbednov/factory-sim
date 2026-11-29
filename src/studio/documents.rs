@@ -253,6 +253,8 @@ impl Window {
                     self.config.backend.label(),
                     self.config.gpu
                 ));
+                #[cfg(target_os = "macos")]
+                ui.radio_value(&mut settings.backend, Backend::Metal, "Metal");
                 ui.radio_value(&mut settings.backend, Backend::Vulkan, "Vulkan");
                 #[cfg(not(target_os = "macos"))]
                 ui.radio_value(&mut settings.backend, Backend::OpenGl, "OpenGL");

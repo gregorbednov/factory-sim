@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, feature = "desktop-package"), windows_subsystem = "windows")]
+
 mod des;
 mod des_cli;
 mod examples;
@@ -133,6 +135,10 @@ struct PhysicalRun {
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    #[cfg(feature = "desktop-package")]
+    if std::env::args_os().len() == 1 {
+        return studio::open(None, None, None, false);
+    }
     match Cli::parse().command {
         #[cfg(feature = "studio")]
         Commands::Studio {
