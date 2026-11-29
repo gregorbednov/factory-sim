@@ -1018,8 +1018,6 @@ impl Project {
         }
         self.pipes.retain(|pipe| pipe.from != id && pipe.to != id);
         self.process_diagram.remove_part(id, &self.pipes);
-        self.automation_loops
-            .retain(|circuit| !circuit.uses_part(id));
         for variant in self.diagram_variants.values_mut() {
             variant.sheet.remove_part(id, &self.pipes);
         }

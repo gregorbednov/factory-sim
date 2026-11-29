@@ -3,6 +3,7 @@ use crate::project::diagram::{AutomationFunction, AutomationLoop, MeasurementPoi
 
 const INK: Color32 = Color32::BLACK;
 const PAPER: Color32 = Color32::WHITE;
+const BROKEN: Color32 = Color32::from_rgb(170, 31, 33);
 const SYMBOL_RADIUS: f32 = 19.0;
 const SIGNAL: Stroke = Stroke {
     width: 0.85,
@@ -104,8 +105,19 @@ impl Page {
                 15.0,
             );
         }
+        let tags = project.tags();
         for circuit in &project.automation_loops {
-            self.draw_loop(painter, canvas, circuit, view, layout, routes);
+            self.draw_loop(
+                painter,
+                canvas,
+                circuit,
+                view,
+                layout,
+                routes,
+                tags.contains_key(&circuit.measurement.tag),
+                tags.contains_key(circuit.target_tag()),
+                language,
+            );
         }
 
         let heading = if expanded {
@@ -137,6 +149,15 @@ impl Page {
                     command_tag,
                     format!(
                         "{} {} °C",
+                        language.text("Working maximum"),
+                        circuit.measurement.working_max
+                    ),
+                ),
+                AutomationFunction::LevelControl { command_tag } => (
+                    "Level control",
+                    command_tag,
+                    format!(
+                        "{} {}%",
                         language.text("Working maximum"),
                         circuit.measurement.working_max
                     ),
@@ -186,7 +207,12 @@ impl Page {
                 canvas,
                 pos2(right, y),
                 Align2::RIGHT_TOP,
-                detail,
+                if tags.contains_key(&circuit.measurement.tag) && tags.contains_key(target.as_str())
+                {
+                    detail
+                } else {
+                    language.text("Binding lost").to_owned()
+                },
                 12.5,
             );
             line(
@@ -257,7 +283,13 @@ impl Page {
         view: SpdsView,
         layout: &BTreeMap<&str, Pos2>,
         routes: &[Route<'_>],
+        measurement_bound: bool,
+        target_bound: bool,
+        language: Language,
     ) {
+        if !measurement_bound {
+            return;
+        }
         let Some((owner, _)) = circuit.measurement.tag.split_once('.') else {
             return;
         };
@@ -273,6 +305,7 @@ impl Page {
         };
         let (field, function, high, unit) = match circuit.function {
             AutomationFunction::TemperatureControl { .. } => ("TT", "TC", false, "°C"),
+            AutomationFunction::LevelControl { .. } => ("LT", "LC", false, "%"),
             AutomationFunction::HighLevelAlarm { .. } => ("LT", "LA", true, "%"),
         };
         let expand = view == SpdsView::Expanded;
@@ -338,10 +371,31 @@ impl Page {
                 13.0,
             );
         }
-        if let AutomationFunction::TemperatureControl { ref command_tag } = circuit.function
-            && let Some((part, _)) = command_tag.split_once('.')
-            && let Some(&valve) = layout.get(part)
-        {
+        let center = if expand { controller } else { instrument };
+        if let Some(command_tag) = circuit.command_tag() {
+            let Some(&valve) = command_tag
+                .split_once('.')
+                .filter(|_| target_bound)
+                .and_then(|(part, _)| layout.get(part))
+            else {
+                let start = center + vec2(0.0, SYMBOL_RADIUS);
+                let end = start + vec2(0.0, 17.0);
+                let stroke = Stroke::new(1.6, BROKEN);
+                painter.line_segment([canvas.point(start), canvas.point(end)], stroke);
+                for x in [-5.0, 5.0] {
+                    let gap = vec2(x, 5.0);
+                    painter
+                        .line_segment([canvas.point(end - gap), canvas.point(end + gap)], stroke);
+                }
+                painter.text(
+                    canvas.point(end + vec2(-10.0, 0.0)),
+                    Align2::RIGHT_CENTER,
+                    format!("{} · {command_tag}", language.text("Binding lost")),
+                    FontId::proportional((13.0 * canvas.scale).max(7.0)),
+                    BROKEN,
+                );
+                return;
+            };
             let drive = valve - vec2(0.0, 33.0);
             let radius = 9.0;
             painter.circle(
@@ -363,7 +417,6 @@ impl Page {
                 },
                 13.0,
             );
-            let center = if expand { controller } else { instrument };
             let altitude = if expand {
                 self.plc_top + 78.0
             } else {
