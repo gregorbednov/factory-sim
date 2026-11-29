@@ -21,7 +21,7 @@ fi
 cargo build --locked --release --lib --target "$wasm_target" --no-default-features --features web
 mkdir -p -- "$output/app/pkg" "$output/app/production-examples"
 cp -- web/index.html web/site.css web/tokens.css web/base.css "$output/"
-cp -R -- web/assets web/app web/demo "$output/"
+cp -R -- web/assets web/app web/demo web/nixos "$output/"
 cp -- examples/des-assembly.json "$output/app/production-examples/"
 cp -- examples/des-line.json "$output/app/production-examples/example.json"
 cp -- examples/handoff-des.json examples/handoff-scene.json examples/handoff-late-script.json \

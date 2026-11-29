@@ -1,11 +1,13 @@
 const repository = "gregorbednov/factory-sim";
 const platforms = [
   { file: "Windows-x64.exe", os: "Windows", arch: "x64", label: "Windows x64" },
-  { file: "Linux-x64.AppImage", os: "Linux", arch: "x64", label: "Linux x64" },
-  { file: "Linux-arm64.AppImage", os: "Linux", arch: "arm64", label: "Linux ARM64" },
+  { file: "Linux-x64.AppImage", os: "Linux", arch: "x64", label: "Linux x64 (AppImage)" },
+  { file: "Linux-arm64.AppImage", os: "Linux", arch: "arm64", label: "Linux ARM64 (AppImage)" },
   { file: "macOS-arm64.dmg", os: "macOS", arch: "arm64", label: "Mac · Apple Silicon" },
   { file: "macOS-x64.dmg", os: "macOS", arch: "x64", label: "Mac · Intel" },
 ];
+
+const nixos = { os: "NixOS", label: "Установка на NixOS", url: "./nixos/" };
 
 async function detectPlatform() {
   const hints = navigator.userAgentData;
@@ -13,6 +15,8 @@ async function detectPlatform() {
   const platform = hints?.platform || navigator.platform;
   if (hints?.mobile || /Android|iPhone|iPad|iPod|CrOS/i.test(ua)
       || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) return {};
+
+  if (/\bNixOS\b/i.test(platform + " " + ua)) return { os: "NixOS" };
 
   const os = /Mac/i.test(platform) ? "macOS" : /Win/i.test(platform) ? "Windows"
     : /Linux/i.test(platform) ? "Linux" : null;
@@ -45,7 +49,7 @@ async function latestPackages() {
 }
 
 function addPicker(link, packages, detected) {
-  const recommended = packages.find(item => item.os === detected.os && item.arch === detected.arch);
+  const recommended = detected.os === "NixOS" ? nixos : packages.find(item => item.os === detected.os && item.arch === detected.arch);
   const group = document.createElement("div");
   group.className = "download-control";
   link.replaceWith(group);
@@ -54,21 +58,27 @@ function addPicker(link, packages, detected) {
   const caption = summary.querySelector("span");
   if (recommended) {
     link.href = recommended.url;
-    link.textContent = "Скачать для " + recommended.os;
+    link.dataset.platform = recommended.os;
+    link.textContent = recommended === nixos ? nixos.label : "Скачать для " + recommended.os;
+    if (recommended.os === "Linux") link.append(" (AppImage)");
     link.title = recommended.label;
+  }
+  if (recommended || !packages.length) {
     group.append(link);
     caption.textContent = "Выбрать другую платформу";
     caption.className = "visually-hidden";
     summary.title = caption.textContent;
   } else if (detected.os === "macOS") {
+    summary.dataset.platform = "macOS";
     caption.textContent = "Скачать для macOS";
   }
 
   const list = picker.querySelector("ul");
   const first = packages.filter(item => item.os === detected.os);
-  for (const item of [...first, ...packages.filter(item => item.os !== detected.os)]) {
+  for (const item of [...first, ...packages.filter(item => item.os !== detected.os), nixos]) {
     const option = document.createElement("a");
     option.href = item.url;
+    option.dataset.platform = item.os;
     option.textContent = item.label;
     const row = document.createElement("li");
     row.append(option);
@@ -86,8 +96,6 @@ function addPicker(link, packages, detected) {
   });
 }
 
-// Keep the ordinary latest-release links when GitHub is unavailable.
+// The NixOS guide is local and is available even if the release API fails.
 const [packages, detected] = await Promise.all([latestPackages().catch(() => []), detectPlatform()]);
-if (packages.length) {
-  for (const link of document.querySelectorAll("[data-desktop-download]")) addPicker(link, packages, detected);
-}
+for (const link of document.querySelectorAll("[data-desktop-download]")) addPicker(link, packages, detected);

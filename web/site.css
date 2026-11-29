@@ -78,7 +78,21 @@ header.masthead { border-top: 0; }
   background: var(--color-paper-3);
   border: var(--rule-bar) solid var(--color-accent);
 }
-.platform-list a { display: block; padding: .5rem .65rem; text-decoration: none; }
+/* Platform marks from Simple Icons 10.0.0 (CC0). */
+[data-platform="Windows"] { --platform-icon: url("./assets/platforms/windows11.svg"); }
+[data-platform="Linux"] { --platform-icon: url("./assets/platforms/linux.svg"); }
+[data-platform="macOS"] { --platform-icon: url("./assets/platforms/apple.svg"); }
+[data-platform="NixOS"] { --platform-icon: url("./assets/platforms/nixos.svg"); }
+[data-platform] { gap: var(--space-xs); }
+[data-platform]::before {
+  content: "";
+  flex: 0 0 1.15rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  background: currentColor;
+  mask: var(--platform-icon) center / contain no-repeat;
+}
+.platform-list a { display: flex; align-items: center; padding: .5rem .65rem; text-decoration: none; }
 .platform-list a:hover, .platform-list a:focus-visible { color: var(--color-accent); text-decoration: underline; }
 .button:active { transform: translateY(1px); }
 .hero-figure { margin: 0; border: var(--rule-bar) solid var(--color-ink); background: var(--scene-background); color: var(--color-paper); }
@@ -134,4 +148,16 @@ header.masthead { border-top: 0; }
   .routes dl { grid-template-columns: minmax(0, 1fr); }
   .routes dl div { padding-inline: .6rem; }
   .routes dl div + div { border-left: 0; border-top: var(--rule-hair) solid var(--color-rule); }
+}
+
+.install-guide { max-width: 64rem; padding-block: var(--space-2xl); }
+.install-guide h1 { font-size: var(--text-section); }
+.install-guide h2 { margin-block: var(--space-xl) var(--space-sm); font-size: var(--text-title); }
+.install-guide p { margin-block: var(--space-md); }
+.install-guide pre {
+  overflow-x: auto;
+  padding: var(--space-md);
+  background: var(--color-paper-3);
+  border-inline-start: var(--rule-bar) solid var(--color-accent);
+  font-size: var(--text-sm);
 }

@@ -28,6 +28,7 @@ python3 -m http.server 8080 --directory target/pages
 | Платформа | Как запустить Factory Sim |
 | --- | --- |
 | Linux x64 и ARM64 (Ubuntu 22.04 или совместимая система) | Выберите `Linux-x64` для Intel/AMD или `Linux-arm64` для 64-битного ARM. Разрешите запуск файла `.AppImage` в его свойствах или выполните `chmod +x`, затем откройте его. |
+| NixOS x86_64 и ARM64 | Добавьте пакет в системную конфигурацию или запустите через флейк. [Инструкция для NixOS](https://gregorbednov.github.io/factory-sim/nixos/). |
 | Windows x64 | Запустите установщик `.exe`. После установки откройте Factory Sim из меню «Пуск». |
 | macOS 13 и новее | Выберите `macOS-arm64` для Apple Silicon или `macOS-x64` для Intel. Откройте `.dmg` и перетащите Factory Sim в Applications. |
 

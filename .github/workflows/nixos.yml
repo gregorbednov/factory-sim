@@ -1,0 +1,39 @@
+name: NixOS package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - '*.nix'
+      - flake.lock
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - examples/**
+      - packaging/factory-sim.svg
+      - .github/workflows/nixos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: NixOS · ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: cachix/install-nix-action@v32.1.0
+      - name: Build and run Factory Sim
+        run: |
+          nix build --print-build-logs .#factory-sim
+          result/bin/factory-sim examples

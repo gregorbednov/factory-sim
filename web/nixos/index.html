@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Установка на NixOS · Factory Sim</title>
+  <link rel="stylesheet" href="../assets/fonts/fonts.css">
+  <link rel="stylesheet" href="../site.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="container masthead-inner">
+      <a class="wordmark" href="../" aria-label="Factory Sim, главная">Factory Sim</a>
+      <a href="../">На главную</a>
+    </div>
+  </header>
+  <main class="container install-guide">
+    <h1>Установка на NixOS</h1>
+    <p>Пакет <code>factory-sim</code> собирается из исходников для x86_64 и ARM64. Nix выбирает архитектуру компьютера автоматически.</p>
+    <h2>Запустить через флейк</h2>
+    <pre><code>nix --extra-experimental-features 'nix-command flakes' run github:gregorbednov/factory-sim#factory-sim</code></pre>
+    <h2>Добавить в системный флейк</h2>
+    <p>Для системного флейка включите <code>nix-command</code> и <code>flakes</code> в настройке <code>nix.settings.experimental-features</code>, если они ещё не включены.</p>
+    <p>В <code>flake.nix</code> добавьте Factory Sim в <code>inputs</code>. В функции <code>outputs</code> примите аргумент <code>factory-sim</code> и передайте его в <code>specialArgs</code> вашей конфигурации <code>nixosSystem</code>.</p>
+    <pre><code># В inputs
+factory-sim.url = "github:gregorbednov/factory-sim";
+
+# В аргументах nixpkgs.lib.nixosSystem
+specialArgs = { inherit factory-sim; };</code></pre>
+    <p>В <code>configuration.nix</code> добавьте аргумент <code>factory-sim</code> и включите пакет в список системных программ.</p>
+    <pre><code>{ pkgs, factory-sim, ... }:
+{
+  environment.systemPackages = [
+    factory-sim.packages.${pkgs.stdenv.hostPlatform.system}.factory-sim
+  ];
+}</code></pre>
+    <p>Из каталога системного флейка примените изменения. Вместо <code>my-host</code> подставьте имя своей конфигурации из <code>nixosConfigurations</code>.</p>
+    <pre><code>sudo nixos-rebuild switch --flake .#my-host</code></pre>
+    <h2>Установить через configuration.nix без флейков</h2>
+    <p>Включите пакет в <code>environment.systemPackages</code>. Для фиксации версии замените <code>refs/heads/main</code> в URL на хеш нужного коммита с поддержкой Nix.</p>
+    <pre><code>{ pkgs, ... }:
+let
+  source = builtins.fetchTarball
+    "https://github.com/gregorbednov/factory-sim/archive/refs/heads/main.tar.gz";
+in {
+  environment.systemPackages = [
+    (import source { system = pkgs.stdenv.hostPlatform.system; })
+  ];
+}</code></pre>
+    <pre><code>sudo nixos-rebuild switch</code></pre>
+    <p>После установки откройте Factory Sim в меню приложений или выполните <code>factory-sim</code>.</p>
+  </main>
+</body>
+</html>
