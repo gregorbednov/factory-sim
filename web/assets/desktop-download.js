@@ -35,8 +35,8 @@ async function detectPlatform() {
   return { os };
 }
 
-async function latestPackages() {
-  const response = await fetch("https://api.github.com/repos/" + repository + "/releases/latest", {
+async function releasePackages(url) {
+  const response = await fetch(url, {
     credentials: "omit",
   });
   if (!response.ok) return [];
@@ -97,5 +97,13 @@ function addPicker(link, packages, detected) {
 }
 
 // The NixOS guide is local and is available even if the release API fails.
-const [packages, detected] = await Promise.all([latestPackages().catch(() => []), detectPlatform()]);
+async function latestPackages() {
+  for (const url of ["https://api.github.com/repos/" + repository + "/releases/latest", "./assets/desktop-release.json"]) {
+    const packages = await releasePackages(url).catch(() => []);
+    if (packages.length) return packages;
+  }
+  return [];
+}
+
+const [packages, detected] = await Promise.all([latestPackages(), detectPlatform()]);
 for (const link of document.querySelectorAll("[data-desktop-download]")) addPicker(link, packages, detected);

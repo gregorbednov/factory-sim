@@ -40,6 +40,14 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: stable
         run: scripts/build-web.sh target/pages
+      - name: Save public installer links for the offline API fallback
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+              --jq '{tag_name, assets: [.assets[] | {name, state, browser_download_url}]}' > "$RUNNER_TEMP/desktop-release.json"; then
+            cp "$RUNNER_TEMP/desktop-release.json" target/pages/assets/desktop-release.json
+          fi
       - uses: actions/configure-pages@v5
         if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v3
