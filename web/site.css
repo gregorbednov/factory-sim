@@ -33,20 +33,26 @@ header.masthead { border-top: 0; }
 .hero h1 { font-size: clamp(2.5rem, 5.2vw, 4.75rem); max-width: 12ch; }
 .intro-copy { min-width: 0; }
 .lead { margin-top: var(--space-lg); max-width: 34ch; }
+.launch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-top: var(--space-xl);
+}
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 3.125rem;
-  margin-top: var(--space-xl);
-  padding: .65rem 1.1rem;
+  padding: .65rem .875rem;
   background: var(--color-accent);
   border: var(--rule-bar) solid var(--color-accent);
   color: var(--color-accent-ink);
   font-weight: 800;
   text-decoration: none;
 }
-.button:hover { background: var(--color-ink); border-color: var(--color-ink); }
+.button-secondary { background: transparent; color: var(--color-accent); }
+.button:hover { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-accent-ink); }
 .button:active { transform: translateY(1px); }
 .hero-figure { margin: 0; border: var(--rule-bar) solid var(--color-ink); background: var(--scene-background); color: var(--color-paper); }
 .hero-figure img { width: 100%; aspect-ratio: 1.24; object-fit: cover; }
