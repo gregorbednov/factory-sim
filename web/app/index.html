@@ -29,6 +29,7 @@
         <button id="new" type="button">Создать проект</button>
         <button id="open" type="button" aria-keyshortcuts="Control+O Meta+O">Открыть проект <kbd>Ctrl+O</kbd></button>
         <button id="save-as" type="button" aria-keyshortcuts="Control+Shift+S Meta+Shift+S">Сохранить проект как… <kbd>Ctrl+Shift+S</kbd></button>
+        <button id="instructor-settings" type="button">Режим преподавателя</button>
         <button id="close-project" type="button">Закрыть проект</button>
       </div>
     </details>
@@ -409,6 +410,21 @@
       <div class="dialog-actions">
         <button id="reset-view" type="button" disabled>Сбросить вид</button>
         <button autofocus>Закрыть</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="instructor-dialog" aria-labelledby="instructor-title">
+    <form method="dialog">
+      <h2 id="instructor-title">Режим преподавателя</h2>
+      <fieldset>
+        <legend>Скрывать при следующем открытии проекта</legend>
+        <label><input type="checkbox" id="instructor-hide-fault-settings"> Настройки отказов</label>
+        <label><input type="checkbox" id="instructor-hide-scene"> Дерево сцены</label>
+        <label><input type="checkbox" id="instructor-hide-inspector"> Свойства и теги</label>
+      </fieldset>
+      <div class="dialog-actions">
+        <button value="show-all">Показать всё сейчас</button>
+        <button value="apply" autofocus>Готово</button>
       </div>
     </form>
   </dialog>

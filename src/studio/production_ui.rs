@@ -50,7 +50,10 @@ pub(super) fn filtered_product_picker(
             if let Some(label) = none {
                 ui.selectable_value(id, None, language.text(label));
             }
-            for (key, spec) in BOXES.iter().filter(|(key, _)| include(key)) {
+            for (key, spec) in BOXES
+                .iter()
+                .filter(|(key, _)| include(key) && !products.contains_key(*key))
+            {
                 ui.selectable_value(id, Some((*key).into()), language.text(spec.name));
             }
             for (key, product) in products.iter().filter(|(key, _)| include(key)) {

@@ -17,6 +17,25 @@ impl Language {
         }
 
         match label {
+            "Instructor mode" => "Режим преподавателя",
+            "Hide when reopening this project" => "Скрывать при следующем открытии проекта",
+            "Fault settings" => "Настройки отказов",
+            "Show fault settings" => "Показать настройки отказов",
+            "Scene tree" => "Дерево сцены",
+            "Show everything now" => "Показать всё сейчас",
+            "Configure signal fault" => "Настроить отказ сигнала",
+            "Active signal fault" => "Активный отказ сигнала",
+            "Always on" => "Всегда включён",
+            "Always off" => "Всегда выключен",
+            "Fixed value" => "Фиксированное значение",
+            "Measurement or setpoint offset" => "Смещение показания или уставки",
+            "Intermittent replacement" => "Периодическая подмена",
+            "Replacement signal value" => "Значение подмены",
+            "Offset in signal units" => "Смещение в единицах сигнала",
+            "Period in ticks (120/s)" => "Период в тактах (120/с)",
+            "Active ticks in each period" => "Тактов подмены за период",
+            "Apply fault" => "Применить отказ",
+            "Clear fault" => "Снять отказ",
             "Update available" => "Доступно обновление",
             "Installed version" => "Установлена версия",
             "What’s new" => "Что нового",
@@ -518,6 +537,11 @@ impl Language {
             "Create variant" => "Создать вариант",
             "Manage variant…" => "Управление вариантом…",
             "Rename variant" => "Переименовать вариант",
+            "Rename tag…" => "Переименовать тег…",
+            "Rename tag" => "Переименовать тег",
+            "Tag display name" => "Отображаемое имя тега",
+            "Restore default tag name" => "Вернуть стандартное имя",
+            "Save tag name" => "Сохранить имя",
             "Delete variant…" => "Удалить вариант…",
             "Confirm variant deletion" => "Подтвердить удаление варианта",
             "Synchronize control links" => "Синхронизировать связи управления",
@@ -977,6 +1001,79 @@ impl Language {
             "Fence panel" => "Секция ограждения",
             "Safety door" => "Защитная дверь",
             "Turntable" => "Поворотный стол",
+            "Catalog equipment" => "Оборудование каталога",
+            "Inspect, lift, palletize and store loads" => {
+                "Осмотр, подъём, укладка на паллету и хранение грузов"
+            }
+            "RFID reader" => "RFID-считыватель",
+            "Machine vision sensor" => "Датчик машинного зрения",
+            "Incremental encoder" => "Инкрементальный энкодер",
+            "Elevator" => "Лифт",
+            "Palletizer" => "Паллетайзер",
+            "Stacker crane and rack" => "Складской кран со стеллажом",
+            "Pallet" => "Паллета",
+            "Aim the antenna along local +X at the path of tagged loads." => {
+                "Направьте антенну локальной осью +X на путь грузов с метками."
+            }
+            "Aim local +X at the inspection zone with a clear line of sight." => {
+                "Направьте локальную ось +X в зону осмотра без препятствий."
+            }
+            "Place the encoder beside a belt or driven roller conveyor." => {
+                "Установите энкодер рядом с ленточным или приводным роликовым конвейером."
+            }
+            "Align conveyors with the platform at the required elevations." => {
+                "Совместите конвейеры с платформой на нужных отметках высоты."
+            }
+            "Feed boxes on the negative local X side and place a pallet on the positive side." => {
+                "Подавайте коробки со стороны локальной −X, паллету поставьте со стороны +X."
+            }
+            "Place a load on the exchange deck beside the carriage rail. Rack slots are numbered from the lower left." => {
+                "Поставьте груз на площадку обмена у рельса каретки. Нумерация ячеек начинается с нижней левой."
+            }
+            "RFID tag present" => "RFID-метка в поле антенны",
+            "RFID identifier" => "Идентификатор RFID-метки",
+            "RFID memory word" => "Слово памяти RFID",
+            "RFID word to write" => "Слово для записи в RFID",
+            "Write RFID memory" => "Записать в память RFID",
+            "RFID write succeeded" => "Запись RFID успешна",
+            "Vision item present" => "Изделие в зоне осмотра",
+            "Vision product class" => "Класс изделия",
+            "Vision depth (m)" => "Длина изделия (м)",
+            "Vision height (m)" => "Высота изделия (м)",
+            "Vision width (m)" => "Ширина изделия (м)",
+            "Vision reject detected" => "Обнаружен брак",
+            "Zero encoder" => "Обнулить энкодер",
+            "Encoder mounted" => "Энкодер связан с конвейером",
+            "Encoder count" => "Счётчик энкодера",
+            "Encoder channel A" => "Канал A энкодера",
+            "Encoder channel B" => "Канал B энкодера",
+            "Encoder speed (m/s)" => "Скорость по энкодеру (м/с)",
+            "Lift setpoint (m)" => "Уставка подъёма (м)",
+            "Lift rollers forward" => "Ролики лифта вперёд",
+            "Lift rollers reverse" => "Ролики лифта назад",
+            "Lift elevation (m)" => "Высота платформы (м)",
+            "Lift at lower limit" => "Лифт в нижнем положении",
+            "Lift at upper limit" => "Лифт в верхнем положении",
+            "Lift moving" => "Лифт движется",
+            "Lift load present" => "Груз на платформе лифта",
+            "Place next box" => "Уложить следующую коробку",
+            "Discharge pallet" => "Вывести паллету",
+            "Pallet present" => "Паллета на платформе",
+            "Palletizer box present" => "Коробка на входе укладчика",
+            "Palletizer busy" => "Укладчик занят",
+            "Palletizer blocked" => "Укладка заблокирована",
+            "Pallet loaded" => "Паллета заполнена",
+            "Boxes on pallet" => "Коробок на паллете",
+            "Rack slot" => "Номер ячейки стеллажа",
+            "Store rack load" => "Убрать груз в ячейку",
+            "Retrieve rack load" => "Выдать груз из ячейки",
+            "Exchange deck occupied" => "Площадка обмена занята",
+            "Selected rack slot occupied" => "Выбранная ячейка занята",
+            "Stacker crane busy" => "Складской кран занят",
+            "Stacker crane blocked" => "Складской кран заблокирован",
+            "Crane carriage X (m)" => "Координата каретки X (м)",
+            "Crane carriage Y (m)" => "Высота каретки Y (м)",
+            "Crane fork Z (m)" => "Координата вил Z (м)",
             "Chain transfer" => "Цепной перегружатель",
             "Standard carton" => "Стандартная картонная коробка",
             "Tall carton" => "Высокая картонная коробка",

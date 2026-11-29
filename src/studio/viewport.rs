@@ -21,6 +21,9 @@ use crate::{
     sim::Snapshot,
 };
 
+#[path = "viewport/catalog.rs"]
+mod catalog;
+
 #[path = "thumbnail.rs"]
 mod thumbnail;
 
@@ -253,6 +256,27 @@ impl<'a> Scene<'a> {
                         0.0,
                         selected,
                     ));
+                return;
+            }
+            if id == crate::production::catalog::PALLET_PRODUCT {
+                for side in [-1.0, 0.0, 1.0] {
+                    self.block(
+                        position + rotation * (size * Vec3::new(0.0, -0.04, side * 0.40)),
+                        size * Vec3::new(1.0, 0.66, 0.17),
+                        rotation,
+                        color.gamma_multiply(0.75),
+                        selected,
+                    );
+                }
+                for board in -2..=2 {
+                    self.block(
+                        position + rotation * (size * Vec3::new(board as f32 * 0.20, 0.36, 0.0)),
+                        size * Vec3::new(0.17, 0.28, 1.0),
+                        rotation,
+                        color,
+                        selected,
+                    );
+                }
                 return;
             }
             if spec.liquid_capacity_l.is_some() {
@@ -1028,7 +1052,7 @@ impl<'a> Scene<'a> {
                         let mask = match snapshot
                             .tags
                             .get(&format!("{}.mask", part.id))
-                            .map(|tag| tag.value)
+                            .map(|tag| tag.physical_value())
                         {
                             Some(Value::Int(bits)) if !preview => bits,
                             _ => 0,
@@ -1089,6 +1113,9 @@ impl<'a> Scene<'a> {
                                 POLYMER,
                             );
                         }
+                    }
+                    RfidReader | VisionSensor | Encoder | Elevator | Palletizer | StackerCrane => {
+                        catalog::render(self, part, snapshot, preview, highlight);
                     }
                     Fence | SafetyDoor => {
                         let angle = if equipment == SafetyDoor {
@@ -1547,7 +1574,7 @@ impl<'a> Scene<'a> {
                     if snapshot
                         .tags
                         .get(&format!("{}.failed", part.id))
-                        .is_some_and(|state| state.value == Value::Bool(true))
+                        .is_some_and(|state| state.physical_value() == Value::Bool(true))
                     {
                         Color32::from_rgb(221, 72, 48)
                     } else if snapshot.running && water_flow(part, snapshot) > 0.0 {
@@ -1563,7 +1590,7 @@ impl<'a> Scene<'a> {
                 let opening = match snapshot
                     .tags
                     .get(&format!("{}.opening_pct", part.id))
-                    .map(|state| state.value)
+                    .map(|state| state.physical_value())
                 {
                     Some(Value::Float(opening)) => opening / 100.0,
                     _ => 0.0,
@@ -1780,7 +1807,7 @@ impl<'a> Scene<'a> {
                     match snapshot
                         .tags
                         .get(&format!("{}.level_pct", part.id))
-                        .map(|state| state.value)
+                        .map(|state| state.physical_value())
                     {
                         Some(Value::Float(level)) => level / 100.0,
                         _ => initial_level,
@@ -1805,7 +1832,7 @@ impl<'a> Scene<'a> {
                 let feed_l_s = match snapshot
                     .tags
                     .get(&format!("{}.feed_l_s", part.id))
-                    .map(|state| state.value)
+                    .map(|state| state.physical_value())
                 {
                     Some(Value::Float(rate)) => rate,
                     _ => 0.0,
@@ -2088,7 +2115,7 @@ fn water_number(part: &Part, snapshot: &Snapshot, role: &str) -> f32 {
     match snapshot
         .tags
         .get(&format!("{}.{}", part.id, role))
-        .map(|state| state.value)
+        .map(|state| state.physical_value())
     {
         Some(Value::Float(value)) => value,
         _ => 0.0,
@@ -2504,7 +2531,7 @@ pub fn float(snapshot: &Snapshot, id: &str, role: &str) -> f32 {
     match snapshot
         .tags
         .get(&format!("{id}.{role}"))
-        .map(|tag| tag.value)
+        .map(|tag| tag.physical_value())
     {
         Some(Value::Float(value)) => value,
         _ => 0.0,
@@ -2515,7 +2542,7 @@ fn flag(snapshot: &Snapshot, id: &str, role: &str) -> bool {
     snapshot
         .tags
         .get(&format!("{id}.{role}"))
-        .is_some_and(|tag| tag.value == Value::Bool(true))
+        .is_some_and(|tag| tag.physical_value() == Value::Bool(true))
 }
 
 #[cfg(test)]

@@ -209,6 +209,18 @@ pub(super) fn properties(
                 scale_capacity,
             } => {
                 changed |= dimensions(ui, size, 0.02..=1000.0);
+                let installation = match equipment {
+                    Equipment::RfidReader => Some("Aim the antenna along local +X at the path of tagged loads."),
+                    Equipment::VisionSensor => Some("Aim local +X at the inspection zone with a clear line of sight."),
+                    Equipment::Encoder => Some("Place the encoder beside a belt or driven roller conveyor."),
+                    Equipment::Elevator => Some("Align conveyors with the platform at the required elevations."),
+                    Equipment::Palletizer => Some("Feed boxes on the negative local X side and place a pallet on the positive side."),
+                    Equipment::StackerCrane => Some("Place a load on the exchange deck beside the carriage rail. Rack slots are numbered from the lower left."),
+                    _ => None,
+                };
+                if let Some(installation) = installation {
+                    ui.label(language.text(installation));
+                }
                 if *equipment == Equipment::Scale {
                     ui.horizontal(|ui| {
                         changed |= ui
@@ -850,17 +862,101 @@ fn pipe_port(
     None
 }
 
-pub(super) fn tag_label<'a>(language: Language, project: &'a Project, tag: &'a Tag) -> &'a str {
-    project.tag_names.get(&tag.id).map_or_else(
-        || {
-            language.text(
-                tag.name
-                    .rsplit_once(" · ")
-                    .map_or(&tag.name, |(_, role)| role),
-            )
-        },
+pub(super) enum TagNameAction {
+    Rename(TagRename),
+    RestoreDefault(String),
+}
+
+pub(super) struct TagRename {
+    id: String,
+    name: String,
+    focus: bool,
+}
+
+pub(super) fn named_tag(
+    ui: &mut Ui,
+    language: Language,
+    project: &Project,
+    tag: &Tag,
+    include_part: bool,
+) -> Option<TagNameAction> {
+    let custom = project.tag_names.get(&tag.id);
+    let parts = tag.name.rsplit_once(" · ");
+    let label = custom.map_or_else(
+        || language.text(parts.map_or(tag.name.as_str(), |(_, role)| role)),
         String::as_str,
-    )
+    );
+    let text = match parts {
+        Some((part, _)) if include_part && custom.is_none() => format!("{part} · {label}"),
+        _ => label.to_owned(),
+    };
+    let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+    let mut action = None;
+    response.context_menu(|ui| {
+        if ui.button(language.text("Rename tag…")).clicked() {
+            action = Some(TagNameAction::Rename(TagRename {
+                id: tag.id.clone(),
+                name: label.to_owned(),
+                focus: true,
+            }));
+            ui.close();
+        }
+        if custom.is_some()
+            && ui
+                .button(language.text("Restore default tag name"))
+                .clicked()
+        {
+            action = Some(TagNameAction::RestoreDefault(tag.id.clone()));
+            ui.close();
+        }
+    });
+    response.on_hover_ui(|ui| {
+        ui.set_max_width(320.0);
+        ui.monospace(&tag.id);
+        let (first, second) = match language {
+            Language::Russian => (tag.description.ru, tag.description.en),
+            Language::English => (tag.description.en, tag.description.ru),
+        };
+        ui.label(first);
+        ui.label(second);
+    });
+    action
+}
+
+pub(super) fn rename_tag_dialog(
+    ctx: &egui::Context,
+    language: Language,
+    pending: &mut Option<TagRename>,
+) -> Option<(String, String)> {
+    let draft = pending.as_mut()?;
+    let response = egui::Modal::new(egui::Id::unique("rename-tag")).show(ctx, |ui| {
+        ui.heading(language.text("Rename tag"));
+        ui.monospace(&draft.id);
+        ui.label(language.text("Tag display name"));
+        let field = ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(260.0));
+        if std::mem::take(&mut draft.focus) {
+            field.request_focus();
+        }
+        let enter = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        let valid = !draft.name.trim().is_empty();
+        ui.horizontal(|ui| {
+            let save = ui
+                .add_enabled(valid, egui::Button::new(language.text("Save tag name")))
+                .clicked();
+            let cancel = ui.button(language.text("Cancel")).clicked();
+            (save || (valid && enter), cancel)
+        })
+        .inner
+    });
+    let (save, cancel) = response.inner;
+    if save {
+        let draft = pending.take().unwrap();
+        return Some((draft.id, draft.name));
+    }
+    if cancel || response.should_close() {
+        *pending = None;
+    }
+    None
 }
 
 pub(super) fn tag_input(ui: &mut Ui, tag: &Tag, value: &mut Value) {

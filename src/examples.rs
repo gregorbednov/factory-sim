@@ -29,6 +29,11 @@ pub const PROJECTS: &[Example] = &[
         json: include_str!("../examples/sorting.json"),
     },
     Example {
+        id: "catalog-devices",
+        title: "Catalog equipment",
+        json: include_str!("../examples/catalog-devices.json"),
+    },
+    Example {
         id: "flow-alignment",
         title: "Flow alignment",
         json: include_str!("../examples/flow-alignment.json"),
@@ -66,6 +71,7 @@ pub fn project_description(id: &str) -> &'static str {
         "production-cell" => "Machining, inspection and robot sorting",
         "handoff-scene" => "Material handoff between two machines",
         "sorting" => "Conveyors, sensors and parcel sorting",
+        "catalog-devices" => "Inspect, lift, palletize and store loads",
         "flow-alignment" => "Align parts along a conveyor",
         "heated-tank" => "Control water level and temperature",
         "water-treatment-filling" => "Treat, heat and bottle water",

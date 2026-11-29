@@ -1,9 +1,12 @@
 pub mod media;
 use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
+mod catalog_tags;
 pub mod diagram;
 pub mod equipment_package;
 mod material;
+pub mod signal_fault;
+mod tag_description;
 
 pub use material::{MaterialTerminal, MaterialTopology};
 
@@ -23,6 +26,38 @@ use crate::production::{self, Emission, Equipment, Machine, Production, Robot, S
 
 pub const SCHEMA_VERSION: u32 = 2;
 pub type CatalogBom = BTreeMap<String, BTreeMap<String, u64>>;
+
+/// Which parts of the editor are initially hidden when a project is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InstructorView {
+    pub hide_fault_settings: bool,
+    pub hide_scene: bool,
+    pub hide_inspector: bool,
+}
+
+impl InstructorView {
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub const SHOW_ALL: Self = Self {
+        hide_fault_settings: false,
+        hide_scene: false,
+        hide_inspector: false,
+    };
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for InstructorView {
+    fn default() -> Self {
+        Self {
+            hide_fault_settings: true,
+            hide_scene: false,
+            hide_inspector: false,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +89,10 @@ pub struct Project {
     pub tag_names: BTreeMap<String, String>,
     #[serde(default)]
     pub initial_commands: BTreeMap<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signal_faults: BTreeMap<String, signal_fault::SignalFault>,
+    #[serde(default, skip_serializing_if = "InstructorView::is_default")]
+    pub instructor_view: InstructorView,
     #[serde(default)]
     pub drivers: Vec<Driver>,
 }
@@ -643,6 +682,7 @@ pub struct Tag {
     pub value_type: ValueType,
     pub default: Value,
     pub range: Option<[f32; 2]>,
+    pub description: tag_description::TagDescription,
 }
 
 impl Tag {
@@ -814,6 +854,8 @@ impl Project {
             active_operations: BTreeMap::new(),
             tag_names: Default::default(),
             initial_commands: Default::default(),
+            signal_faults: Default::default(),
+            instructor_view: Default::default(),
             drivers: Vec::new(),
         }
     }
@@ -994,6 +1036,15 @@ impl Project {
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn replace_part(&mut self, index: usize, part: Part) {
+        self.parts[index] = part;
+        if !self.signal_faults.is_empty() {
+            let tags = self.tags();
+            self.signal_faults.retain(|id, _| tags.contains_key(id));
+        }
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn remove_part(&mut self, id: &str) -> bool {
         let Some(index) = self.parts.iter().position(|part| part.id == id) else {
             return false;
@@ -1039,6 +1090,8 @@ impl Project {
         }
         let prefix = format!("{id}.");
         self.tag_names.retain(|tag, _| !tag.starts_with(&prefix));
+        self.signal_faults
+            .retain(|tag, _| !tag.starts_with(&prefix));
         self.initial_commands
             .retain(|tag, _| !tag.starts_with(&prefix));
         for driver in &mut self.drivers {
@@ -1275,9 +1328,24 @@ impl Project {
         }
     }
 
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn set_tag_name(&mut self, id: &str, name: Option<&str>) -> Result<bool> {
+        let name = name.map(str::trim).filter(|name| !name.is_empty());
+        if self.tag_names.get(id).map(String::as_str) == name {
+            return Ok(false);
+        }
+        ensure!(self.tags().contains_key(id), "unknown tag {id}");
+        if let Some(name) = name {
+            self.tag_names.insert(id.to_owned(), name.to_owned());
+        } else {
+            self.tag_names.remove(id);
+        }
+        Ok(true)
+    }
+
     pub fn tags(&self) -> BTreeMap<String, Tag> {
         let mut result = BTreeMap::new();
-        let mut add = |id: &str, name: &str, direction, default, range| {
+        let mut add = |id: &str, name: &str, direction, default, range, description| {
             let value_type = match default {
                 Value::Bool(_) => ValueType::Bool,
                 Value::Int(_) => ValueType::Int,
@@ -1296,6 +1364,7 @@ impl Project {
                     value_type,
                     default,
                     range,
+                    description,
                 },
             );
         };
@@ -1305,6 +1374,7 @@ impl Project {
             Direction::Sensor,
             Value::Bool(false),
             None,
+            tag_description::describe(None, "running"),
         );
         add(
             "sim.time",
@@ -1312,6 +1382,7 @@ impl Project {
             Direction::Sensor,
             Value::Float(0.0),
             None,
+            tag_description::describe(None, "time"),
         );
         for part in &self.parts {
             let mut role = |id, name, dir, value, range| {
@@ -1321,6 +1392,7 @@ impl Project {
                     dir,
                     value,
                     range,
+                    tag_description::describe(Some(&part.kind), id),
                 )
             };
             use Direction::{Actuator, Sensor};
@@ -1385,6 +1457,19 @@ impl Project {
                     role("count", "Removed", Sensor, Int(0), None);
                 }
                 PartKind::Equipment {
+                    equipment, size, ..
+                } if equipment.is_catalog_device() => {
+                    for tag in catalog_tags::definitions(equipment) {
+                        role(
+                            tag.role,
+                            tag.label,
+                            tag.direction,
+                            tag.default,
+                            tag.range(size),
+                        );
+                    }
+                }
+                PartKind::Equipment {
                     equipment,
                     scale_capacity,
                     ..
@@ -1403,6 +1488,7 @@ impl Project {
                             &["front", "back", "limit_0", "limit_90"],
                         ),
                         ChainTransfer => (&["forward", "reverse", "left", "right"], &["raised"]),
+                        _ => unreachable!("catalog equipment has dedicated tags"),
                     };
                     for &command in commands {
                         role(command, command, Actuator, Bool(false), None);
@@ -1963,7 +2049,10 @@ impl Project {
         ensure!(!self.name.trim().is_empty(), "project name cannot be empty");
         for (id, product) in &self.products {
             ensure!(
-                valid_id(id) && !BOXES.iter().any(|(key, _)| *key == id),
+                valid_id(id)
+                    && !BOXES
+                        .iter()
+                        .any(|(key, _)| *key == id && *key != production::catalog::PALLET_PRODUCT),
                 "invalid or reserved product id {id}"
             );
             product
@@ -2390,6 +2479,14 @@ impl Project {
             ensure!(tag.direction == Direction::Actuator, "{id} is a sensor");
             tag.check(*value)?;
         }
+        for (id, fault) in &self.signal_faults {
+            let tag = tags
+                .get(id)
+                .with_context(|| format!("unknown fault signal {id}"))?;
+            fault
+                .validate(tag)
+                .with_context(|| format!("invalid signal fault for {id}"))?;
+        }
         let mut driver_ids = BTreeSet::new();
         let mut actuator_owners = BTreeSet::new();
         let mut listeners = BTreeSet::new();
@@ -2520,6 +2617,37 @@ fn valid_id(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn instructor_view_round_trips_independently_of_faults() -> anyhow::Result<()> {
+        let mut project = super::Project::demo();
+        assert_eq!(project.instructor_view, super::InstructorView::default());
+        assert!(
+            serde_json::to_value(&project)?
+                .get("instructor_view")
+                .is_none()
+        );
+
+        project.signal_faults.insert(
+            "scanner.detected".into(),
+            super::signal_fault::SignalFault::AlwaysOn,
+        );
+        for view in [
+            super::InstructorView {
+                hide_fault_settings: true,
+                hide_scene: true,
+                hide_inspector: true,
+            },
+            super::InstructorView::SHOW_ALL,
+        ] {
+            project.instructor_view = view;
+            let restored: super::Project = serde_json::from_str(&project.to_json()?)?;
+            restored.validate()?;
+            assert_eq!(restored.instructor_view, view);
+            assert_eq!(restored.signal_faults, project.signal_faults);
+        }
+        Ok(())
+    }
+
     use super::*;
 
     #[test]

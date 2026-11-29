@@ -1,6 +1,7 @@
 mod command_icons;
 mod documents;
 mod editor_ui;
+mod fault_ui;
 mod geometry;
 mod i18n;
 mod inspector;
@@ -41,7 +42,7 @@ use crate::{
     examples,
     history::History,
     product::{self, Product, UpAxis},
-    project::{Direction, Part, PartKind, Pipe, Project, Tag},
+    project::{Direction, InstructorView, Part, PartKind, Pipe, Project, Tag},
     runtime::{Action, Session},
     sim::{HZ, PLAYBACK_SPEEDS, Quality, Snapshot},
 };
@@ -162,7 +163,11 @@ pub fn open(
                 fps_limit,
             };
             Ok(Box::new(documents::Window::new(
-                config, project, path, session, &cc.egui_ctx,
+                config,
+                project,
+                path,
+                session,
+                &cc.egui_ctx,
             )?))
         }),
     )
@@ -564,6 +569,8 @@ struct Studio {
     dialog: Option<Dialog>,
     serial: u64,
     show_tags: bool,
+    show_fault_settings: bool,
+    tag_rename: Option<inspector::TagRename>,
     fps_limit: Option<u32>,
     rates: Rates,
     workspace: Workspace,
@@ -644,6 +651,7 @@ impl Studio {
                 project
                     .production_model
                     .clone_from(&self.project.production_model);
+                project.instructor_view = self.project.instructor_view;
                 self.history_base = project.clone();
                 self.project = project;
                 self.scene_changed = false;
@@ -1117,6 +1125,20 @@ impl Studio {
         }
     }
 
+    fn set_instructor_view(&mut self, view: InstructorView) {
+        if view != self.project.instructor_view {
+            self.project.instructor_view = view;
+            self.history_base.instructor_view = view;
+            self.unsaved = true;
+        }
+    }
+
+    fn show_full_view(&mut self) {
+        self.panels = [PanelVisibility::on_open(InstructorView::SHOW_ALL); 2];
+        self.show_fault_settings = true;
+        self.show_tags = true;
+    }
+
     fn panels(&mut self) -> &mut PanelVisibility {
         &mut self.panels[usize::from(self.workspace == Workspace::ProcessDiagram)]
     }
@@ -1427,6 +1449,10 @@ impl Studio {
             }
         });
         ui.separator();
+        ui.checkbox(
+            &mut self.show_fault_settings,
+            language.text("Show fault settings"),
+        );
         egui::ScrollArea::vertical().show(ui, |ui| {
             if self.show_tags {
                 if self.workspace == Workspace::ProcessDiagram
@@ -1474,7 +1500,7 @@ impl Studio {
                 })
                 .inner
             {
-                self.project.parts[index] = part;
+                self.project.replace_part(index, part);
                 self.edit();
             }
             ui.separator();
@@ -1505,8 +1531,15 @@ impl Studio {
         }
         ui.push_id(&tag.id, |ui| {
             ui.horizontal(|ui| {
-                let label = inspector::tag_label(language, &self.project, tag);
-                ui.label(label).on_hover_text(&tag.id);
+                match inspector::named_tag(ui, language, &self.project, tag, false) {
+                    Some(inspector::TagNameAction::Rename(rename)) => {
+                        self.tag_rename = Some(rename)
+                    }
+                    Some(inspector::TagNameAction::RestoreDefault(id)) => {
+                        self.update_tag_name(&id, None)
+                    }
+                    None => {}
+                }
                 if state.is_some_and(|state| state.quality == Quality::Stale) {
                     ui.label(RichText::new(language.text("Stale")).color(WARN));
                 }
@@ -1522,28 +1555,49 @@ impl Studio {
                     .execute(Action::Write(vec![(tag.id.clone(), value)]));
                 self.set_error(result);
             }
-            if !snapshot.running {
-                ui.collapsing(
-                    RichText::new(&tag.id).size(10.5).monospace().color(MUTE),
-                    |ui| {
-                        let mut name = self
-                            .project
-                            .tag_names
-                            .get(&tag.id)
-                            .cloned()
-                            .unwrap_or_else(|| tag.name.clone());
-                        if ui.text_edit_singleline(&mut name).changed() {
-                            if name.trim().is_empty() {
-                                self.project.tag_names.remove(&tag.id);
-                            } else {
-                                self.project.tag_names.insert(tag.id.clone(), name);
-                            }
-                            self.edit();
-                        }
-                    },
-                );
+            if self.show_fault_settings
+                && let Some(fault) = fault_ui::editor(
+                    ui,
+                    language,
+                    tag,
+                    self.project.signal_faults.get(&tag.id).copied(),
+                )
+            {
+                let result = if self.dirty {
+                    Ok(())
+                } else {
+                    self.session
+                        .runtime
+                        .handle
+                        .execute(Action::SetSignalFault(tag.id.clone(), fault))
+                };
+                if result.is_ok() {
+                    if let Some(fault) = fault {
+                        self.project.signal_faults.insert(tag.id.clone(), fault);
+                    } else {
+                        self.project.signal_faults.remove(&tag.id);
+                    }
+                    self.note_scene_change();
+                }
+                self.set_error(result);
             }
         });
+    }
+
+    fn update_tag_name(&mut self, id: &str, name: Option<String>) {
+        let result = (|| {
+            if !self.dirty {
+                self.session
+                    .runtime
+                    .handle
+                    .execute(Action::SetTagName(id.to_owned(), name.clone()))?;
+            }
+            if self.project.set_tag_name(id, name.as_deref())? {
+                self.note_scene_change();
+            }
+            Ok(())
+        })();
+        self.set_error(result);
     }
 
     fn bottom(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
@@ -1677,6 +1731,7 @@ impl Studio {
 
 impl Studio {
     fn ui(&mut self, ui: &mut Ui, shortcuts_enabled: bool, frame: &eframe::Frame) {
+        let shortcuts_enabled = shortcuts_enabled && self.tag_rename.is_none();
         let language = self.settings.language;
         let snapshot = self.session.runtime.handle.snapshot();
         if !ui.input(|input| input.pointer.any_down()) {
@@ -1896,6 +1951,11 @@ impl Studio {
                 }
             });
         self.dialogs(ui.ctx(), &snapshot);
+        if let Some((id, name)) =
+            inspector::rename_tag_dialog(ui.ctx(), language, &mut self.tag_rename)
+        {
+            self.update_tag_name(&id, Some(name));
+        }
         let ctx = ui.ctx();
         if shortcuts_enabled
             && self.can_remove_selection(snapshot.running)
@@ -2031,6 +2091,7 @@ mod localization_tests {
         let mut project = Project::demo();
         project.parts.clear();
         project.tag_names.clear();
+        project.signal_faults.clear();
         for (index, kind) in kinds.enumerate() {
             let label = kind.label();
             assert_ne!(Language::Russian.text(label), label);

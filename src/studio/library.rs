@@ -190,7 +190,12 @@ pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -
                 size,
                 ..
             } => size[1] * 0.5,
-            PartKind::Staff { .. } | PartKind::Robot { .. } => 0.0,
+            PartKind::Equipment {
+                equipment: Equipment::Elevator | Equipment::Palletizer | Equipment::StackerCrane,
+                ..
+            }
+            | PartKind::Staff { .. }
+            | PartKind::Robot { .. } => 0.0,
             PartKind::WaterFiller { size, .. } => size[1] + 0.25,
             PartKind::Air {
                 device: AirDevice::Cylinder { .. },
@@ -352,10 +357,17 @@ impl Category {
                 | Equipment::Scale
                 | Equipment::Turntable
                 | Equipment::ChainTransfer => Self::Transport,
-                Equipment::Capacitive | Equipment::LightArray => Self::Sensors,
+                Equipment::Capacitive
+                | Equipment::LightArray
+                | Equipment::RfidReader
+                | Equipment::VisionSensor
+                | Equipment::Encoder => Self::Sensors,
                 Equipment::StopBlade => Self::Flow,
                 Equipment::Fence | Equipment::SafetyDoor => Self::Guards,
-                Equipment::StackLight => Self::Stations,
+                Equipment::StackLight
+                | Equipment::Elevator
+                | Equipment::Palletizer
+                | Equipment::StackerCrane => Self::Stations,
             },
             PartKind::Pusher { .. }
             | PartKind::Emitter { .. }
@@ -663,6 +675,7 @@ impl Library {
         entries.extend(
             BOXES
                 .iter()
+                .filter(|(id, _)| !project.products.contains_key(*id))
                 .map(|(id, spec)| {
                     (
                         (*id).to_owned(),
@@ -895,6 +908,7 @@ mod tests {
         project.drivers.clear();
         project.initial_commands.clear();
         project.tag_names.clear();
+        project.signal_faults.clear();
         for (index, entry) in catalog.entries.iter().enumerate() {
             let image = entry.preview(&project, &snapshot);
             let background = image.pixels[0];

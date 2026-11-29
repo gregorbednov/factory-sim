@@ -8,6 +8,8 @@ mod history;
 #[path = "studio/editor_ui.rs"]
 mod editor_ui;
 mod examples;
+#[path = "studio/fault_ui.rs"]
+mod fault_ui;
 #[path = "studio/geometry.rs"]
 mod geometry;
 #[path = "studio/i18n.rs"]
@@ -44,7 +46,9 @@ use wasm_bindgen::prelude::*;
 use editor_ui::{PanelVisibility, SidePanel};
 use i18n::Language;
 use production::Equipment;
-use project::{Direction, Part, PartKind, Pipe, Project, Value};
+use project::{
+    Direction, InstructorView, Part, PartKind, Pipe, Project, Value, signal_fault::SignalFault,
+};
 use sim::{HZ, Simulation, Snapshot};
 use viewport::{Camera, ObjectDrag};
 
@@ -137,6 +141,8 @@ struct Demo {
     selection: Option<String>,
     clipboard: Option<crate::project::PartCopy>,
     show_tags: bool,
+    show_fault_settings: bool,
+    tag_rename: Option<inspector::TagRename>,
     tag_error: Option<String>,
     snapshot: Snapshot,
     context: Context,
@@ -148,6 +154,7 @@ struct Demo {
 impl Demo {
     fn new(project: Project, history: BrowserHistory) -> anyhow::Result<Self> {
         let sim = Simulation::new(project.clone())?;
+        let view = project.instructor_view;
         Ok(Self {
             view: Rc::new(RefCell::new(DocumentView::default())),
             snapshot: sim.snapshot(),
@@ -162,14 +169,16 @@ impl Demo {
             diagram_grid_visible: true,
             diagram_panel: None,
             unsaved: false,
-            panels: [PanelVisibility::default(); 2],
+            panels: [PanelVisibility::on_open(view); 2],
             drawer: [None; 2],
             compact: false,
             reset_view: false,
             library: None,
             selection: None,
             clipboard: None,
-            show_tags: false,
+            show_tags: !view.hide_fault_settings && !view.hide_inspector,
+            show_fault_settings: !view.hide_fault_settings,
+            tag_rename: None,
             tag_error: None,
             context: Context::default(),
             last_frame: None,
@@ -348,15 +357,20 @@ impl Demo {
         }
     }
 
-    fn show_tags(&self, ui: &mut egui::Ui, language: Language, writes: &mut Vec<(String, Value)>) {
-        if self.draft.is_some() {
+    fn show_tags(
+        &self,
+        ui: &mut egui::Ui,
+        language: Language,
+        writes: &mut Vec<(String, Value)>,
+        fault_edit: &mut Option<(String, Option<SignalFault>)>,
+        name_action: &mut Option<inspector::TagNameAction>,
+    ) {
+        let draft_tags = self.draft.as_ref().map(Project::tags);
+        if draft_tags.is_some() {
             ui.label(language.text("Run or step to apply scene changes and read live tags."));
-            return;
         }
 
-        if self.snapshot.tags.is_empty()
-            || self.show_process_diagram && !process_ui::View::has_nodes(self.project())
-        {
+        if self.show_process_diagram && !process_ui::View::has_nodes(self.project()) {
             ui.label(language.text("No tags available"));
             return;
         }
@@ -370,35 +384,46 @@ impl Demo {
             (Direction::Actuator, "Commands"),
             (Direction::Sensor, "Sensors"),
         ] {
-            let tags = self.snapshot.tags.values().filter(|state| {
-                state.tag.direction == direction
-                    && (!self.show_process_diagram
-                        || process_ui::displays_tag(self.project(), &state.tag.id))
-            });
-            let mut tags = tags.peekable();
+            let tags: Box<dyn Iterator<Item = &project::Tag>> = match &draft_tags {
+                Some(tags) => Box::new(tags.values()),
+                None => Box::new(self.snapshot.tags.values().map(|state| &state.tag)),
+            };
+            let mut tags = tags
+                .filter(|tag| {
+                    tag.direction == direction
+                        && (!self.show_process_diagram
+                            || process_ui::displays_tag(self.project(), &tag.id))
+                })
+                .peekable();
             if tags.peek().is_none() {
                 continue;
             }
             ui.strong(language.text(title));
-            for state in tags {
-                let tag = &state.tag;
+            for tag in tags {
+                let live = if draft_tags.is_none() {
+                    Some(self.snapshot.tags[&tag.id].value)
+                } else {
+                    None
+                };
                 ui.push_id(&tag.id, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(format!(
-                            "{} · {}",
-                            tag.name.split(" · ").next().unwrap_or(&tag.name),
-                            inspector::tag_label(language, self.project(), tag)
-                        ))
-                        .on_hover_text(&tag.id);
+                        if let Some(action) =
+                            inspector::named_tag(ui, language, self.project(), tag, true)
+                        {
+                            *name_action = Some(action);
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let Some(live) = live else {
+                                return;
+                            };
                             if direction == Direction::Actuator {
-                                let mut value = state.value;
+                                let mut value = live;
                                 inspector::tag_input(ui, tag, &mut value);
-                                if value != state.value {
+                                if value != live {
                                     writes.push((tag.id.clone(), value));
                                 }
                             } else {
-                                let text = match state.value {
+                                let text = match live {
                                     Value::Bool(on) => {
                                         language.text(if on { "On" } else { "Off" }).to_owned()
                                     }
@@ -412,9 +437,36 @@ impl Demo {
                             }
                         });
                     });
+                    if self.show_fault_settings
+                        && let Some(fault) = fault_ui::editor(
+                            ui,
+                            language,
+                            tag,
+                            self.project().signal_faults.get(&tag.id).copied(),
+                        )
+                    {
+                        *fault_edit = Some((tag.id.clone(), fault));
+                    }
                 });
             }
             ui.add_space(6.0);
+        }
+    }
+
+    fn update_tag_name(&mut self, id: &str, name: Option<&str>) {
+        let result = if let Some(project) = &mut self.draft {
+            project.set_tag_name(id, name)
+        } else {
+            self.sim.set_tag_name(id, name)
+        };
+        match result {
+            Ok(true) => {
+                self.tag_error = None;
+                self.mark_scene_changed();
+                self.refresh();
+            }
+            Ok(false) => {}
+            Err(error) => self.tag_error = Some(error.to_string()),
         }
     }
 
@@ -429,56 +481,65 @@ impl Demo {
         });
         ui.separator();
 
+        if self.show_tags {
+            ui.checkbox(
+                &mut self.show_fault_settings,
+                language.text("Show fault settings"),
+            );
+        }
         let mut writes = Vec::new();
+        let mut fault_edit = None;
+        let mut name_action = None;
         let mut pipes = None;
-        let changed =
-            egui::ScrollArea::vertical()
-                .id_salt(self.show_tags)
-                .max_height(ui.available_height())
-                .show(ui, |ui| {
-                    if self.show_tags {
-                        self.show_tags(ui, language, &mut writes);
-                        return None;
-                    }
-                    let Some(id) = self.selection.as_ref() else {
-                        ui.label(language.text(
+        let changed = egui::ScrollArea::vertical()
+            .id_salt(self.show_tags)
+            .max_height(ui.available_height())
+            .show(ui, |ui| {
+                if self.show_tags {
+                    self.show_tags(ui, language, &mut writes, &mut fault_edit, &mut name_action);
+                    return None;
+                }
+                let Some(id) = self.selection.as_ref() else {
+                    ui.label(
+                        language.text(
                             "Select a scene object to edit its properties and watch its tags.",
-                        ));
-                        return None;
-                    };
-                    let index = self
-                        .project()
-                        .parts
-                        .iter()
-                        .position(|part| part.id == *id)?;
-                    ui.push_id(id, |ui| {
-                        if self.snapshot.running {
-                            ui.label(language.text("Pause to edit properties"));
-                        }
-                        let changed = inspector::properties(
+                        ),
+                    );
+                    return None;
+                };
+                let index = self
+                    .project()
+                    .parts
+                    .iter()
+                    .position(|part| part.id == *id)?;
+                ui.push_id(id, |ui| {
+                    if self.snapshot.running {
+                        ui.label(language.text("Pause to edit properties"));
+                    }
+                    let changed = inspector::properties(
+                        ui,
+                        language,
+                        self.project(),
+                        index,
+                        !self.snapshot.running,
+                    );
+                    if !self.show_process_diagram {
+                        pipes = inspector::pipes(
                             ui,
                             language,
                             self.project(),
-                            index,
+                            id,
                             !self.snapshot.running,
                         );
-                        if !self.show_process_diagram {
-                            pipes = inspector::pipes(
-                                ui,
-                                language,
-                                self.project(),
-                                id,
-                                !self.snapshot.running,
-                            );
-                        }
-                        if let Some(error) = &self.tag_error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        changed.map(|part| (index, part))
-                    })
-                    .inner
+                    }
+                    if let Some(error) = &self.tag_error {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                    changed.map(|part| (index, part))
                 })
-                .inner;
+                .inner
+            })
+            .inner;
         if !writes.is_empty() {
             self.tag_error = self
                 .sim
@@ -487,8 +548,30 @@ impl Demo {
                 .map(|error| error.to_string());
             self.refresh();
         }
+        match name_action {
+            Some(inspector::TagNameAction::Rename(rename)) => self.tag_rename = Some(rename),
+            Some(inspector::TagNameAction::RestoreDefault(id)) => self.update_tag_name(&id, None),
+            None => {}
+        }
+        if let Some((id, fault)) = fault_edit {
+            let result = if let Some(project) = &mut self.draft {
+                if let Some(fault) = fault {
+                    project.signal_faults.insert(id, fault);
+                } else {
+                    project.signal_faults.remove(&id);
+                }
+                Ok(())
+            } else {
+                self.sim.set_signal_fault(&id, fault)
+            };
+            self.tag_error = result.err().map(|error| error.to_string());
+            if self.tag_error.is_none() {
+                self.mark_scene_changed();
+                self.refresh();
+            }
+        }
         if let Some((index, part)) = changed {
-            self.edit().parts[index] = part;
+            self.edit().replace_part(index, part);
             ui.ctx().request_repaint();
         }
         if let Some(pipes) = pipes {
@@ -945,6 +1028,7 @@ impl WebApp {
         {
             demo.selection = None;
         }
+        project.instructor_view = demo.project().instructor_view;
         demo.history_base = project.clone();
         demo.draft = Some(project);
         demo.scene_changed = false;
@@ -978,6 +1062,39 @@ impl WebApp {
         next.last_frame = None;
         next.context.request_repaint();
         Ok(ParkedDocument(Some(std::mem::replace(&mut *current, next))))
+    }
+
+    pub fn set_instructor_view(
+        &self,
+        hide_fault_settings: bool,
+        hide_scene: bool,
+        hide_inspector: bool,
+    ) {
+        let mut demo = self.demo.borrow_mut();
+        let view = InstructorView {
+            hide_fault_settings,
+            hide_scene,
+            hide_inspector,
+        };
+        if view != demo.project().instructor_view {
+            demo.sim.project.instructor_view = view;
+            if let Some(project) = &mut demo.draft {
+                project.instructor_view = view;
+            }
+            demo.history_base.instructor_view = view;
+            demo.unsaved = true;
+        }
+    }
+
+    pub fn show_full_view(&self) {
+        let mut demo = self.demo.borrow_mut();
+        demo.panels = [PanelVisibility::on_open(InstructorView::SHOW_ALL); 2];
+        if demo.compact {
+            demo.drawer = [Some(SidePanel::Inspector); 2];
+        }
+        demo.show_fault_settings = true;
+        demo.show_tags = true;
+        demo.context.request_repaint();
     }
 
     pub fn project_json(&self) -> Result<String, JsValue> {
@@ -1028,6 +1145,11 @@ impl WebApp {
         self.swap_simulation(Simulation::new(project).map_err(js_error)?);
         let mut demo = self.demo.borrow_mut();
         demo.reset_view = true;
+        let view = demo.sim.project.instructor_view;
+        demo.panels = [PanelVisibility::on_open(view); 2];
+        demo.drawer = [None; 2];
+        demo.show_fault_settings = !view.hide_fault_settings;
+        demo.show_tags = !view.hide_fault_settings && !view.hide_inspector;
         demo.history_base = demo.sim.project.clone();
         demo.scene_changed = false;
         demo.unsaved = unsaved;
@@ -1042,6 +1164,7 @@ impl WebApp {
         demo.selection = None;
         demo.show_tags = false;
         demo.tag_error = None;
+        demo.tag_rename = None;
         demo.last_frame = None;
         demo.pending_ticks = 0.0;
         demo.refresh();
@@ -1219,6 +1342,11 @@ impl eframe::App for WebStudio {
                     demo.set_panel(SidePanel::Inspector, false);
                 }
             }
+        }
+        if let Some((id, name)) =
+            inspector::rename_tag_dialog(ctx, Language::Russian, &mut demo.tag_rename)
+        {
+            demo.update_tag_name(&id, Some(&name));
         }
         if demo.can_delete_with_key()
             && ctx.input_mut(|input| {

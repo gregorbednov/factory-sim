@@ -1,3 +1,5 @@
+pub mod catalog;
+
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, ensure};
@@ -22,11 +24,17 @@ pub enum Equipment {
     SafetyDoor,
     Turntable,
     ChainTransfer,
+    RfidReader,
+    VisionSensor,
+    Encoder,
+    Elevator,
+    Palletizer,
+    StackerCrane,
 }
 
 impl Equipment {
     #[cfg(any(feature = "studio", feature = "web"))]
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 18] = [
         Self::Roller,
         Self::FreeRoller,
         Self::Chute,
@@ -39,7 +47,25 @@ impl Equipment {
         Self::SafetyDoor,
         Self::Turntable,
         Self::ChainTransfer,
+        Self::RfidReader,
+        Self::VisionSensor,
+        Self::Encoder,
+        Self::Elevator,
+        Self::Palletizer,
+        Self::StackerCrane,
     ];
+
+    pub fn is_catalog_device(self) -> bool {
+        matches!(
+            self,
+            Self::RfidReader
+                | Self::VisionSensor
+                | Self::Encoder
+                | Self::Elevator
+                | Self::Palletizer
+                | Self::StackerCrane
+        )
+    }
 
     #[cfg(any(feature = "studio", feature = "web"))]
     pub fn label(self) -> &'static str {
@@ -56,6 +82,12 @@ impl Equipment {
             Self::SafetyDoor => "Safety door",
             Self::Turntable => "Turntable",
             Self::ChainTransfer => "Chain transfer",
+            Self::RfidReader => "RFID reader",
+            Self::VisionSensor => "Machine vision sensor",
+            Self::Encoder => "Incremental encoder",
+            Self::Elevator => "Elevator",
+            Self::Palletizer => "Palletizer",
+            Self::StackerCrane => "Stacker crane and rack",
         }
     }
 
@@ -71,6 +103,12 @@ impl Equipment {
             Self::LightArray => [1.5, 0.75, 0.08],
             Self::StackLight => [0.16, 0.6, 0.16],
             Self::Fence | Self::SafetyDoor => [1.2, 1.8, 0.08],
+            Self::RfidReader => [0.18, 0.24, 0.22],
+            Self::VisionSensor => [0.22, 0.20, 0.24],
+            Self::Encoder => [0.15, 0.15, 0.16],
+            Self::Elevator => [1.45, 2.8, 1.15],
+            Self::Palletizer => [2.7, 2.45, 1.6],
+            Self::StackerCrane => [5.8, 3.8, 2.65],
         }
     }
 }

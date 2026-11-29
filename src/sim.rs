@@ -33,6 +33,9 @@ use crate::{
     },
 };
 
+#[cfg(any(feature = "studio", feature = "web", test))]
+use crate::project::signal_fault::SignalFault;
+
 // Current fixed simulation tick rate. Display refresh and PLC polling are independent.
 pub const HZ: u32 = 120;
 #[cfg(feature = "studio")]
@@ -55,6 +58,22 @@ pub struct TagState {
     pub tag: Tag,
     pub value: Value,
     pub quality: Quality,
+    #[serde(skip)]
+    actuator_override: Option<Value>,
+    #[cfg(any(feature = "studio", feature = "web"))]
+    #[serde(skip)]
+    physical_reading: Option<Value>,
+}
+
+impl TagState {
+    #[cfg(any(feature = "studio", feature = "web"))]
+    pub fn physical_value(&self) -> Value {
+        self.physical_reading.unwrap_or(self.value)
+    }
+
+    fn actuator_signal(&self) -> Value {
+        self.actuator_override.unwrap_or(self.value)
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -121,6 +140,8 @@ struct Parcel {
     product: Option<String>,
     liquid: Option<filling::Contents>,
     dry_mass: f32,
+    rfid_uid: i32,
+    rfid_word: i32,
     owner: Option<String>,
     scrap: bool,
 }
@@ -188,6 +209,7 @@ pub struct Simulation {
     transfer_trace: Option<transfers::Recorder>,
     assigned_handoff: Option<transfers::AssignedHandoff>,
     serial: u64,
+    next_rfid_uid: i32,
     initial: BTreeMap<String, Value>,
 }
 
@@ -268,6 +290,9 @@ impl Simulation {
                     tag,
                     value,
                     quality: Quality::Good,
+                    actuator_override: None,
+                    #[cfg(any(feature = "studio", feature = "web"))]
+                    physical_reading: None,
                 },
             );
         }
@@ -355,6 +380,7 @@ impl Simulation {
             heated_tanks: BTreeMap::new(),
             cell_parts: cell_parts.into(),
             serial: 0,
+            next_rfid_uid: 1,
             initial,
         };
         for part in simulation.project.parts.clone() {
@@ -570,11 +596,14 @@ impl Simulation {
                 product,
                 liquid,
                 dry_mass: mass,
+                rfid_uid: self.next_rfid_uid,
+                rfid_word: 0,
                 owner: None,
                 scrap: false,
             },
         );
         self.parcel_colliders.insert(collider);
+        self.next_rfid_uid = self.next_rfid_uid.saturating_add(1);
     }
 
     fn parcel_shape(&self, product: Option<&str>, [x, y, z]: [f32; 3]) -> SharedShape {
@@ -582,6 +611,41 @@ impl Simulation {
             .and_then(|id| self.product_colliders.get(id))
             .cloned()
             .unwrap_or_else(|| SharedShape::cuboid(x * 0.5, y * 0.5, z * 0.5))
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn set_signal_fault(&mut self, id: &str, fault: Option<SignalFault>) -> Result<()> {
+        let state = self
+            .tags
+            .get_mut(id)
+            .with_context(|| format!("unknown tag {id}"))?;
+        if let Some(fault) = fault {
+            fault.validate(&state.tag)?;
+            self.project.signal_faults.insert(id.to_owned(), fault);
+        } else {
+            self.project.signal_faults.remove(id);
+            state.actuator_override = None;
+        }
+        Ok(())
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn set_tag_name(&mut self, id: &str, name: Option<&str>) -> Result<bool> {
+        if !self.project.set_tag_name(id, name)? {
+            return Ok(false);
+        }
+        let tag = self.project.tags().remove(id).expect("validated tag");
+        self.tags.get_mut(id).expect("active tag").tag.name = tag.name;
+        Ok(true)
+    }
+
+    fn refresh_actuator_overrides(&mut self) {
+        for (id, fault) in &self.project.signal_faults {
+            let state = self.tags.get_mut(id).expect("validated signal fault tag");
+            if state.tag.direction == Direction::Actuator {
+                state.actuator_override = Some(fault.apply(&state.tag, state.value, self.tick));
+            }
+        }
     }
 
     fn checked_command(&self, id: &str, value: Value) -> Result<Value> {
@@ -643,6 +707,7 @@ impl Simulation {
     }
 
     pub fn step(&mut self) {
+        self.refresh_actuator_overrides();
         if !self.cell_parts.is_empty() {
             self.cell_tick();
         }
@@ -922,6 +987,7 @@ impl Simulation {
     }
 
     fn refresh_water_sensors(&mut self) {
+        self.refresh_actuator_overrides();
         let mut sensors = Vec::new();
         self.step_heated_tanks(0.0, &mut sensors);
         self.step_air(0.0, &mut sensors);
@@ -1042,7 +1108,7 @@ impl Simulation {
             |id, role| {
                 self.tags
                     .get(&tag_id(id, role))
-                    .map_or(0.0, |tag| match tag.value {
+                    .map_or(0.0, |tag| match tag.actuator_signal() {
                         Value::Float(value) => f64::from(value),
                         Value::Bool(value) => f64::from(u8::from(value)),
                         Value::Int(value) => f64::from(value),
@@ -1341,6 +1407,14 @@ impl Simulation {
         tags.get_mut("sim.running").unwrap().value = Value::Bool(self.running);
         let elapsed_seconds = self.tick as f64 / HZ as f64;
         tags.get_mut("sim.time").unwrap().value = Value::Float(elapsed_seconds as f32);
+        for (id, fault) in &self.project.signal_faults {
+            let state = tags.get_mut(id).expect("validated signal fault tag");
+            #[cfg(any(feature = "studio", feature = "web"))]
+            if state.tag.direction == Direction::Sensor {
+                state.physical_reading = Some(state.value);
+            }
+            state.value = fault.apply(&state.tag, state.value, self.tick);
+        }
         Snapshot {
             project: self.project.name.clone(),
             running: self.running,
@@ -1406,11 +1480,11 @@ fn tag_id(part: &str, role: &str) -> String {
 }
 
 fn flag(tags: &BTreeMap<String, TagState>, id: &str, role: &str) -> bool {
-    matches!(tags[&tag_id(id, role)].value, Value::Bool(true))
+    matches!(tags[&tag_id(id, role)].actuator_signal(), Value::Bool(true))
 }
 
 fn number(tags: &BTreeMap<String, TagState>, id: &str, role: &str) -> f32 {
-    match tags[&tag_id(id, role)].value {
+    match tags[&tag_id(id, role)].actuator_signal() {
         Value::Float(value) => value,
         _ => unreachable!("float tag"),
     }
@@ -1426,6 +1500,104 @@ fn count(tags: &BTreeMap<String, TagState>, id: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renaming_a_tag_updates_its_published_name_without_resetting_the_scene() -> Result<()> {
+        let mut simulation = Simulation::new(Project::demo())?;
+        let id = "main.enabled";
+        let default = simulation.snapshot().tags[id].tag.name.clone();
+        simulation.command(id, Value::Bool(false))?;
+        simulation.step();
+        let tick = simulation.tick;
+
+        assert!(simulation.set_tag_name(id, Some("  Пуск линии  "))?);
+        let snapshot = simulation.snapshot();
+        assert_eq!(snapshot.tick, tick);
+        assert_eq!(snapshot.tags[id].tag.id, id);
+        assert_eq!(snapshot.tags[id].value, Value::Bool(false));
+        assert_eq!(snapshot.tags[id].tag.name, "Пуск линии");
+        assert_eq!(simulation.project.tag_names[id], "Пуск линии");
+        assert!(!simulation.set_tag_name(id, Some("Пуск линии"))?);
+
+        assert!(simulation.set_tag_name(id, None)?);
+        let snapshot = simulation.snapshot();
+        assert_eq!(snapshot.tick, tick);
+        assert_eq!(snapshot.tags[id].value, Value::Bool(false));
+        assert_eq!(snapshot.tags[id].tag.name, default);
+        assert!(!simulation.project.tag_names.contains_key(id));
+        Ok(())
+    }
+
+    #[test]
+    fn faulted_actuator_drives_physics_without_discarding_controller_command() -> Result<()> {
+        let mut simulation = Simulation::new(Project::demo())?;
+        simulation.set_signal_fault("diverter.extend", Some(SignalFault::AlwaysOn))?;
+        simulation.command("diverter.extend", Value::Bool(false))?;
+        assert_eq!(
+            simulation.snapshot().tags["diverter.extend"].value,
+            Value::Bool(true)
+        );
+        for _ in 0..240 {
+            simulation.step();
+        }
+        assert_eq!(
+            simulation.snapshot().tags["diverter.front"].value,
+            Value::Bool(true)
+        );
+        simulation.set_signal_fault("diverter.extend", Some(SignalFault::AlwaysOff))?;
+        simulation.command("diverter.extend", Value::Bool(true))?;
+        assert_eq!(
+            simulation.snapshot().tags["diverter.extend"].value,
+            Value::Bool(false)
+        );
+        for _ in 0..240 {
+            simulation.step();
+        }
+        assert_eq!(
+            simulation.snapshot().tags["diverter.back"].value,
+            Value::Bool(true)
+        );
+        simulation.set_signal_fault("diverter.extend", None)?;
+        assert_eq!(
+            simulation.snapshot().tags["diverter.extend"].value,
+            Value::Bool(true)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn sensor_fault_is_published_without_disclosing_configuration() -> Result<()> {
+        let mut project = Project::demo();
+        project
+            .signal_faults
+            .insert("diverter.front".into(), SignalFault::AlwaysOn);
+        let saved = serde_json::to_string(&project)?;
+        let mut simulation = Simulation::new(serde_json::from_str(&saved)?)?;
+        simulation.reset()?;
+        assert_eq!(simulation.tags["diverter.front"].value, Value::Bool(false));
+        let snapshot = serde_json::to_value(simulation.snapshot())?;
+        assert!(snapshot.get("signal_faults").is_none());
+        let tag = &snapshot["tags"]["diverter.front"];
+        assert_eq!(tag["value"], true);
+        assert!(tag.get("actuator_override").is_none());
+        assert!(tag.get("physical_reading").is_none());
+        assert!(
+            tag["description"]["ru"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
+        assert!(
+            tag["description"]["en"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
+        simulation.set_signal_fault("diverter.front", None)?;
+        assert_eq!(
+            simulation.snapshot().tags["diverter.front"].value,
+            Value::Bool(false)
+        );
+        Ok(())
+    }
 
     fn tank_project() -> Result<Project> {
         // Keep the regression topology independent of projects edited in Studio.

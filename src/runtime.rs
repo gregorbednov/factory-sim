@@ -26,6 +26,10 @@ pub enum Action {
     #[cfg(feature = "studio")]
     SetPipes(Vec<crate::project::Pipe>),
     #[cfg(feature = "studio")]
+    SetSignalFault(String, Option<crate::project::signal_fault::SignalFault>),
+    #[cfg(feature = "studio")]
+    SetTagName(String, Option<String>),
+    #[cfg(feature = "studio")]
     PlaybackSpeed(f64),
     Write(Vec<(String, Value)>),
     DriverStatus {
@@ -255,6 +259,12 @@ fn apply(sim: &mut Simulation, action: Action) -> Result<()> {
         }
         #[cfg(feature = "studio")]
         Action::SetPipes(pipes) => sim.set_pipes(pipes)?,
+        #[cfg(feature = "studio")]
+        Action::SetSignalFault(id, fault) => sim.set_signal_fault(&id, fault)?,
+        #[cfg(feature = "studio")]
+        Action::SetTagName(id, name) => {
+            sim.set_tag_name(&id, name.as_deref())?;
+        }
         #[cfg(feature = "studio")]
         Action::PlaybackSpeed(_) => unreachable!("playback speed is handled by the scheduler"),
         Action::Write(values) => sim.command_batch(values)?,

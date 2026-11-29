@@ -30,6 +30,7 @@ pub(super) struct Window {
     sample_previews: Vec<egui::TextureHandle>,
     reveal_active: bool,
     settings_open: bool,
+    instructor_open: bool,
     shown: bool,
     exit: bool,
 }
@@ -43,6 +44,7 @@ impl Config {
     ) -> Result<Studio> {
         let mut model = model_workspace::ModelWorkspace::default();
         model.load_project_model(&project)?;
+        let view = project.instructor_view;
         Ok(Studio {
             history_base: project.clone(),
             project,
@@ -61,13 +63,15 @@ impl Config {
             notice: None,
             dialog: None,
             serial: 0,
-            show_tags: false,
+            show_tags: !view.hide_fault_settings && !view.hide_inspector,
+            show_fault_settings: !view.hide_fault_settings,
+            tag_rename: None,
             fps_limit: self.fps_limit,
             rates: Rates::default(),
             workspace: Workspace::Physical,
             stand_ribbon: StandRibbon::default(),
             diagram_view: false,
-            panels: [PanelVisibility::default(); 2],
+            panels: [PanelVisibility::on_open(view); 2],
             plc: None,
             playback_speed: 1.0,
             speed_input: "1".into(),
@@ -98,6 +102,7 @@ impl Window {
             sample_previews: Vec::new(),
             reveal_active: true,
             settings_open: false,
+            instructor_open: false,
             shown: false,
             exit: false,
         })
@@ -294,13 +299,54 @@ impl Window {
         }
     }
 
+    fn instructor_settings(&mut self, ctx: &egui::Context) {
+        if !self.instructor_open {
+            return;
+        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            self.instructor_open = false;
+            return;
+        };
+        let language = self.config.settings.language;
+        let studio = &mut tab.studio;
+        let mut view = studio.project.instructor_view;
+        let mut show_all = false;
+        let body = egui::Modal::new(egui::Id::unique("instructor-settings")).show(ctx, |ui| {
+            ui.heading(language.text("Instructor mode"));
+            ui.label(language.text("Hide when reopening this project"));
+            ui.checkbox(
+                &mut view.hide_fault_settings,
+                language.text("Fault settings"),
+            );
+            ui.checkbox(&mut view.hide_scene, language.text("Scene tree"));
+            ui.checkbox(
+                &mut view.hide_inspector,
+                language.text("Properties and tags"),
+            );
+            ui.separator();
+            ui.horizontal(|ui| {
+                show_all = ui.button(language.text("Show everything now")).clicked();
+                ui.button(language.text("Close")).clicked()
+            })
+            .inner
+        });
+        studio.set_instructor_view(view);
+        if show_all {
+            studio.show_full_view();
+        }
+        if body.inner || show_all || body.should_close() {
+            self.instructor_open = false;
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
         use command_icons::Icon;
         let language = self.config.settings.language;
         let doc = self.tabs.get(self.active).map(|tab| &tab.studio);
         let allowed = !self.updates.available()
             && self.close.is_none()
-            && doc.is_none_or(|doc| !doc.model.replacing_draft());
+            && !self.instructor_open
+            && doc.is_none_or(|doc| !doc.model.replacing_draft() && doc.tag_rename.is_none());
         let save_enabled = allowed && doc.is_some();
         let history_enabled =
             save_enabled && doc.is_some_and(|doc| !doc.session.runtime.handle.snapshot().running);
@@ -312,6 +358,7 @@ impl Window {
         let mut history = None;
         let mut example = None;
         let mut settings = false;
+        let mut instructor = false;
         egui::Panel::top("document-toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Factory Sim").strong().color(ACCENT));
@@ -368,6 +415,16 @@ impl Window {
                         .clicked()
                     {
                         save = Some(true);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            save_enabled,
+                            egui::Button::new(language.text("Instructor mode")),
+                        )
+                        .clicked()
+                    {
+                        instructor = true;
                         ui.close();
                     }
                     if ui
@@ -512,6 +569,9 @@ impl Window {
                     command_icons::button(ui, Icon::Settings, label, label, allowed).clicked();
             });
         });
+        if instructor {
+            self.instructor_open = true;
+        }
         if settings {
             self.settings_open = !self.settings_open;
         }
@@ -637,6 +697,7 @@ impl eframe::App for Window {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.close.as_ref().is_none_or(|closing| !closing.window) {
                 self.settings_open = false;
+                self.instructor_open = false;
                 self.activate(index);
                 self.tabs[index].studio.dialog = None;
                 self.close = Some(closing);
@@ -648,6 +709,7 @@ impl eframe::App for Window {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let can_prompt = self.close.is_none()
             && !self.settings_open
+            && !self.instructor_open
             && self.tabs.get(self.active).is_none_or(|tab| {
                 tab.studio.dialog.is_none() && !tab.studio.model.replacing_draft()
             });
@@ -659,7 +721,10 @@ impl eframe::App for Window {
             tab.studio.settings.clone_from(&self.config.settings);
             tab.studio.ui(
                 ui,
-                self.close.is_none() && !self.settings_open && !self.updates.available(),
+                self.close.is_none()
+                    && !self.settings_open
+                    && !self.instructor_open
+                    && !self.updates.available(),
                 frame,
             );
         } else {
@@ -677,6 +742,7 @@ impl eframe::App for Window {
                 });
         }
         self.preferences(ui.ctx());
+        self.instructor_settings(ui.ctx());
         self.close_prompt(ui.ctx(), frame);
         if can_prompt && let Err(error) = self.updates.show(ui.ctx(), self.config.settings.language)
         {

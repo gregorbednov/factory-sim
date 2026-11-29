@@ -3,7 +3,7 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use super::i18n::Language;
 #[cfg(feature = "studio")]
 use super::render::GraphicsQuality;
-use crate::project::{PartKind, Project};
+use crate::project::{InstructorView, PartKind, Project};
 
 pub(super) const PANEL: Color32 = Color32::from_rgb(28, 34, 38);
 pub(super) const TEXT: Color32 = Color32::from_rgb(226, 234, 233);
@@ -61,6 +61,13 @@ impl Default for PanelVisibility {
 }
 
 impl PanelVisibility {
+    pub fn on_open(view: InstructorView) -> Self {
+        Self {
+            scene: !view.hide_scene,
+            inspector: !view.hide_inspector,
+        }
+    }
+
     pub fn get(self, panel: SidePanel) -> bool {
         match panel {
             SidePanel::Scene => self.scene,

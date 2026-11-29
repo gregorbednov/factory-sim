@@ -124,6 +124,7 @@ function refreshDocumentCommands() {
   byId("new").disabled = projectBusy;
   byId("save").disabled = projectBusy || !activeTab;
   byId("save-as").disabled = projectBusy || !activeTab;
+  byId("instructor-settings").disabled = projectBusy || !activeTab;
   byId("close-project").disabled = projectBusy || !activeTab;
   if (byId("new-tab")) byId("new-tab").disabled = projectBusy;
   for (const redo of [false, true]) {
@@ -294,6 +295,7 @@ async function switchProject(next) {
     if (next) {
       next.parked = undefined;
       if (next.sceneDirty) physicalDemo.mark_project_unsaved();
+      restoreRequestedView(physicalDemo, next);
     }
   }
   activeTab = next;
@@ -349,13 +351,60 @@ async function closeProject(tab) {
   refreshDocumentCommands();
 }
 
-for (const id of ["new", "open", "save-as", "close-project"]) byId(id).addEventListener("click", () => { fileMenu.open = false; });
+for (const id of ["new", "open", "save-as", "instructor-settings", "close-project"]) byId(id).addEventListener("click", () => { fileMenu.open = false; });
 byId("new").addEventListener("click", () => projectAction(async () => {
   const engine = await projectEngine();
   await installProject(engine.empty_project_file(), "factory-sim.json", "Создан новый проект.");
 }));
 byId("close-project").addEventListener("click", () => projectAction(() => closeProject(activeTab)));
 byId("open").addEventListener("click", () => byId("file").click());
+
+const instructorOptions = [
+  ["hide_fault_settings", "instructor-hide-fault-settings", true],
+  ["hide_scene", "instructor-hide-scene", false],
+  ["hide_inspector", "instructor-hide-inspector", false],
+];
+const instructorDialog = byId("instructor-dialog");
+
+function restoreRequestedView(demo, tab) {
+  if (tab?.showFullView) {
+    demo.show_full_view();
+    tab.showFullView = false;
+  }
+}
+
+byId("instructor-settings").addEventListener("click", () => projectAction(async () => {
+  const {instructor_view: view} = JSON.parse(await currentProject());
+  for (const [key, id, defaultValue] of instructorOptions) {
+    byId(id).checked = view?.[key] ?? defaultValue;
+  }
+  instructorDialog.returnValue = "cancel";
+  instructorDialog.showModal();
+}));
+
+instructorDialog.addEventListener("close", () => {
+  const action = instructorDialog.returnValue;
+  if (action !== "apply" && action !== "show-all") return;
+  const view = Object.fromEntries(instructorOptions.map(([key, id]) => [key, byId(id).checked]));
+  projectAction(async () => {
+    if (physicalBoot) await physicalBoot;
+    if (action === "show-all") activeTab.showFullView = true;
+    if (physicalDemo) {
+      physicalDemo.set_instructor_view(view.hide_fault_settings, view.hide_scene, view.hide_inspector);
+      restoreRequestedView(physicalDemo, activeTab);
+      const {name, unsaved} = JSON.parse(physicalDemo.status());
+      syncProjectIdentity(name, unsaved);
+    } else {
+      const project = JSON.parse(await currentProject());
+      if (instructorOptions.some(([key, , fallback]) => view[key] !== (project.instructor_view?.[key] ?? fallback))) {
+        project.instructor_view = view;
+        projectDocument = JSON.stringify(project);
+        activeTab.source = projectDocument;
+        syncProjectIdentity(project.name, true);
+      }
+    }
+  });
+});
 byId("save").addEventListener("click", () => projectAction(async () => {
   await downloadProject(await productionModule);
   projectFeedback("Проект скачан · " + projectFilename);
@@ -442,6 +491,7 @@ for (const redo of [false, true]) {
         const restored = JSON.parse(scene);
         const current = JSON.parse(await currentProject());
         restored.production_model = current.production_model;
+        restored.instructor_view = current.instructor_view;
         projectDocument = JSON.stringify(restored);
         syncProjectIdentity(restored.name, true);
       }
@@ -641,6 +691,7 @@ async function boot() {
     if (sceneDirty) demo.mark_project_unsaved();
   }
   physicalDemo = demo;
+  restoreRequestedView(demo, activeTab);
   if (preferredQuality) demo.set_graphics_quality(preferredQuality);
   else byId("graphics-quality").value = demo.graphics_quality();
   byId("reset-view").disabled = false;

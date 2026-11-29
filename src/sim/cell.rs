@@ -1,3 +1,5 @@
+mod catalog;
+
 use super::*;
 use crate::production::{self, Equipment, Machine, Robot, RobotStep, StaffRole};
 use rand::Rng;
@@ -14,6 +16,7 @@ pub(super) struct Cells {
     equipment: BTreeMap<String, Mechanism>,
     machines: BTreeMap<String, Center>,
     robots: BTreeMap<String, Arm>,
+    catalog: BTreeMap<String, catalog::Device>,
 }
 
 struct Mechanism {
@@ -71,7 +74,11 @@ struct Transfer {
 
 impl Transfer {
     fn new(from: Isometry<Real>, to: Isometry<Real>) -> Self {
-        let height = from.translation.y.max(to.translation.y) + TRANSFER_CLEARANCE;
+        Self::with_clearance(from, to, TRANSFER_CLEARANCE)
+    }
+
+    fn with_clearance(from: Isometry<Real>, to: Isometry<Real>, clearance: f32) -> Self {
+        let height = from.translation.y.max(to.translation.y) + clearance;
         let mut lift = from;
         lift.translation.y = height;
         let mut above = to;
@@ -248,6 +255,11 @@ impl Simulation {
             PartKind::Equipment {
                 equipment, size, ..
             } => {
+                if equipment.is_catalog_device() {
+                    let device = self.insert_catalog(part, *equipment, *size);
+                    self.cells.catalog.insert(part.id.clone(), device);
+                    return;
+                }
                 use Equipment::*;
                 let mut mechanism = Mechanism {
                     body: None,
@@ -345,8 +357,12 @@ impl Simulation {
                 PartKind::Equipment {
                     equipment, size, ..
                 } => {
-                    let device = cells.equipment.get_mut(&part.id).unwrap();
-                    self.move_equipment(part, *equipment, *size, device);
+                    if let Some(device) = cells.catalog.get_mut(&part.id) {
+                        self.move_catalog(part, *size, device);
+                    } else {
+                        let device = cells.equipment.get_mut(&part.id).unwrap();
+                        self.move_equipment(part, *equipment, *size, device);
+                    }
                 }
                 PartKind::Staff { staff } => {
                     let duty = self.staff_on_duty(staff);
@@ -557,6 +573,7 @@ impl Simulation {
     }
 
     pub(super) fn cell_sensors(&mut self) {
+        self.sample_catalog();
         let parts = self.cell_parts.clone();
         for part in parts.iter() {
             let PartKind::Equipment {

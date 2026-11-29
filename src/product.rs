@@ -83,7 +83,7 @@ const fn box_spec(
     }
 }
 
-pub const BOXES: [(&str, ProductSpec<'static>); 9] = [
+pub const BOXES: [(&str, ProductSpec<'static>); 10] = [
     (
         "box-carton",
         box_spec(
@@ -179,6 +179,10 @@ pub const BOXES: [(&str, ProductSpec<'static>); 9] = [
                 false,
             )
         },
+    ),
+    (
+        crate::production::catalog::PALLET_PRODUCT,
+        box_spec("Pallet", [1.20, 0.14, 0.96], 18.0, [167, 120, 73], false),
     ),
 ];
 
