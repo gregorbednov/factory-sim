@@ -7,6 +7,7 @@
   <title>Factory Sim. Симулятор производственных линий</title>
   <link rel="stylesheet" href="./assets/fonts/fonts.css">
   <link rel="stylesheet" href="./site.css">
+  <script type="module" src="./assets/desktop-download.js"></script>
 </head>
 <body>
   <header class="masthead">
@@ -23,7 +24,7 @@
         <p class="lead">Собирайте производственные линии, редактируйте оборудование и запускайте симуляцию в браузере.</p>
         <div class="launch-actions">
           <a class="button" href="./app/">Открыть в браузере</a>
-          <a class="button button-secondary" href="https://github.com/gregorbednov/factory-sim/releases/latest">Скачать для компьютера</a>
+          <a class="button button-secondary" data-desktop-download href="https://github.com/gregorbednov/factory-sim/releases/latest">Скачать для компьютера</a>
         </div>
       </div>
       <figure class="hero-figure">
@@ -58,12 +59,19 @@
           <p>Веб-приложение поддерживает WebGPU и WebGL2. Проекты открываются и сохраняются в общем с настольным редактором формате JSON. Подключение к ПЛК и сервер MCP доступны в настольной и серверной сборках.</p>
           <div class="launch-actions">
             <a class="button" href="./app/">Открыть в браузере</a>
-            <a class="button button-secondary" href="https://github.com/gregorbednov/factory-sim/releases/latest">Скачать для компьютера</a>
+            <a class="button button-secondary" data-desktop-download href="https://github.com/gregorbednov/factory-sim/releases/latest">Скачать для компьютера</a>
           </div>
         </div>
       </div>
     </section>
   </main>
+
+  <template id="platform-picker">
+    <details class="platform-picker">
+      <summary class="button button-secondary"><span>Скачать для компьютера</span></summary>
+      <ul class="platform-list"></ul>
+    </details>
+  </template>
 
   <footer class="masthead">
     <div class="container masthead-inner">

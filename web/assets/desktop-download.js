@@ -1,0 +1,92 @@
+const repository = "gregorbednov/factory-sim";
+const platforms = [
+  { file: "Windows-x64.exe", os: "Windows", arch: "x64", label: "Windows x64" },
+  { file: "Linux-x64.AppImage", os: "Linux", arch: "x64", label: "Linux x64" },
+  { file: "macOS-arm64.dmg", os: "macOS", arch: "arm64", label: "Mac · Apple Silicon" },
+  { file: "macOS-x64.dmg", os: "macOS", arch: "x64", label: "Mac · Intel" },
+];
+
+async function detectPlatform() {
+  const hints = navigator.userAgentData;
+  const ua = navigator.userAgent;
+  const platform = hints?.platform || navigator.platform;
+  if (hints?.mobile || /Android|iPhone|iPad|iPod|CrOS/i.test(ua)
+      || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) return {};
+
+  const os = /Mac/i.test(platform) ? "macOS" : /Win/i.test(platform) ? "Windows"
+    : /Linux/i.test(platform) ? "Linux" : null;
+  if (!os) return {};
+
+  const info = await hints?.getHighEntropyValues?.(["architecture", "bitness", "wow64"]).catch(() => ({}));
+  if (info?.architecture) {
+    const is64 = info.bitness === "64" || info.wow64;
+    if (is64 && info.architecture === "x86") return { os, arch: "x64" };
+    if (is64 && info.architecture === "arm") return { os, arch: "arm64" };
+  } else if (!hints) {
+    if (/aarch64|arm64/i.test(platform + " " + ua)) return { os, arch: "arm64" };
+    // Mac browsers can report Intel even on Apple Silicon.
+    if (os !== "macOS" && /x86_64|x64|Win64|WOW64|amd64/i.test(platform + " " + ua)) return { os, arch: "x64" };
+  }
+  return { os };
+}
+
+async function latestPackages() {
+  const response = await fetch("https://api.github.com/repos/" + repository + "/releases/latest", {
+    credentials: "omit",
+  });
+  if (!response.ok) return [];
+  const release = await response.json();
+  const prefix = "Factory-Sim-" + release.tag_name.replace(/^v/, "") + "-";
+  return platforms.flatMap(platform => {
+    const asset = release.assets.find(asset => asset.state === "uploaded" && asset.name === prefix + platform.file);
+    return asset ? [{ ...platform, url: asset.browser_download_url }] : [];
+  });
+}
+
+function addPicker(link, packages, detected) {
+  const recommended = packages.find(item => item.os === detected.os && item.arch === detected.arch);
+  const group = document.createElement("div");
+  group.className = "download-control";
+  link.replaceWith(group);
+  const picker = document.querySelector("#platform-picker").content.firstElementChild.cloneNode(true);
+  const summary = picker.querySelector("summary");
+  const caption = summary.querySelector("span");
+  if (recommended) {
+    link.href = recommended.url;
+    link.textContent = "Скачать для " + recommended.os;
+    link.title = recommended.label;
+    group.append(link);
+    caption.textContent = "Выбрать другую платформу";
+    caption.className = "visually-hidden";
+    summary.title = caption.textContent;
+  } else if (detected.os === "macOS") {
+    caption.textContent = "Скачать для macOS";
+  }
+
+  const list = picker.querySelector("ul");
+  const first = packages.filter(item => item.os === detected.os);
+  for (const item of [...first, ...packages.filter(item => item.os !== detected.os)]) {
+    const option = document.createElement("a");
+    option.href = item.url;
+    option.textContent = item.label;
+    const row = document.createElement("li");
+    row.append(option);
+    list.append(row);
+  }
+  group.append(picker);
+  picker.addEventListener("keydown", event => {
+    if (event.key === "Escape" && picker.open) {
+      picker.open = false;
+      summary.focus();
+    }
+  });
+  document.addEventListener("click", event => {
+    if (!picker.contains(event.target) || event.target.closest("a")) picker.open = false;
+  });
+}
+
+// Keep the ordinary latest-release links when GitHub is unavailable.
+const [packages, detected] = await Promise.all([latestPackages().catch(() => []), detectPlatform()]);
+if (packages.length) {
+  for (const link of document.querySelectorAll("[data-desktop-download]")) addPicker(link, packages, detected);
+}
