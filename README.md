@@ -23,7 +23,7 @@ python3 -m http.server 8080 --directory target/pages
 
 ## Настольные пакеты
 
-В GitHub откройте [Actions → Desktop packages](https://github.com/gregorbednov/factory-sim/actions/workflows/desktop.yml), выберите завершённую сборку и скачайте ZIP нужной платформы из раздела **Artifacts**. Распакуйте архив перед установкой.
+Скачайте установщик для своей платформы в разделе **Assets** на странице [последнего релиза Factory Sim](https://github.com/gregorbednov/factory-sim/releases/latest). Для скачивания вход в GitHub не требуется.
 
 | Платформа | Как запустить Factory Sim |
 | --- | --- |
@@ -31,7 +31,9 @@ python3 -m http.server 8080 --directory target/pages
 | Windows x64 | Запустите установщик `.exe`. После установки откройте Factory Sim из меню «Пуск». |
 | macOS 13 и новее | Выберите `macOS-arm64` для Apple Silicon или `macOS-x64` для Intel. Откройте `.dmg` и перетащите Factory Sim в Applications. |
 
-Workflow запускается кнопкой **Run workflow** или при отправке тега вида `v0.1.0`. Windows-пакеты собираются без подписи издателя, а macOS-приложения используют локальную подпись ad hoc без нотарификации Apple. При первом запуске система может запросить подтверждение.
+При отправке тега `vX.Y.Z`, где `X.Y.Z` совпадает с версией в `Cargo.toml`, GitHub Actions собирает и проверяет все четыре пакета, затем публикует их в Releases. Ручной запуск **Desktop packages → Run workflow** сохраняет тестовые сборки в **Artifacts**.
+
+Windows-пакеты собираются без подписи издателя, а macOS-приложения используют локальную подпись ad hoc без нотарификации Apple. При первом запуске система может запросить подтверждение.
 
 ## Запуск
 

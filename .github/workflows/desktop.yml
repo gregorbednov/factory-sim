@@ -49,8 +49,12 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils
       - name: Build Studio
         run: |
-          cargo +stable build --release --locked --bin factory-sim --target "$TARGET" --features desktop-package
           version=$(cargo +stable metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "factory-sim"))')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+          cargo +stable build --release --locked --bin factory-sim --target "$TARGET" --features desktop-package
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist
       - name: Package AppImage
@@ -82,3 +86,44 @@ jobs:
           name: Factory-Sim-${{ env.APP_VERSION }}-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
+
+  release:
+    name: Publish installers
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Factory-Sim-*
+          path: dist
+          merge-multiple: true
+      - name: Publish tested packages to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          prefix="dist/Factory-Sim-${TAG#v}"
+          files=("$prefix-Linux-x64.AppImage" "$prefix-Windows-x64.exe" "$prefix-macOS-arm64.dmg" "$prefix-macOS-x64.dmg")
+          for file in "${files[@]}"; do
+            [[ -s "$file" ]] || { echo "::error::Missing installer $file"; exit 1; }
+          done
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              # A rerun leaves the published binaries in place.
+              gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name' > published.txt
+              for file in "${files[@]}"; do grep -Fxq "${file##*/}" published.txt; done
+              exit 0
+            fi
+          else
+            flags=()
+            if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" --verify-tag --draft --title "Factory Sim $TAG" --generate-notes "${flags[@]}"
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
+          gh release edit "$TAG" --verify-tag --draft=false
