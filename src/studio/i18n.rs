@@ -18,6 +18,7 @@ impl Language {
 
         match label {
             "Update available" => "Доступно обновление",
+            "Installed version" => "Установлена версия",
             "What’s new" => "Что нового",
             "Later" => "Позже",
             "Download update" => "Скачать обновление",

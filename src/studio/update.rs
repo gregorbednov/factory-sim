@@ -127,7 +127,8 @@ impl Check {
         };
         let response = egui::Modal::new(egui::Id::unique("studio-update")).show(ctx, |ui| {
             ui.heading(language.text("Update available"));
-            ui.label(format!("Factory Sim   {CURRENT} → {}", update.version));
+            ui.label(format!("Factory Sim {}", update.version));
+            ui.label(format!("{} {CURRENT}", language.text("Installed version")));
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 let notes = ui.link(language.text("What’s new")).clicked();
