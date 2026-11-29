@@ -6,6 +6,7 @@
   <title>Установка на NixOS · Factory Sim</title>
   <link rel="stylesheet" href="../assets/fonts/fonts.css">
   <link rel="stylesheet" href="../site.css">
+  <script type="module" src="./copy.js"></script>
 </head>
 <body>
   <header class="masthead">
@@ -22,11 +23,10 @@
     <h2>Добавить в системный флейк</h2>
     <p>Для системного флейка включите <code>nix-command</code> и <code>flakes</code> в настройке <code>nix.settings.experimental-features</code>, если они ещё не включены.</p>
     <p>В <code>flake.nix</code> добавьте Factory Sim в <code>inputs</code>. В функции <code>outputs</code> примите аргумент <code>factory-sim</code> и передайте его в <code>specialArgs</code> вашей конфигурации <code>nixosSystem</code>.</p>
-    <pre><code># В inputs
-factory-sim.url = "github:gregorbednov/factory-sim";
-
-# В аргументах nixpkgs.lib.nixosSystem
-specialArgs = { inherit factory-sim; };</code></pre>
+    <p>В <code>inputs</code></p>
+    <pre><code>factory-sim.url = "github:gregorbednov/factory-sim";</code></pre>
+    <p>В аргументах <code>nixpkgs.lib.nixosSystem</code></p>
+    <pre><code>specialArgs = { inherit factory-sim; };</code></pre>
     <p>В <code>configuration.nix</code> добавьте аргумент <code>factory-sim</code> и включите пакет в список системных программ.</p>
     <pre><code>{ pkgs, factory-sim, ... }:
 {
@@ -49,6 +49,14 @@ in {
 }</code></pre>
     <pre><code>sudo nixos-rebuild switch</code></pre>
     <p>После установки откройте Factory Sim в меню приложений или выполните <code>factory-sim</code>.</p>
+    <h2 id="update">Обновить Factory Sim</h2>
+    <p>Для системного флейка обновите вход Factory Sim из каталога конфигурации. Подставьте имя своей системы вместо <code>my-host</code>.</p>
+    <pre><code>nix flake update factory-sim</code></pre>
+    <pre><code>sudo nixos-rebuild switch --flake .#my-host</code></pre>
+    <p>При установке через <code>configuration.nix</code> обновите закреплённый коммит или используйте URL ветки из примера выше, затем пересоберите систему.</p>
+    <pre><code>sudo nixos-rebuild switch --option tarball-ttl 0</code></pre>
+    <p>Для разового запуска последней версии</p>
+    <pre><code>nix --extra-experimental-features 'nix-command flakes' run --refresh github:gregorbednov/factory-sim#factory-sim</code></pre>
   </main>
 </body>
 </html>

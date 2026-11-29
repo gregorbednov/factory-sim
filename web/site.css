@@ -161,3 +161,27 @@ header.masthead { border-top: 0; }
   border-inline-start: var(--rule-bar) solid var(--color-accent);
   font-size: var(--text-sm);
 }
+
+.copy-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  margin-block: var(--space-md);
+  background: var(--color-paper-3);
+  border-inline-start: var(--rule-bar) solid var(--color-accent);
+}
+.copy-block pre { margin: 0; border: 0; }
+.copy-block button {
+  margin: var(--space-xs);
+  padding: .35rem .6rem;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+@media (max-width: 38rem) {
+  .copy-block { grid-template-columns: minmax(0, 1fr); }
+  .copy-block button { justify-self: end; grid-row: 1; }
+}

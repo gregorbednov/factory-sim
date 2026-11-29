@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="factory-version" content="development">
   <title>Factory Sim | Веб-приложение</title>
   <link rel="stylesheet" href="../assets/fonts/fonts.css">
   <link rel="stylesheet" href="./app.css">
@@ -454,6 +455,15 @@
         <button id="model-submit" type="submit" class="primary">Импортировать</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="update-dialog" aria-labelledby="update-title">
+    <h2 id="update-title">Доступно обновление</h2>
+    <p id="update-version"></p>
+    <p id="update-save" role="status" hidden>Сохраните изменённые проекты перед обновлением страницы.</p>
+    <div class="dialog-actions">
+      <button type="button" id="update-later" autofocus>Позже</button>
+      <button type="button" id="update-apply" class="primary">Обновить страницу</button>
+    </div>
   </dialog>
 </body>
 </html>

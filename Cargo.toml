@@ -1,6 +1,6 @@
 [package]
 name = "factory-sim"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Industrial process simulator"
 
@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["studio", "opcua", "mcp"]
-studio = ["dep:open", "dep:rfd", "dep:eframe", "dep:wgpu", "dep:glam", "dep:tempfile", "dep:bytemuck", "dep:truck-stepio", "dep:truck-meshalgo", "dep:tobj", "dep:stl_io"]
+studio = ["dep:ureq", "dep:semver", "dep:open", "dep:rfd", "dep:eframe", "dep:wgpu", "dep:glam", "dep:tempfile", "dep:bytemuck", "dep:truck-stepio", "dep:truck-meshalgo", "dep:tobj", "dep:stl_io"]
 desktop-package = ["studio"]
 opcua = ["dep:async-opcua"]
 mcp = ["dep:rmcp", "dep:schemars"]
@@ -36,6 +36,8 @@ tobj = { version = "4", features = ["use_f64"], optional = true }
 stl_io = { version = "0.10", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "2.12", default-features = false, features = ["tls", "proxy-from-env"], optional = true }
+semver = { version = "1", optional = true }
 open = { version = "5", features = ["shellexecute-on-windows"], optional = true }
 rfd = { version = "0.18", optional = true }
 clap = { version = "4", features = ["derive"] }

@@ -20,6 +20,7 @@ struct Closing {
 }
 
 pub(super) struct Window {
+    updates: update::Check,
     config: Config,
     tabs: Vec<Tab>,
     next_id: u64,
@@ -83,9 +84,11 @@ impl Window {
         project: Project,
         path: Option<PathBuf>,
         session: Session,
+        ctx: &egui::Context,
     ) -> Result<Self> {
         let studio = config.document(project, path, session)?;
         Ok(Self {
+            updates: update::Check::start(ctx.clone()),
             config,
             tabs: vec![Tab { id: 0, studio }],
             next_id: 1,
@@ -295,7 +298,9 @@ impl Window {
         use command_icons::Icon;
         let language = self.config.settings.language;
         let doc = self.tabs.get(self.active).map(|tab| &tab.studio);
-        let allowed = self.close.is_none() && doc.is_none_or(|doc| !doc.model.replacing_draft());
+        let allowed = !self.updates.available()
+            && self.close.is_none()
+            && doc.is_none_or(|doc| !doc.model.replacing_draft());
         let save_enabled = allowed && doc.is_some();
         let history_enabled =
             save_enabled && doc.is_some_and(|doc| !doc.session.runtime.handle.snapshot().running);
@@ -641,11 +646,22 @@ impl eframe::App for Window {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let can_prompt = self.close.is_none()
+            && !self.settings_open
+            && self.tabs.get(self.active).is_none_or(|tab| {
+                tab.studio.dialog.is_none() && !tab.studio.model.replacing_draft()
+            });
+        if can_prompt {
+            self.updates.poll();
+        }
         self.toolbar(ui, frame);
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.studio.settings.clone_from(&self.config.settings);
-            tab.studio
-                .ui(ui, self.close.is_none() && !self.settings_open, frame);
+            tab.studio.ui(
+                ui,
+                self.close.is_none() && !self.settings_open && !self.updates.available(),
+                frame,
+            );
         } else {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.centered_and_justified(|ui| {
@@ -662,5 +678,9 @@ impl eframe::App for Window {
         }
         self.preferences(ui.ctx());
         self.close_prompt(ui.ctx(), frame);
+        if can_prompt && let Err(error) = self.updates.show(ui.ctx(), self.config.settings.language)
+        {
+            self.notice = Some(error.to_string());
+        }
     }
 }

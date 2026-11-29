@@ -107,9 +107,13 @@ function syncTabDirty() {
   }
 }
 
+function hasUnsavedProjects() {
+  return tabs.some(tab => tab.dirty) || sceneDirty || productionDirty
+    || (physicalDemo && JSON.parse(physicalDemo.status()).unsaved);
+}
+
 window.addEventListener("beforeunload", event => {
-  if (tabs.some(tab => tab.dirty) || sceneDirty || productionDirty
-      || (physicalDemo && JSON.parse(physicalDemo.status()).unsaved)) {
+  if (hasUnsavedProjects()) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -815,3 +819,40 @@ window.addEventListener("hashchange", showWorkspace);
 renderProjectTabs();
 refreshDocumentCommands();
 showWorkspace();
+
+async function checkWebUpdate() {
+  const current = new URL(import.meta.url).searchParams.get("v");
+  if (!current) return;
+  try {
+    const response = await fetch("./build.json?t=" + Date.now(), {cache: "no-store"});
+    if (!response.ok) return;
+    const {revision, version} = await response.json();
+    if (!/^\d+$/.test(revision) || revision === current || typeof version !== "string") return;
+
+    const dialog = byId("update-dialog");
+    const installed = document.querySelector('meta[name="factory-version"]').content;
+    byId("update-version").textContent = installed === version
+      ? "Доступна новая сборка веб-версии Factory Sim " + version + "."
+      : "Factory Sim " + installed + " → " + version;
+    byId("update-later").onclick = () => dialog.close();
+    byId("update-apply").onclick = () => {
+      if (projectBusy || hasUnsavedProjects()) {
+        byId("update-save").hidden = false;
+        return;
+      }
+      const url = new URL(location.href);
+      url.searchParams.set("v", revision);
+      location.replace(url);
+    };
+    function offer() {
+      if (document.querySelector("dialog[open]")) return;
+      document.removeEventListener("close", offer, true);
+      dialog.showModal();
+    }
+    document.addEventListener("close", offer, true);
+    offer();
+  } catch {
+    // Startup also works offline and on static hosts without a build manifest.
+  }
+}
+void checkWebUpdate();

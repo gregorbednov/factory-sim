@@ -14,6 +14,7 @@ mod render;
 mod route_editor_ui;
 mod snap;
 mod technology_ui;
+mod update;
 mod viewport;
 
 use std::{
@@ -161,7 +162,7 @@ pub fn open(
                 fps_limit,
             };
             Ok(Box::new(documents::Window::new(
-                config, project, path, session,
+                config, project, path, session, &cc.egui_ctx,
             )?))
         }),
     )

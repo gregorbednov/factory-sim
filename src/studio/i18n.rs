@@ -17,6 +17,11 @@ impl Language {
         }
 
         match label {
+            "Update available" => "Доступно обновление",
+            "What’s new" => "Что нового",
+            "Later" => "Позже",
+            "Download update" => "Скачать обновление",
+            "NixOS update instructions" => "Как обновить в NixOS",
             "Good" => "Годные",
             "Time" => "Время",
             "finished" => "Выпуск завершён",

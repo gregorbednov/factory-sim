@@ -10,6 +10,7 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./examples ./packaging/factory-sim.svg ];
   };
   cargoLock.lockFile = ./Cargo.lock;
+  env.FACTORY_SIM_NIX_PACKAGE = "1";
   buildFeatures = [ "desktop-package" ];
   cargoBuildFlags = [ "--bin" "factory-sim" ];
   cargoTestFlags = [ "--bin" "factory-sim" ];
