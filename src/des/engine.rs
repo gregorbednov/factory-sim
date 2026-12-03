@@ -73,7 +73,34 @@ impl Report<'_> {
 }
 
 #[derive(Default, Serialize)]
+pub struct PlannedOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch_target: Option<u64>,
+    pub started_units: u64,
+    pub lost_units: u64,
+    pub good: u64,
+}
+
+#[derive(Default, Serialize)]
+pub struct SourceSupply {
+    pub deliveries: u64,
+    pub delayed: u64,
+    pub received: u64,
+    pub stock: u64,
+}
+
+#[derive(Default, Serialize)]
 pub struct Summary {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub supplies: BTreeMap<String, SourceSupply>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planned_output: Option<PlannedOutput>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub orders_on_time: Vec<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portfolio_good: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monte_carlo: Option<TrialStats>,
     pub end_ms: u64,
     pub released: usize,
     pub good: usize,
@@ -91,15 +118,33 @@ pub struct Summary {
     pub inventory: BTreeMap<String, u64>,
 }
 
+fn zero_ms(value: &u64) -> bool {
+    *value == 0
+}
+
 fn is_zero(value: &usize) -> bool {
     *value == 0
 }
 
 #[derive(Default, Serialize)]
 pub struct NodeSummary {
+    #[serde(skip_serializing_if = "is_zero")]
+    pub completions: usize,
     pub starts: usize,
     pub processing_ms: u64,
     pub blocked_ms: u64,
+    #[serde(skip_serializing_if = "zero_ms")]
+    pub setup_ms: u64,
+    #[serde(skip_serializing_if="is_zero")]
+    pub setups:usize,
+    #[serde(skip_serializing_if = "zero_ms")]
+    pub staff_wait_ms: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub failures: usize,
+    #[serde(skip_serializing_if = "zero_ms")]
+    pub repair_ms: u64,
+    #[serde(skip_serializing_if = "zero_ms")]
+    pub maintenance_ms: u64,
 }
 
 #[derive(Serialize)]
@@ -191,7 +236,84 @@ struct Engine<'a> {
     quality: ChaCha8Rng,
 }
 
+#[derive(Default, Serialize)]
+pub struct TrialStats {
+    pub trials: u32,
+    pub good_min: usize,
+    pub good_max: usize,
+    pub good_mean: f64,
+    pub scrap_mean: f64,
+    pub failures_mean: f64,
+    pub end_mean_ms: f64,
+    pub end_p90_ms: u64,
+    pub target_hits: Option<u32>,
+}
+
 pub fn run(scenario: &Scenario) -> Result<Report<'_>> {
+    run_series(scenario, |_| Ok(()))
+}
+
+// The journal and individual equipment metrics always refer to the base seed.
+// Keep just that journal while accumulating outcomes for independent trials.
+pub fn run_series(
+    scenario: &Scenario,
+    mut progress: impl FnMut(u32) -> Result<()>,
+) -> Result<Report<'_>> {
+    scenario.validate_plan()?;
+    progress(0)?;
+    let mut first = run_once(scenario)?;
+    if scenario.trials == 1 && scenario.target_good.is_none() && scenario.portfolio.is_none() {
+        progress(1)?;
+        return Ok(first);
+    }
+    let mut stats = TrialStats {
+        trials: scenario.trials,
+        good_min: usize::MAX,
+        target_hits: (scenario.target_good.is_some() || scenario.portfolio.is_some()).then_some(0),
+        ..Default::default()
+    };
+    let mut times = Vec::with_capacity(scenario.trials as usize);
+    let mut record = |s: &Summary| {
+        let good = s
+            .planned_output
+            .as_ref()
+            .map_or(s.good, |output| output.good as usize);
+        let good = s.portfolio_good.map_or(good, |n| n as usize);
+        stats.good_min = stats.good_min.min(good);
+        stats.good_max = stats.good_max.max(good);
+        stats.good_mean += good as f64;
+        stats.scrap_mean += s.scrap as f64;
+        stats.failures_mean += s.nodes.values().map(|n| n.failures).sum::<usize>() as f64;
+        stats.end_mean_ms += s.end_ms as f64;
+        times.push(s.end_ms);
+        if let Some(portfolio) = &scenario.portfolio {
+            *stats.target_hits.as_mut().unwrap() += u32::from(portfolio.success(&s.orders_on_time));
+        } else if let (Some(target), Some(hits)) = (scenario.target_good, &mut stats.target_hits) {
+            *hits += u32::from(good as u64 >= u64::from(target));
+        }
+    };
+    record(&first.summary);
+    progress(1)?;
+    if scenario.trials > 1 {
+        let mut replica = scenario.clone();
+        for index in 1..scenario.trials {
+            replica.seed = scenario.seed.wrapping_add(u64::from(index));
+            record(&run_once(&replica)?.summary);
+            progress(index + 1)?;
+        }
+    }
+    times.sort_unstable();
+    stats.end_p90_ms = times[(times.len() * 9).div_ceil(10) - 1];
+    let count = f64::from(scenario.trials);
+    stats.good_mean /= count;
+    stats.scrap_mean /= count;
+    stats.failures_mean /= count;
+    stats.end_mean_ms /= count;
+    first.summary.monte_carlo = Some(stats);
+    Ok(first)
+}
+
+fn run_once(scenario: &Scenario) -> Result<Report<'_>> {
     if let Some(graph) = &scenario.technology {
         scenario.validate()?;
         let (summary, events) = super::technology::run(graph, scenario)?;

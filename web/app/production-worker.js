@@ -6,11 +6,18 @@ self.onmessage = async ({ data }) => {
   try {
     const wasm = await import(moduleUrl);
     await wasm.default({ module_or_path: wasmUrl });
-    if (data.kind === "validate") {
+    if(data.kind==="admission"){
+      const rows=wasm.check_admission(data.scenario,JSON.stringify(data.request),()=>self.postMessage({completed:0}));
+      self.postMessage({result:JSON.parse(rows)});
+    } else if (data.kind === "validate") {
       wasm.validate_des(data.scenario);
       self.postMessage({ result: true });
+    } else if (data.kind === "optimize") {
+      const result = wasm.optimize_des(data.scenario, JSON.stringify(data.config),
+        (completed, total) => self.postMessage({completed, total}));
+      self.postMessage({result:JSON.parse(result)});
     } else if (data.kind === "run") {
-      self.postMessage({ result: JSON.parse(wasm.run_des(data.scenario)) });
+      self.postMessage({ result: JSON.parse(wasm.run_des(data.scenario, completed => self.postMessage({completed}))) });
     } else if (data.kind === "observe") {
       const progress = (completed) => self.postMessage({ completed });
       const inputs = [data.scene, data.commands, data.ticks, data.seeds, progress];
@@ -28,8 +35,8 @@ self.onmessage = async ({ data }) => {
       const result = wasm.apply_transfer_feedback(data.scenario, data.feedback, data.replication);
       self.postMessage({ result: JSON.parse(result) });
     } else if (data.kind === "apply") {
-      const result = wasm.apply_physics_observations(
-        data.scenario, data.observations, data.physicalNode, data.node, data.operation, data.mode
+      const result = wasm.import_equipment_durations(
+        data.scenario, data.observations, JSON.stringify(data.choices), data.newLine
       );
       self.postMessage({ result });
     }

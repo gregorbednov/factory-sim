@@ -44,7 +44,7 @@ pub fn step(
         sim.command(&command.tag, command.value)
             .with_context(|| format!("script at tick {}", sim.tick))?;
     }
-    sim.step();
+    sim.controlled_step()?;
     Ok(())
 }
 
@@ -62,6 +62,86 @@ impl<F: Fn(usize)> RunControl for F {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedExperiment {
+    pub name: String,
+    pub line: String,
+    pub mode: String,
+    pub ticks: u64,
+    pub seeds: Vec<String>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub scene: Option<serde_json::Value>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub planning: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub commands: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub assignment: Option<serde_json::Value>,
+    pub results: std::collections::BTreeMap<String, serde_json::Value>,
+}
+impl SavedExperiment {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.name.trim().is_empty() && self.ticks > 0,
+            "Некорректные параметры эксперимента"
+        );
+        let key = match self.mode.as_str() {
+            "durations" => "physical-observations.factory",
+            "transfers" => "material-transfers.factory",
+            "assignment" => "transfer-feedback.factory",
+            _ => anyhow::bail!("Неизвестный тип эксперимента"),
+        };
+        let result = self
+            .results
+            .get(key)
+            .context("Нет результата эксперимента")?;
+        match self.mode.as_str() {
+            "durations" => {
+                ObservationFile::parse(&serde_json::to_string(result)?)?;
+            }
+            "transfers" => {
+                transfer_times_from_json(result)?;
+            }
+            _ => {
+                Feedback::parse(&serde_json::to_string(result)?)?;
+            }
+        }
+        if let Some(scene) = &self.scene {
+            ensure!(
+                scene.get("experiments").is_none() && scene.get("production_model").is_none(),
+                "Вложенная сцена эксперимента содержит проект"
+            );
+            let p: Project = serde_json::from_value(scene.clone())?;
+            p.validate()?;
+        }
+        if let Some(commands) = &self.commands {
+            parse_commands(Some(&serde_json::to_string(commands)?), self.ticks)?;
+        }
+        Ok(())
+    }
+}
+fn physical_scene(scene: &str) -> Result<Project> {
+    let mut project: Project = serde_json::from_str(scene).context("parse physical scene")?;
+    project.experiments.clear();
+    project.production_model = None;
+    project.validate()?;
+    project.version = crate::project::SCHEMA_VERSION;
+    Ok(project)
+}
+
+pub fn scene_snapshot(scene: &str) -> Result<serde_json::Value> {
+    Ok(serde_json::to_value(physical_scene(scene)?)?)
+}
+
+#[derive(Debug)]
+struct Cancelled(u64);
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "physical experiment cancelled at tick {}", self.0)
+    }
+}
+impl std::error::Error for Cancelled {}
+
 struct PhysicalExperiment {
     project: Project,
     scene_sha256: String,
@@ -73,12 +153,21 @@ struct PhysicalExperiment {
 impl PhysicalExperiment {
     fn new(scene: &str, script: Option<&str>, ticks: u64) -> Result<Self> {
         ensure!(ticks > 0, "experiment horizon must be positive");
-        let project: Project = serde_json::from_str(scene).context("parse physical scene")?;
-        project.validate()?;
+        let project = physical_scene(scene)?;
+        if let Some(replay) = &project.replay {
+            ensure!(ticks <= replay.stop_tick, "experiment horizon {ticks} exceeds replay end {}", replay.stop_tick);
+        }
+        let scene_sha256 = fingerprint(&serde_json::to_string(&serde_json::to_value(&project)?)?);
         Ok(Self {
             project,
-            scene_sha256: fingerprint(scene),
-            commands_sha256: script.map(fingerprint),
+            scene_sha256,
+            commands_sha256: script
+                .map(|s| -> Result<_> {
+                    Ok(fingerprint(&serde_json::to_string(
+                        &serde_json::from_str::<serde_json::Value>(s)?,
+                    )?))
+                })
+                .transpose()?,
             commands: parse_commands(script, ticks)?,
             ticks,
         })
@@ -95,21 +184,62 @@ impl PhysicalExperiment {
         let seeds = if seeds.is_empty() { &chosen } else { seeds };
         let mut runs = Vec::new();
         for (index, seed) in seeds.iter().enumerate() {
-            let mut project = self.project.clone();
-            project.production.seed = *seed;
-            let mut sim = Simulation::new(project)?;
+            let mut sim = self.instantiate(*seed)?;
             start(&mut sim);
-            let mut commands = self.commands.iter().peekable();
-            while sim.tick < self.ticks {
-                ensure!(!progress.cancelled(), "physical experiment cancelled");
-                step(&mut sim, &mut commands)
-                    .with_context(|| format!("physical replication {}", index + 1))?;
-            }
+            self.advance(&mut sim, |_| Ok(()), |_| Ok(()), || progress.cancelled())
+                .with_context(|| format!("physical replication {}", index + 1))?;
             runs.push((seed.to_string(), finish(&mut sim)));
             progress.progress(index + 1);
         }
         Ok(runs)
     }
+
+    fn controller_metadata(&self) -> Result<Vec<des::ControllerMetadata>> {
+        if self.project.controllers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let registry = crate::softplc::Registry::builtin()?;
+        self.project.controllers.iter().map(|c| controller_metadata(c,&registry)).collect()
+    }
+
+    fn instantiate(&self, seed: u64) -> Result<Simulation> {
+        let mut project = self.project.clone();
+        project.production.seed = seed;
+        let mut sim = Simulation::new(project)?;
+        sim.prepare_controllers()
+            .context(crate::softplc::ControllerFailure)?;
+        Ok(sim)
+    }
+    fn advance(
+        &self,
+        sim: &mut Simulation,
+        mut before: impl FnMut(&mut Simulation) -> Result<()>,
+        mut after: impl FnMut(&Simulation) -> Result<()>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<()> {
+        let mut commands = self.commands.iter().peekable();
+        after(&sim)?;
+        while sim.tick < self.ticks {
+            ensure!(!cancelled(), Cancelled(sim.tick));
+            before(sim)?;
+            step(sim, &mut commands).with_context(|| format!("step at tick {}", sim.tick))?;
+            after(&sim)?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn controller_metadata(c:&crate::softplc::Config,registry:&crate::softplc::Registry)->Result<des::ControllerMetadata> {
+    controller_metadata_version(c, registry.version(&c.backend))
+}
+
+pub(crate) fn controller_metadata_version(c: &crate::softplc::Config, version: Option<&str>) -> Result<des::ControllerMetadata> {
+    Ok(des::ControllerMetadata {
+        id:c.id.clone(),backend:c.backend.clone(),active:Some(c.active),
+        backend_version:version.map(str::to_owned),
+        period_ticks:c.period_ticks,program_sha256:fingerprint(&c.program),
+        config_sha256:fingerprint(&serde_json::to_string(c)?),
+    })
 }
 
 fn fingerprint(source: &str) -> String {
@@ -129,14 +259,30 @@ pub fn observe(
             seeds,
             progress,
             Simulation::start_observations,
-            Simulation::finish_observations,
+            |sim| {
+                let disabled = sim.disabled_controllers();
+                let failure = disabled.first().map(|first| des::ReplicationFailure {
+                    status: des::FailureStatus::ControllerError,
+                    end_tick: sim.tick,
+                    error: first.message.clone(),
+                });
+                (sim.finish_observations(), failure)
+            },
         )?
         .into_iter()
-        .map(|(seed, samples)| Replication { seed, samples })
+        .map(|(seed, (samples, failure))| Replication { seed, samples, failure, conditions: None })
         .collect();
     Ok(ObservationFile {
+        controllers: experiment.controller_metadata()?,
         version: des::VERSION,
         engine_version: env!("CARGO_PKG_VERSION").into(),
+        equipment_names: experiment
+            .project
+            .parts
+            .iter()
+            .filter(|p| matches!(p.kind, crate::project::PartKind::Machine { .. }))
+            .map(|p| (p.id.clone(), p.name.clone()))
+            .collect(),
         scene: experiment.project.name,
         scene_sha256: experiment.scene_sha256,
         commands_sha256: experiment.commands_sha256,
@@ -146,10 +292,10 @@ pub fn observe(
     })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct TransferReport {
     version: u32,
-    engine_version: &'static str,
+    engine_version: String,
     scene: String,
     scene_version: u32,
     scene_sha256: String,
@@ -161,7 +307,114 @@ pub struct TransferReport {
     pub replications: Vec<TransferReplication>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TravelTime {
+    pub scene_sha256: String,
+    pub run_ids: Vec<String>,
+    pub from: String,
+    pub to: String,
+    pub source: String,
+    pub receiver: String,
+    pub product: String,
+    pub accepted: usize,
+    pub incomplete: usize,
+    pub diverted: usize,
+    pub total_ms: Option<f64>,
+    pub wait_ms: Option<f64>,
+    pub movement_ms: Option<f64>,
+    pub splits: usize,
+}
+
+pub fn transfer_times_from_json(data: &serde_json::Value) -> Result<serde_json::Value> {
+    let report: TransferReport = serde_json::from_value(data.clone())?;
+    ensure!(report.ticks_per_second > 0, "Некорректная частота журнала");
+    for run in &report.replications {
+        ensure!(
+            run.trace
+                .events
+                .iter()
+                .all(|e| e.transfer_id >= 1 && e.transfer_id <= run.trace.transfers.len()),
+            "Событие ссылается на неизвестную передачу"
+        );
+        ensure!(
+            run.trace
+                .transfers
+                .iter()
+                .all(|t| report.materials.ports.contains_key(&t.from)
+                    && report.materials.ports.contains_key(&t.to)),
+            "В журнале отсутствует порт"
+        );
+    }
+    Ok(serde_json::to_value(report.times())?)
+}
+
 impl TransferReport {
+    pub fn times(&self) -> Vec<TravelTime> {
+        use crate::sim::TransferOutcome;
+        let mut rows = std::collections::BTreeMap::new();
+        let ms = 1000. / f64::from(self.ticks_per_second);
+        for run in &self.replications {
+            let mut marks = vec![[None; 3]; run.trace.transfers.len()];
+            for event in &run.trace.events {
+                let slot = match event.kind {
+                    TransferEventKind::ReadyForTransfer => 0,
+                    TransferEventKind::SourceReleased => 1,
+                    TransferEventKind::MaterialAccepted => 2,
+                    _ => continue,
+                };
+                marks[event.transfer_id - 1][slot].get_or_insert(event.tick);
+            }
+            for (t, [ready, released, accepted]) in run.trace.transfers.iter().zip(marks) {
+                let row = rows
+                    .entry((&t.from, &t.to, &t.product))
+                    .or_insert_with(|| TravelTime {
+                        scene_sha256: self.scene_sha256.clone(),
+                        run_ids: Vec::new(),
+                        from: t.from.clone(),
+                        to: t.to.clone(),
+                        source: self.materials.ports[&t.from].part.clone(),
+                        receiver: self.materials.ports[&t.to].part.clone(),
+                        product: t.product.clone(),
+                        accepted: 0,
+                        incomplete: 0,
+                        diverted: 0,
+                        total_ms: None,
+                        wait_ms: None,
+                        movement_ms: None,
+                        splits: 0,
+                    });
+                match t.outcome {
+                    TransferOutcome::Incomplete => row.incomplete += 1,
+                    TransferOutcome::Diverted => row.diverted += 1,
+                    TransferOutcome::Accepted => {
+                        if let (Some(a), Some(b)) = (ready, accepted)
+                            && b >= a
+                        {
+                            if row.run_ids.last() != Some(&run.run_id) {
+                                row.run_ids.push(run.run_id.clone());
+                            }
+                            row.accepted += 1;
+                            let mean = |previous: Option<f64>, ticks: u64, n: usize| {
+                                let old = previous.unwrap_or(0.);
+                                Some(old + (ticks as f64 * ms - old) / n as f64)
+                            };
+                            row.total_ms = mean(row.total_ms, b - a, row.accepted);
+                            if let Some(r) = released
+                                && a <= r
+                                && r <= b
+                            {
+                                row.splits += 1;
+                                row.wait_ms = mean(row.wait_ms, r - a, row.splits);
+                                row.movement_ms = mean(row.movement_ms, b - r, row.splits);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rows.into_values().collect()
+    }
+
     pub fn events_csv(&self) -> Result<String> {
         let mut csv = String::from(
             "run_id,event_id,tick,ticks_per_second,kind,transfer_id,link,from,to,instance,product,quantity,actual_receiver\n",
@@ -199,7 +452,7 @@ impl TransferReport {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct TransferReplication {
     run_id: String,
     seed: String,
@@ -243,7 +496,7 @@ pub fn trace_transfers(
     let port_positions_m = material_port_positions(&experiment.project);
     Ok(TransferReport {
         version: 1,
-        engine_version,
+        engine_version:engine_version.into(),
         scene: experiment.project.name,
         scene_version: experiment.project.version,
         scene_sha256: experiment.scene_sha256,
@@ -333,3 +586,25 @@ pub fn replay_assignment(
         replications,
     })
 }
+
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+    #[test]
+    fn scene_identity_survives_repackaging_and_plan_edits() -> Result<()> {
+        let project: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"),"/fast-and-precise-machines.json")))?;
+        let input = serde_json::to_string_pretty(&project)?;
+        let first = PhysicalExperiment::new(&input, None, 10)?.scene_sha256;
+        let data = crate::factory::encode(crate::factory::Kind::Project,project)?;
+        let mut reopened = crate::factory::Reader::new(&data)?.content()?;
+        reopened["production_model"]["name"] = "Другой план".into();
+        assert_eq!(PhysicalExperiment::new(&reopened.to_string(), None, 10)?.scene_sha256,first);
+        reopened["parts"][0]["position"][0] = 30.into();
+        assert_ne!(PhysicalExperiment::new(&reopened.to_string(), None, 10)?.scene_sha256,first);
+        Ok(())
+    }
+}
+
+#[cfg(not(target_arch="wasm32"))]
+pub mod series;

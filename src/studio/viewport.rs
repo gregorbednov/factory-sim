@@ -2134,7 +2134,7 @@ pub struct ObjectDrag {
 pub struct Interaction {
     pub selection: Option<Option<String>>,
     pub movement: Option<(String, snap::Placement)>,
-    pub library_drop: Option<(super::library::Entry, [f32; 2])>,
+    pub library_drop: Option<(super::library::Entry, snap::Placement)>,
 }
 
 fn box_depth(instance: &Instance, origin: Vec3, eye: Vec3) -> Option<f32> {
@@ -2269,19 +2269,41 @@ pub fn draw(
         camera.zoom = (camera.zoom * (zoom * 0.0018).exp()).clamp(0.28, 5.0);
     }
     view = View::new(rect, camera);
+    let mut marker = None;
+    let bypass_snap = ui.input(|i| i.modifiers.ctrl);
+    let mut resolve = |part: &Part, raw: snap::Placement| {
+        if !bypass_snap && let Some(snapped) = snap::find(project, part, &raw) {
+            marker = Some(snapped.marker);
+            snapped.placement
+        } else {
+            raw
+        }
+    };
     if editable
-        && let Some(entry) = response.dnd_release_payload::<super::library::Entry>()
+        && let Some(entry) = response.dnd_hover_payload::<super::library::Entry>()
         && let Some(pointer) = ui.input(|i| i.pointer.latest_pos())
     {
-        let plane = view.project(Vec3::Y * entry.height(project));
+        let part = entry.preview_part(project);
+        let height = part.position[1];
+        let plane = view.project(Vec3::Y * height);
         let position = view.ground_delta(pointer - plane);
-        interaction.library_drop = Some((
-            (*entry).clone(),
-            [
-                position.x.clamp(-1000.0, 1000.0),
-                position.z.clamp(-1000.0, 1000.0),
-            ],
-        ));
+        let placement = resolve(
+            &part,
+            snap::Placement {
+                position: Vec3::new(
+                    position.x.clamp(-1000.0, 1000.0),
+                    height,
+                    position.z.clamp(-1000.0, 1000.0),
+                ),
+                yaw: part.yaw,
+            },
+        );
+        if response
+            .dnd_release_payload::<super::library::Entry>()
+            .is_some()
+        {
+            interaction.library_drop = Some(((*entry).clone(), placement));
+        }
     }
     let primary = egui::PointerButton::Primary;
     if response.clicked_by(primary) {
@@ -2316,7 +2338,6 @@ pub fn draw(
         interaction.selection = Some(Some(part.id.clone()));
     }
 
-    let mut marker = None;
     if let Some(drag) = object_drag.as_mut()
         && let Some(part) = parts.iter().find(|part| part.id == drag.id)
         && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
@@ -2332,16 +2353,7 @@ pub fn draw(
                 position,
                 yaw: drag.yaw,
             };
-            drag.placement = Some(
-                if !ui.input(|i| i.modifiers.ctrl)
-                    && let Some(snapped) = snap::find(project, part, &raw)
-                {
-                    marker = Some(snapped.marker);
-                    snapped.placement
-                } else {
-                    raw
-                },
-            );
+            drag.placement = Some(resolve(part, raw));
         }
     }
     let released = if !ui.input(|i| i.pointer.button_down(primary)) {

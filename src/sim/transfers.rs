@@ -26,7 +26,7 @@ pub struct TransferEvent {
     pub kind: TransferEventKind,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferOutcome {
     Incomplete,
@@ -34,7 +34,7 @@ pub enum TransferOutcome {
     Diverted,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Transfer {
     pub transfer_id: usize,
     pub link: String,
@@ -48,7 +48,7 @@ pub struct Transfer {
     pub actual_receiver: Option<String>,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct TransferTrace {
     pub transfers: Vec<Transfer>,
     pub events: Vec<TransferEvent>,

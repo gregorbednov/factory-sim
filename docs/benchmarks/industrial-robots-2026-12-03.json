@@ -1,0 +1,82 @@
+{
+  "backend": "kinematic",
+  "software": "Factory-Sim 0.2.0, k 0.32.0, IKPy 3.4.2",
+  "step_ns": 1000000,
+  "target_rad": 0.2,
+  "tolerance_rad": 0.001,
+  "models": {
+    "irb120_3_58": {
+      "axes": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "joint_error_rad": 0.0006178028467161978,
+      "end_tick": 690,
+      "tool_xyz_m": [
+        0.3664989259732354,
+        0.07452876800581694,
+        0.6300000000000001
+      ],
+      "ik_residual_m": 9.366565558677047e-09,
+      "gazebo_drive": "rejected: source joint effort is zero"
+    },
+    "kr6r900sixx": {
+      "axes": [
+        "joint_a1",
+        "joint_a2",
+        "joint_a3",
+        "joint_a4",
+        "joint_a5",
+        "joint_a6"
+      ],
+      "joint_error_rad": 0.0006178028467161978,
+      "end_tick": 690,
+      "tool_xyz_m": [
+        0.9603447792881571,
+        -0.1952892851489321,
+        0.43500000000000005
+      ],
+      "ik_residual_m": 1.5245030176291867e-08
+    },
+    "lrmate200id": {
+      "axes": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "joint_error_rad": 0.0006178028467161978,
+      "end_tick": 690,
+      "tool_xyz_m": [
+        0.4556737983357072,
+        0.09266277305536065,
+        0.6950000000000001
+      ],
+      "ik_residual_m": 8.463695732493669e-09
+    },
+    "gp7": {
+      "axes": [
+        "joint_1_s",
+        "joint_2_l",
+        "joint_3_u",
+        "joint_4_r",
+        "joint_5_b",
+        "joint_6_t"
+      ],
+      "joint_error_rad": 0.0006178028467161978,
+      "end_tick": 690,
+      "tool_xyz_m": [
+        0.5487684453075183,
+        0.1115938772279612,
+        0.8150000000000001
+      ],
+      "ik_residual_m": 1.0273179422132617e-11
+    }
+  }
+}

@@ -1,12 +1,17 @@
 use glam::{Quat, Vec3};
 
 use crate::{
-    production::Equipment,
+    production::{
+        CHUTE_SLOPE, Equipment,
+        catalog::{CraneLayout, PalletizerLayout, lift_deck_y},
+    },
     project::{Part, PartKind, Project, Value},
 };
 
 const SNAP_RADIUS: f32 = 0.28;
 const HEIGHT_TOLERANCE: f32 = 0.08;
+// A new belt can be one half-deck (11 cm) above a run lowered to a machine intake.
+const FLAT_HEIGHT_CAPTURE: f32 = 0.12;
 const ANGLE_TOLERANCE: f32 = 12.0;
 const HALF_GAP: f32 = 0.005;
 
@@ -18,7 +23,7 @@ pub(super) struct Placement {
 pub(super) struct Snap {
     pub placement: Placement,
     pub marker: Vec3,
-    pub distance: f32,
+    distance: f32,
 }
 
 struct Port {
@@ -53,82 +58,152 @@ impl Deck {
         [true, false]
             .into_iter()
             .map(|input| {
-                let sign = if input { -1.0 } else { 1.0 };
-                Port {
-                    local: Vec3::Y * (self.size.y * 0.5)
-                        + self.flow * sign * (self.size.x * 0.5 + HALF_GAP),
-                    flow: self.flow,
+                let outward = if input { -self.flow } else { self.flow };
+                Port::edge(
+                    Vec3::Y * (self.size.y * 0.5) + outward * (self.size.x * 0.5),
+                    outward,
                     input,
-                }
+                )
             })
             .collect()
     }
 }
 
-fn reversible_ports(part: &Part) -> Option<Vec<Port>> {
-    let PartKind::Equipment {
-        equipment, size, ..
-    } = part.kind
-    else {
-        return None;
-    };
+impl Port {
+    fn edge(at: Vec3, outward: Vec3, input: bool) -> Self {
+        Self {
+            local: at + outward * HALF_GAP,
+            flow: if input { -outward } else { outward },
+            input,
+        }
+    }
 
-    let side_length = match equipment {
-        // After indexing, the same roller deck reaches the perpendicular conveyors.
-        Equipment::Turntable => size[0],
-        Equipment::ChainTransfer => size[2],
-        _ => return None,
-    };
-    let height = Vec3::Y * (size[1] * 0.5);
-    Some(
-        [
-            (Vec3::X, size[0]),
-            (Vec3::NEG_X, size[0]),
-            (Vec3::Z, side_length),
-            (Vec3::NEG_Z, side_length),
+    fn reversible(at: Vec3, outward: Vec3) -> [Self; 2] {
+        [true, false].map(|input| Self::edge(at, outward, input))
+    }
+
+    fn contact(&self, machine_pad: bool) -> Vec3 {
+        if machine_pad {
+            let outward = if self.input { -self.flow } else { self.flow };
+            let pad_edge = (outward.x.abs() + outward.z.abs()) * 0.225;
+            self.local + outward * (pad_edge + HALF_GAP)
+        } else {
+            self.local
+        }
+    }
+}
+
+fn ports(part: &Part, deck: Option<&Deck>) -> Vec<Port> {
+    if let Some(deck) = deck {
+        return deck.ports();
+    }
+    if let PartKind::Machine { machine } = &part.kind {
+        return [
+            (machine.intake, true),
+            (machine.outlet, false),
+            (machine.reject, false),
         ]
         .into_iter()
-        .flat_map(|(outward, span)| {
-            let distance = span * 0.5 + HALF_GAP;
-            [true, false].map(|input| Port {
-                local: height + outward * distance,
+        .filter(|(_, input)| *input || machine.unload_robot.is_none())
+        .filter_map(|(at, input)| {
+            let local = Vec3::from(at);
+            let outward = Vec3::new(local.x, 0.0, local.z).try_normalize()?;
+            Some(Port {
+                local,
                 flow: if input { -outward } else { outward },
                 input,
             })
         })
-        .collect(),
-    )
+        .collect();
+    }
+    let PartKind::Equipment {
+        equipment,
+        size: [length, height, width],
+        ..
+    } = part.kind
+    else {
+        return Vec::new();
+    };
+    let top = Vec3::Y * (height * 0.5);
+    let ends = [Vec3::NEG_X, Vec3::X];
+    match equipment {
+        Equipment::Turntable | Equipment::ChainTransfer => {
+            // An indexed turntable presents the same roller span on both axes.
+            let side = if equipment == Equipment::Turntable {
+                length
+            } else {
+                width
+            };
+            [
+                (Vec3::X, length),
+                (Vec3::NEG_X, length),
+                (Vec3::Z, side),
+                (Vec3::NEG_Z, side),
+            ]
+            .into_iter()
+            .flat_map(|(outward, span)| Port::reversible(top + outward * (span * 0.5), outward))
+            .collect()
+        }
+        Equipment::FreeRoller | Equipment::Elevator => {
+            let surface = if equipment == Equipment::Elevator {
+                Vec3::Y * lift_deck_y(height)
+            } else {
+                top
+            };
+            ends.into_iter()
+                .flat_map(|outward| Port::reversible(surface + outward * (length * 0.5), outward))
+                .collect()
+        }
+        Equipment::Chute => {
+            let tilt = Quat::from_rotation_z(-CHUTE_SLOPE);
+            ends.into_iter()
+                .map(|outward| {
+                    Port::edge(
+                        tilt * (top + outward * (length * 0.5)),
+                        outward,
+                        outward == Vec3::NEG_X,
+                    )
+                })
+                .collect()
+        }
+        Equipment::Palletizer => {
+            let layout = PalletizerLayout::new([length, height, width]);
+            vec![
+                Port::edge(
+                    Vec3::from(layout.intake) - Vec3::X * (layout.intake_deck[0] * 0.5),
+                    Vec3::NEG_X,
+                    true,
+                ),
+                Port::edge(
+                    Vec3::from(layout.pallet) + Vec3::X * (layout.pallet_deck[0] * 0.5),
+                    Vec3::X,
+                    false,
+                ),
+            ]
+        }
+        Equipment::StackerCrane => {
+            let layout = CraneLayout::new([length, height, width]);
+            let edge = Vec3::from(layout.exchange()) - Vec3::X * (layout.shelf_deck()[0] * 0.5);
+            Port::reversible(edge, Vec3::NEG_X).into()
+        }
+        _ => Vec::new(),
+    }
 }
 
-fn ports(part: &Part, deck: Option<&Deck>) -> (Vec<Port>, bool) {
-    if let Some(deck) = deck {
-        return (deck.ports(), true);
-    }
-    if let Some(ports) = reversible_ports(part) {
-        return (ports, true);
-    }
-    let PartKind::Machine { machine } = &part.kind else {
-        return (Vec::new(), false);
-    };
-    let machine_ports = [
-        (machine.intake, true),
-        (machine.outlet, false),
-        (machine.reject, false),
-    ]
-    .into_iter()
-    .filter(|(_, input)| *input || machine.unload_robot.is_none())
-    .filter_map(|(at, input)| {
-        let local = Vec3::from(at);
-        let outward = Vec3::new(local.x, 0.0, local.z).try_normalize()?;
-        let pad_edge = (outward.x.abs() + outward.z.abs()) * 0.225;
-        Some(Port {
-            local: local + outward * (pad_edge + HALF_GAP),
-            flow: if input { -outward } else { outward },
-            input,
-        })
-    })
-    .collect();
-    (machine_ports, false)
+// Flat conveyor runs can have a small, intentional step. Station handoffs
+// and the ends of a sloped chute need the two working surfaces level.
+fn level_handoff(part: &Part) -> bool {
+    matches!(
+        part.kind,
+        PartKind::Machine { .. }
+            | PartKind::Equipment {
+                equipment: Equipment::Chute
+                    | Equipment::Elevator
+                    | Equipment::Palletizer
+                    | Equipment::StackerCrane,
+                ..
+            }
+    )
 }
 
 fn rotation(yaw: f32) -> Quat {
@@ -141,15 +216,12 @@ fn align_yaw(moving: Vec3, fixed: Vec3, yaw: f32) -> Option<f32> {
     (delta.abs() <= ANGLE_TOLERANCE).then_some(yaw + delta)
 }
 
-fn consider(best: &mut Option<Snap>, raw: &Placement, mut position: Vec3, yaw: f32, marker: Vec3) {
-    position.y = raw.position.y;
-    let distance = (position - raw.position).length();
+fn consider(best: &mut Option<Snap>, distance: f32, position: Vec3, yaw: f32, marker: Vec3) {
     if distance <= SNAP_RADIUS
         && best
             .as_ref()
             .is_none_or(|candidate| distance < candidate.distance)
-        && position.x.abs() <= 1000.0
-        && position.z.abs() <= 1000.0
+        && position.abs().max_element() <= 1000.0
     {
         *best = Some(Snap {
             placement: Placement { position, yaw },
@@ -210,7 +282,9 @@ fn mount(
 
 pub(super) fn find(project: &Project, moving: &Part, raw: &Placement) -> Option<Snap> {
     let moving_deck = Deck::new(project, moving);
-    let (moving_ports, moving_transport) = ports(moving, moving_deck.as_ref());
+    let moving_ports = ports(moving, moving_deck.as_ref());
+    let moving_machine = matches!(moving.kind, PartKind::Machine { .. });
+    let raw_rotation = rotation(raw.yaw);
     let mut links = None;
     let mut mounts = None;
     for other in &project.parts {
@@ -224,24 +298,31 @@ pub(super) fn find(project: &Project, moving: &Part, raw: &Placement) -> Option<
         };
         let fixed_rotation = rotation(fixed.yaw);
 
-        let (other_ports, other_transport) = ports(other, other_deck.as_ref());
-        if moving_transport || other_transport {
-            for port in other_ports {
-                let marker = fixed.position + fixed_rotation * port.local;
-                for own in moving_ports.iter().filter(|own| own.input != port.input) {
-                    if (raw.position.y + own.local.y - marker.y).abs() > HEIGHT_TOLERANCE {
-                        continue;
-                    }
-                    if let Some(yaw) = align_yaw(own.flow, fixed_rotation * port.flow, raw.yaw) {
-                        consider(
-                            &mut links,
-                            raw,
-                            marker - rotation(yaw) * own.local,
-                            yaw,
-                            marker,
-                        );
-                    }
+        let other_machine = matches!(other.kind, PartKind::Machine { .. });
+        let level = level_handoff(moving) || level_handoff(other);
+        // A direct machine handoff shares a pickup point. A conveyor meets the pad edge.
+        for port in ports(other, other_deck.as_ref()) {
+            let marker =
+                fixed.position + fixed_rotation * port.contact(other_machine && !moving_machine);
+            for own in moving_ports.iter().filter(|own| own.input != port.input) {
+                let own_contact = own.contact(moving_machine && !other_machine);
+                let mut gap = marker - (raw.position + raw_rotation * own_contact);
+                if !level && gap.y.abs() > FLAT_HEIGHT_CAPTURE {
+                    continue;
                 }
+                let keep_height = !level && gap.y.abs() <= HEIGHT_TOLERANCE;
+                if keep_height {
+                    gap.y = 0.0;
+                }
+                let Some(yaw) = align_yaw(own.flow, fixed_rotation * port.flow, raw.yaw) else {
+                    continue;
+                };
+                let mut position = marker - rotation(yaw) * own_contact;
+                if keep_height {
+                    position.y = raw.position.y;
+                }
+                // Capture at the dragged end even when rotating a long belt shifts its center.
+                consider(&mut links, gap.length(), position, yaw, marker);
             }
         }
 
@@ -249,7 +330,13 @@ pub(super) fn find(project: &Project, moving: &Part, raw: &Placement) -> Option<
             && let Some((position, yaw, mark)) =
                 mount(moving, raw.position, raw.yaw, other, &fixed, deck)
         {
-            consider(&mut mounts, raw, position, yaw, mark);
+            consider(
+                &mut mounts,
+                raw.position.distance(position),
+                position,
+                yaw,
+                mark,
+            );
         }
         if let Some(deck) = &moving_deck
             && let Some((position, yaw, mark)) = mount(other, fixed.position, fixed.yaw, moving, raw, deck)
@@ -259,7 +346,7 @@ pub(super) fn find(project: &Project, moving: &Part, raw: &Placement) -> Option<
             let correction = fixed.position - position;
             consider(
                 &mut mounts,
-                raw,
+                correction.length(),
                 raw.position + correction,
                 raw.yaw,
                 mark + correction,
@@ -323,6 +410,166 @@ mod tests {
             .initial_commands
             .insert("moving.target_speed".into(), Value::Float(-0.5));
         assert!(find(&project, &moving, &raw).is_some());
+    }
+
+    #[test]
+    fn conveyor_meets_machine_pads_at_catalog_heights_from_either_side() {
+        use super::super::library::placement_height;
+        let mut project = Project::empty("New line");
+        let mut station = Part {
+            kind: PartKind::Machine {
+                machine: Default::default(),
+            },
+            ..belt("station", [3.0, 0.0, 2.0], 90.0)
+        };
+        station.position[1] = placement_height(&station.kind, None);
+        let origin = Vec3::from(station.position);
+        let mut conveyor = belt("belt", [0.0; 3], 0.0);
+        let default_y = placement_height(&conveyor.kind, None);
+        // Intake, good outlet and reject outlet of the rotated machine.
+        for (axis, belt_yaw) in [(Vec3::Z, 90.0), (Vec3::NEG_Z, 90.0), (Vec3::X, 0.0)] {
+            let expected = origin + 2.085 * axis - 0.11 * Vec3::Y;
+            let raw = Placement {
+                position: Vec3::new(expected.x + 0.08, default_y, expected.z - 0.06),
+                yaw: belt_yaw + 4.0,
+            };
+            project.parts = vec![station.clone()];
+            let snapped = find(&project, &conveyor, &raw).unwrap();
+            assert!(snapped.placement.position.distance(expected) < 0.001);
+            assert!((snapped.placement.yaw - belt_yaw).abs() < 0.001);
+            assert!(
+                find(
+                    &project,
+                    &conveyor,
+                    &Placement {
+                        position: raw.position + Vec3::Y,
+                        yaw: raw.yaw
+                    }
+                )
+                .is_none()
+            );
+            assert!(
+                find(
+                    &project,
+                    &conveyor,
+                    &Placement {
+                        position: raw.position,
+                        yaw: raw.yaw + 180.0
+                    }
+                )
+                .is_none()
+            );
+
+            conveyor.position = [expected.x, default_y, expected.z];
+            conveyor.yaw = belt_yaw;
+            project.parts = vec![conveyor.clone()];
+            let raw = Placement {
+                position: origin + 0.09 * Vec3::X,
+                yaw: 94.0,
+            };
+            let snapped = find(&project, &station, &raw).unwrap();
+            assert!(
+                snapped.placement.position.distance(Vec3::new(
+                    origin.x,
+                    default_y + 0.11,
+                    origin.z
+                )) < 0.001
+            );
+            assert!((snapped.placement.yaw - 90.0).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn a_long_catalog_belt_can_extend_a_run_lowered_to_a_machine() {
+        let mut project = Project::empty("Run");
+        project.parts.push(belt("lowered", [0.0, 0.49, 0.0], 0.0));
+        let moving = Part {
+            kind: PartKind::Conveyor {
+                size: [6.0, 0.22, 1.0],
+                speed: 1.0,
+            },
+            ..belt("long", [0.0; 3], 0.0)
+        };
+        let yaw = 9.0;
+        let raw = Placement {
+            position: Vec3::new(1.08, 0.60, 0.02) + rotation(yaw) * Vec3::X * 3.0,
+            yaw,
+        };
+        let snapped = find(&project, &moving, &raw).unwrap();
+        assert!(
+            snapped
+                .placement
+                .position
+                .distance(Vec3::new(4.01, 0.49, 0.0))
+                < 0.001
+        );
+        assert!(snapped.placement.yaw.abs() < 0.001);
+    }
+
+    #[test]
+    fn direct_handoff_snaps_to_the_shared_pickup_in_a_saved_project() {
+        let project: Project =
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/handoff-scene.json"))).unwrap();
+        let receiving = project.parts.iter().find(|part| part.id == "m2").unwrap();
+        let expected = Vec3::from(receiving.position);
+        let raw = Placement {
+            position: expected + Vec3::new(0.10, 0.04, -0.08),
+            yaw: -3.0,
+        };
+        let snapped = find(&project, receiving, &raw).unwrap();
+        assert!(snapped.placement.position.distance(expected) < 0.001);
+        assert!(snapped.placement.yaw.abs() < 0.001);
+    }
+
+    #[test]
+    fn conveyor_snaps_to_material_handling_equipment_at_its_working_surface() {
+        let mut project = Project::empty("Transport");
+        let conveyor = belt("belt", [0.0; 3], 0.0);
+        let tilt = Quat::from_rotation_z(-CHUTE_SLOPE);
+        for (equipment, edge, outward) in [
+            (
+                Equipment::FreeRoller,
+                Vec3::new(-0.07, 0.06, 0.0),
+                Vec3::NEG_X,
+            ),
+            (
+                Equipment::Chute,
+                tilt * Vec3::new(-1.0, 0.04, 0.0),
+                Vec3::NEG_X,
+            ),
+            (Equipment::Chute, tilt * Vec3::new(1.0, 0.04, 0.0), Vec3::X),
+            (Equipment::Elevator, Vec3::new(0.725, 0.336, 0.0), Vec3::X),
+            (
+                Equipment::Palletizer,
+                Vec3::new(-1.296, 0.735, 0.0),
+                Vec3::NEG_X,
+            ),
+            (Equipment::Palletizer, Vec3::new(1.296, 0.735, 0.0), Vec3::X),
+            (
+                Equipment::StackerCrane,
+                Vec3::new(-2.90, 0.38, -0.689),
+                Vec3::NEG_X,
+            ),
+        ] {
+            project.parts = vec![Part {
+                kind: PartKind::Equipment {
+                    equipment,
+                    size: equipment.size(),
+                    scale_capacity: 20,
+                },
+                ..belt("fixed", [0.0; 3], 0.0)
+            }];
+            let expected = edge + outward * 1.01 - Vec3::Y * 0.11;
+            let raw = Placement {
+                position: expected + 0.12 * Vec3::Z,
+                yaw: -3.0,
+            };
+            let snapped = find(&project, &conveyor, &raw).unwrap();
+            assert!(
+                snapped.placement.position.distance(expected) < 0.001,
+                "{equipment:?}"
+            );
+        }
     }
 
     #[test]

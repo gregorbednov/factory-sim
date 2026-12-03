@@ -581,6 +581,7 @@ pub fn apply_feedback(
         from_node: handoff.from_node.clone(),
         to_node: handoff.to_node.clone(),
         min_ms: observed_min_ms,
+        measurement: None,
         evidence: Some(HandoffEvidence {
             assignment_id: claimed.id.clone(),
             physical_run_id: run.run_id.clone(),
@@ -655,8 +656,8 @@ fn compare_run(report: &Report<'_>, handoff: &Handoff) -> RunComparison {
 mod tests {
     use super::*;
 
-    const SCENE: &str = include_str!("../examples/handoff-scene.json");
-    const LATE: &str = include_str!("../examples/handoff-late-script.json");
+    const SCENE: &str = include_str!(concat!(env!("OUT_DIR"), "/handoff-scene.json"));
+    const LATE: &str = include_str!(concat!(env!("OUT_DIR"), "/handoff-late-script.json"));
 
     fn assignment(scenario: &Scenario) -> Result<Assignment> {
         export_assignment(
@@ -674,7 +675,7 @@ mod tests {
 
     #[test]
     fn assignment_keeps_route_identity_and_replays_the_intermediate_product() -> Result<()> {
-        let mut scenario = Scenario::parse(include_str!("../examples/handoff-des.json"))?;
+        let mut scenario = Scenario::parse(include_str!(concat!(env!("OUT_DIR"), "/handoff-des.planning.json")))?;
         let item = scenario.products.remove("machined-base").unwrap();
         scenario.products.insert("finished-part".into(), item);
         scenario.orders[0].product = "finished-part".into();
@@ -703,7 +704,7 @@ mod tests {
 
     #[test]
     fn physical_feedback_classifies_on_time_late_and_cutoff_then_recalculates() -> Result<()> {
-        let scenario = Scenario::parse(include_str!("../examples/handoff-des.json"))?;
+        let scenario = Scenario::parse(include_str!(concat!(env!("OUT_DIR"), "/handoff-des.planning.json")))?;
         let replay = |script, ticks, seeds: &[u64]| {
             crate::experiment::replay_assignment(
                 assignment(&scenario)?,
@@ -775,7 +776,7 @@ mod tests {
 
     #[test]
     fn scene_cannot_redirect_assignment_to_another_machine() -> Result<()> {
-        let scenario = Scenario::parse(include_str!("../examples/handoff-des.json"))?;
+        let scenario = Scenario::parse(include_str!(concat!(env!("OUT_DIR"), "/handoff-des.planning.json")))?;
         let assigned = assignment(&scenario)?;
         let mut scene: serde_json::Value = serde_json::from_str(SCENE)?;
         let mut alternate = scene["parts"][1].clone();
@@ -801,7 +802,7 @@ mod tests {
 
     #[test]
     fn replay_keeps_the_selected_machine_and_reports_known_scrap() -> Result<()> {
-        let scenario = Scenario::parse(include_str!("../examples/handoff-des.json"))?;
+        let scenario = Scenario::parse(include_str!(concat!(env!("OUT_DIR"), "/handoff-des.planning.json")))?;
         let mut scene: serde_json::Value = serde_json::from_str(SCENE)?;
         let mut alternate = scene["parts"][1].clone();
         alternate["id"] = "m1-alt".into();

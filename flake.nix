@@ -9,6 +9,9 @@
         studio = pkgs.callPackage ./package.nix {};
       in {
         factory-sim = studio;
+        factory-nautilus = pkgs.callPackage ./adapters/nautilus/package.nix {};
+        factory-sim-nautilus = studio.override { nautilusAdapter = pkgs.callPackage ./adapters/nautilus/package.nix {}; };
+        factory-sim-headless-nautilus = studio.override { headless = true; nautilusAdapter = pkgs.callPackage ./adapters/nautilus/package.nix {}; };
         default = studio;
       });
   };

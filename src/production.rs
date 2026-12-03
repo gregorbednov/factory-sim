@@ -291,6 +291,8 @@ pub struct Machine {
     pub output: String,
     pub scrap_product: Option<String>,
     pub seconds: f64,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub duration_range_s:Option<[f64;2]>,
     pub scrap_percent: f64,
     pub failure_percent: f64,
     pub repair_seconds: f64,
@@ -311,6 +313,7 @@ impl Default for Machine {
             output: "machined-base".into(),
             scrap_product: None,
             seconds: 3.0,
+            duration_range_s: None,
             scrap_percent: 0.0,
             failure_percent: 0.0,
             repair_seconds: 60.0,
@@ -530,13 +533,16 @@ pub enum Probability {
     Formula(String),
 }
 
-struct Formula {
+pub(crate) struct Formula {
     root: ExpressionI,
     slab: Slab,
 }
 
 impl Formula {
     fn parse(expression: &str) -> Result<Self> {
+        Self::parse_for(expression,|name|["t","hour","weekday"].contains(&name))
+    }
+    pub(crate) fn parse_for(expression:&str,allowed:impl Fn(&str)->bool)->Result<Self>{
         ensure!(
             expression.len() <= 512
                 && expression
@@ -559,12 +565,17 @@ impl Formula {
         ensure!(
             names
                 .iter()
-                .all(|name| ["t", "hour", "weekday"].contains(&name.as_str())),
+                .all(|name| allowed(name)),
             "unknown formula variable"
         );
         Ok(formula)
     }
 
+    pub(crate) fn eval_values(&self,variables:&mut BTreeMap<String,f64>)->Result<f64>{
+        let result=self.root.from(&self.slab.ps).eval(&self.slab,variables).map_err(|e|anyhow::anyhow!("{e:?}"))?;
+        ensure!(result.is_finite(),"non-finite formula result");
+        Ok(result)
+    }
     fn evaluate(&self, t: f64, clock: Option<NaiveDateTime>) -> Result<f64> {
         let hour = clock.map_or(0.0, |time| {
             f64::from(time.num_seconds_from_midnight()) / 3600.0

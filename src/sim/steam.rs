@@ -210,7 +210,7 @@ mod tests {
     use crate::sim::{HZ, Simulation, flag, number};
 
     fn example() -> Project {
-        serde_json::from_str(include_str!("../../examples/steam-water-heating.json")).unwrap()
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/steam-water-heating.json"))).unwrap()
     }
 
     #[test]

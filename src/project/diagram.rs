@@ -313,10 +313,13 @@ impl ProcessDiagram {
     pub(super) fn remove_part(&mut self, id: &str, pipes: &[Pipe]) {
         self.nodes.remove(id);
         self.retain_routes(pipes);
-        let prefix = format!("{id}.");
-        self.instruments.retain(|tag, _| !tag.starts_with(&prefix));
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub(super) fn remove_tag_bindings(&mut self, removed: impl Fn(&str) -> bool) {
+        self.instruments.retain(|tag, _| !removed(tag));
         self.control_links
-            .retain(|input, output| !input.starts_with(&prefix) && !output.starts_with(&prefix));
+            .retain(|input, output| !removed(input) && !removed(output));
     }
 
     pub(super) fn validate_automation(
@@ -429,7 +432,7 @@ mod tests {
     #[test]
     fn diagram_round_trips_and_cleans_up_removed_references() -> Result<()> {
         let mut project: Project =
-            serde_json::from_str(include_str!("../../examples/heated-tank.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json")))?;
         let saved_positions = project
             .parts
             .iter()
@@ -487,7 +490,7 @@ mod tests {
     #[test]
     fn diagram_rejects_a_sensor_as_the_control_output() -> Result<()> {
         let mut project: Project =
-            serde_json::from_str(include_str!("../../examples/heated-tank.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json")))?;
         project
             .process_diagram
             .control_links
@@ -517,7 +520,7 @@ mod tests {
     #[test]
     fn variants_sync_only_checked_control_links() -> Result<()> {
         let mut project: Project =
-            serde_json::from_str(include_str!("../../examples/heated-tank.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json")))?;
         let mut source = project.process_diagram.clone();
         source
             .control_links

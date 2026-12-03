@@ -1,0 +1,56 @@
+{
+  "record": [
+    "source.count",
+    "m1.good_count",
+    "m2.good_count",
+    "m1.scrap_count",
+    "m2.scrap_count"
+  ],
+  "faults": [
+    {
+      "tick": 0,
+      "tag": "aout.enabled",
+      "fault": {
+        "mode": "always_off"
+      }
+    },
+    {
+      "tick": 0,
+      "tag": "bout.enabled",
+      "fault": {
+        "mode": "always_off"
+      }
+    },
+    {
+      "tick": 240,
+      "tag": "m1.stop",
+      "fault": {
+        "mode": "always_on"
+      },
+      "jitter_ticks": 100
+    },
+    {
+      "tick": 360,
+      "tag": "m1.stop",
+      "fault": null
+    },
+    {
+      "tick": 800,
+      "tag": "aout.enabled",
+      "fault": null
+    },
+    {
+      "tick": 800,
+      "tag": "bout.enabled",
+      "fault": null
+    }
+  ],
+  "workcell": {
+    "machines": [
+      "m1",
+      "m2"
+    ],
+    "arrivals": "source.count",
+    "good_target": 3
+  }
+}

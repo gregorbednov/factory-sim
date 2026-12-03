@@ -9,7 +9,10 @@ use crate::des::technology::{
     },
 };
 
-use super::i18n::Language;
+use super::{
+    editor_ui::{form_row, numeric_property},
+    i18n::Language,
+};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) enum Page {
@@ -173,7 +176,7 @@ impl Editor {
                 .unwrap_or_else(new_operation);
         }
         let mut edit = None;
-        ui.horizontal_wrapped(|ui| {
+        ui.vertical(|ui| {
             ui.label(lang.text("Operation name"));
             let name = ui.text_edit_singleline(&mut self.operation.recipe.name);
             if std::mem::take(&mut self.reveal_operation) {
@@ -192,24 +195,25 @@ impl Editor {
                 );
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(lang.text("Duration, ms"));
-            ui.add(
-                egui::DragValue::new(&mut self.operation.recipe.duration_ms)
-                    .range(1..=crate::des::MAX_TIME),
-            );
-            ui.label(lang.text("Scrap probability, %"));
-            let mut percent = f64::from(self.operation.recipe.scrap) / 100.0;
-            if ui
-                .add(
-                    egui::DragValue::new(&mut percent)
-                        .range(0.0..=100.0)
-                        .speed(0.1),
-                )
-                .changed()
-            {
-                self.operation.recipe.scrap = (percent * 100.0).round() as u32;
-            }
+        numeric_property(
+            ui,
+            lang.text("Duration, ms"),
+            egui::DragValue::new(&mut self.operation.recipe.duration_ms)
+                .range(1..=crate::des::MAX_TIME),
+        );
+        let mut percent = f64::from(self.operation.recipe.scrap) / 100.0;
+        if numeric_property(
+            ui,
+            lang.text("Scrap probability, %"),
+            egui::DragValue::new(&mut percent)
+                .range(0.0..=100.0)
+                .speed(0.1),
+        )
+        .changed()
+        {
+            self.operation.recipe.scrap = (percent * 100.0).round() as u32;
+        }
+        ui.vertical(|ui| {
             for (mode, label) in [
                 (ScrapMode::PerItem, "Per item"),
                 (ScrapMode::PerCycle, "Per batch"),
@@ -345,23 +349,17 @@ impl Editor {
         let route = system.routes.iter().find(|route| route.id == self.route)?;
         ui.collapsing(lang.text("Route settings"), |ui| {
             let form = self.route_form.get_or_insert_with(|| route.clone());
-            ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
                 ui.label(lang.text("Name"));
                 ui.text_edit_singleline(&mut form.name);
-                ui.label(lang.text("Source releases"));
-                ui.add(egui::DragValue::new(&mut form.releases).range(1..=10_000));
-                ui.label(lang.text("Release interval, ms"));
-                ui.add(egui::DragValue::new(&mut form.interval_ms));
                 if ui.button(lang.text("Save route settings")).clicked() {
                     let mut draft = route.clone();
                     draft.name = form.name.clone();
-                    draft.releases = form.releases;
-                    draft.interval_ms = form.interval_ms;
                     edit = Some(Edit::SaveRoute { route: draft });
                 }
             });
         });
-        ui.horizontal_wrapped(|ui| {
+        form_row(ui, |ui| {
             let label = self
                 .target
                 .as_ref()
@@ -454,7 +452,7 @@ impl Editor {
                 Target::Operation(id) => system.operation(id),
                 _ => None,
             };
-            ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
                 ui.strong(target_label(graph, system, &step.target));
                 if let Some(op) = op {
                     let assigned = system
@@ -524,7 +522,7 @@ impl Editor {
                     self.step.clear();
                 }
                 if self.link == link.id {
-                    ui.horizontal_wrapped(|ui| {
+                    ui.vertical(|ui| {
                         let (product, quantity) = self
                             .arrows
                             .entry(link.id.clone())
@@ -571,7 +569,7 @@ impl Editor {
             let after=(!self.after.is_empty()).then(||self.after.clone());
             let norm=self.norm.get_or_insert_with(||system.capacities.iter().find(|norm|norm.route==route.id&&norm.after==after).cloned()
                 .unwrap_or(Capacity{route:route.id.clone(),after,slots:None,share:None}));
-            ui.horizontal_wrapped(|ui|{
+            ui.vertical(|ui|{
                 let mut finite=norm.slots.is_some();
                 if ui.checkbox(&mut finite,lang.text("Limit slots")).changed(){norm.slots=finite.then_some(1);}
                 if let Some(slots)=&mut norm.slots{ui.add(egui::DragValue::new(slots));}
@@ -1005,7 +1003,7 @@ fn path_controls(
     ));
     let mut edit = None;
     for passage in options {
-        ui.horizontal_wrapped(|ui| {
+        ui.vertical(|ui| {
             ui.label(
                 passage
                     .path

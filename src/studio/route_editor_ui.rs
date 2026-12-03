@@ -2,7 +2,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, Ui, pos2, vec2};
 
 use super::{
     Language,
-    editor_ui::{ACCENT, PANEL, TEXT, WARN},
+    editor_ui::{ACCENT, PANEL, TEXT, WARN, form_row},
 };
 use crate::{
     des::{
@@ -82,6 +82,7 @@ pub(super) enum SceneChange {
     #[default]
     None,
     Physical,
+    Document,
 }
 
 impl RouteEditor {
@@ -827,7 +828,7 @@ impl RouteEditor {
                     })
                     .flatten();
                 if let Some((target, step)) = repair {
-                    ui.horizontal_wrapped(|ui| {
+                    form_row(ui, |ui| {
                         ui.strong(format!(
                             "{} · {} {} · {} · {}",
                             target.product,
@@ -1638,7 +1639,7 @@ fn buffer_accumulator(
         }
     };
     let missing = language.text("Accumulator unavailable");
-    ui.horizontal_wrapped(|ui| {
+    form_row(ui, |ui| {
         ui.label(language.text("Testbed accumulator"));
         let label = selected.as_deref().map_or_else(
             || language.text("No link").into(),
@@ -1720,7 +1721,7 @@ fn choose_cell(
 }
 
 fn field(ui: &mut Ui, label: &str, value: &mut String) {
-    ui.horizontal_wrapped(|ui| {
+    form_row(ui, |ui| {
         ui.label(label);
         ui.add(egui::TextEdit::singleline(value).desired_width(240.0));
     });

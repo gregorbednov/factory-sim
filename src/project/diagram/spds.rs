@@ -180,7 +180,7 @@ mod tests {
     use super::*;
 
     fn example() -> Project {
-        serde_json::from_str(include_str!("../../../examples/steam-water-heating.json")).unwrap()
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/steam-water-heating.json"))).unwrap()
     }
 
     #[test]
@@ -210,7 +210,7 @@ mod tests {
     #[test]
     fn tank_loop_keeps_a_repairable_binding_after_valve_removal() {
         let mut project: Project =
-            serde_json::from_str(include_str!("../../../examples/heated-tank.json")).unwrap();
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json"))).unwrap();
         let circuit = AutomationLoop {
             number: 1,
             measurement: Measurement {

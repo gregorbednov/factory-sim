@@ -314,8 +314,8 @@ impl Product {
 }
 
 impl Mesh {
-    pub fn collision_shape(&self) -> Option<rapier3d::prelude::SharedShape> {
-        use rapier3d::prelude::{Point, SharedShape};
+    pub fn collision_shape(&self) -> Option<parry3d::shape::SharedShape> {
+        use parry3d::{math::Point, shape::SharedShape};
         let points: Vec<_> = self.positions.iter().copied().map(Point::from).collect();
         SharedShape::convex_hull(&points).filter(|shape| {
             let volume = shape.mass_properties(1.0).mass();

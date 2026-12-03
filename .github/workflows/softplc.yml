@@ -1,0 +1,43 @@
+name: Embedded PLC
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, library: libfactory_nautilus.so }
+          - { os: ubuntu-24.04-arm, library: libfactory_nautilus.so }
+          - { os: macos-15-intel, library: libfactory_nautilus.dylib }
+          - { os: macos-15, library: libfactory_nautilus.dylib }
+          - { os: windows-2022, library: factory_nautilus.dll }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "rev=$(cat adapters/nautilus/REVISION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: gregorbednov/nautilus
+          ref: ${{ steps.pin.outputs.rev }}
+          path: upstream
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+      - run: cargo test --locked --no-default-features --bin factory-sim
+      - run: cargo build --locked --no-default-features --features plc-nautilus --bin factory-sim
+      - if: runner.os == 'Linux'
+        run: adapters/nautilus/build.sh upstream target/debug/${{ matrix.library }} --race-test
+      - if: runner.os != 'Linux'
+        run: adapters/nautilus/build.sh upstream target/debug/${{ matrix.library }}
+      - run: python adapters/nautilus/test_abi.py target/debug/${{ matrix.library }}
+      - run: target/debug/factory-sim experiment examples/commissioning/tank.factory --ticks 1300 --replications 10 --workers 2 --scenario examples/commissioning/tank-checks.json --output result.json
+      - run: python scripts/test-softplc.py target/debug/factory-sim mock && python scripts/test-softplc.py target/debug/factory-sim nautilus
+      - run: python scripts/test-sorting.py target/debug/factory-sim
+      - run: python scripts/test-plc-failure.py target/debug/factory-sim
+      - run: python scripts/test-plc-equipment.py target/debug/factory-sim
+      - run: python scripts/test-plc-des.py target/debug/factory-sim

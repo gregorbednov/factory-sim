@@ -2,11 +2,11 @@ use super::*;
 use crate::project::Pipe;
 
 fn glycol() -> Project {
-    serde_json::from_str(include_str!("../../examples/glycol-cooling.json")).unwrap()
+    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/glycol-cooling.json"))).unwrap()
 }
 
 fn air() -> Project {
-    serde_json::from_str(include_str!("../../examples/pneumatic-pusher.json")).unwrap()
+    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/pneumatic-pusher.json"))).unwrap()
 }
 
 fn read(sim: &Simulation, id: &str, role: &str) -> f64 {

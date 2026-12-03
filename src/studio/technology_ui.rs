@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Ui, vec2};
 
-use super::i18n::Language;
+use super::{editor_ui::numeric_property, i18n::Language};
 use crate::{
     des::{
         Edit,
@@ -509,7 +509,7 @@ impl Canvas {
                             if node.equipment.is_none()
                                 && presets.iter().any(|preset| preset.kind == node.kind)
                             {
-                                ui.horizontal_wrapped(|ui| {
+                                ui.vertical(|ui| {
                                     ui.label(lang.text("Testbed library type"));
                                     egui::ComboBox::from_id_salt(("stand-preset", &node.id))
                                         .selected_text(
@@ -546,25 +546,31 @@ impl Canvas {
                                 .iter()
                                 .find(|entry| entry.id == node.id)
                                 .unwrap();
-                            if let Some(edit) =
-                                properties(ui, lang, node, original, graph.system.is_some())
-                            {
+                            if let Some(edit) = properties(
+                                ui,
+                                lang,
+                                node,
+                                original,
+                                graph,
+                                graph.workplace.as_ref().map_or_else(||project.production.clock(0).unwrap(),|p|p.start()),
+                            ) {
                                 change = Some(edit);
                             }
                             if let Some(system) = &graph.system
                                 && matches!(node.kind, Kind::Machine | Kind::Assembly)
                             {
+                                let equipment_id = node.id.clone();
                                 let assign = |id: &str, enabled| Change::Network {
                                     edit: technology::network::Edit::Assign {
                                         assignment: technology::network::Assignment {
-                                            equipment: node.id.clone(),
+                                            equipment: equipment_id.clone(),
                                             operation: id.to_owned(),
                                         },
                                         enabled,
                                     },
                                 };
                                 for assignment in
-                                    system.assignments.iter().filter(|a| a.equipment == node.id)
+                                    system.assignments.iter().filter(|a| a.equipment == equipment_id)
                                 {
                                     if let Some(op) = system.operation(&assignment.operation) {
                                         ui.horizontal_top(|ui| {
@@ -579,9 +585,7 @@ impl Canvas {
                                             {
                                                 change = Some(assign(&assignment.operation, false));
                                             }
-                                            let label = egui::RichText::new(operation_label(
-                                                &op.recipe, lang,
-                                            ))
+                                            let label = egui::RichText::new(machine_operation_label(node, &op.recipe, lang))
                                             .color(ui.visuals().hyperlink_color);
                                             if ui
                                                 .add(
@@ -597,6 +601,25 @@ impl Canvas {
                                             {
                                                 open_operation = Some(op);
                                             }
+                                        });
+                                        ui.push_id(&op.recipe.id, |ui| {
+                                            ui.collapsing(lang.text("Settings on this machine"), |ui| {
+                                                let mut setting = node.operation_settings.get(&op.recipe.id).copied().unwrap_or_default();
+                                                let mut duration = setting.duration_ms.unwrap_or(op.recipe.duration_ms);
+                                                let mut own_time = setting.duration_ms.is_some();
+                                                ui.checkbox(&mut own_time,lang.text("Override operation time"));
+                                                if own_time { ui.add(egui::DragValue::new(&mut duration).range(1..=crate::des::MAX_TIME).suffix(" ms")); }
+                                                setting.duration_ms = own_time.then_some(duration);
+                                                let mut scrap = f64::from(setting.scrap.unwrap_or(op.recipe.scrap))/100.;
+                                                let mut own_scrap = setting.scrap.is_some();
+                                                ui.checkbox(&mut own_scrap,lang.text("Override scrap probability"));
+                                                if own_scrap { ui.add(egui::DragValue::new(&mut scrap).speed(0.1).range(0.0..=100.0).suffix("%")); }
+                                                setting.scrap = own_scrap.then_some((scrap*100.).round() as u32);
+                                                if setting == Default::default() { node.operation_settings.remove(&op.recipe.id); }
+                                                else { node.operation_settings.insert(op.recipe.id.clone(),setting); }
+                                                ui.small(lang.text("Unchecked fields use the operation catalog."));
+                                                if ui.button(lang.text("Save node")).clicked() { change = Some(Change::Save {node:node.clone()}); }
+                                            });
                                         });
                                     }
                                 }
@@ -665,15 +688,37 @@ impl Canvas {
                                 .iter()
                                 .filter(|link| link.from.node == node.id || link.to.node == node.id)
                             {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(format!(
+                                ui.horizontal_top(|ui| {
+                                    let endpoints = format!(
                                         "{} → {}",
                                         endpoint_label(graph, &link.from),
                                         endpoint_label(graph, &link.to)
-                                    ));
-                                    if ui.small_button(lang.text("Disconnect")).clicked() {
+                                    );
+                                    let hint = format!(
+                                        "{} · {endpoints}",
+                                        lang.text("Remove equipment link")
+                                    );
+                                    let remove = ui
+                                        .add(
+                                            egui::Button::new("×")
+                                                .frame(false)
+                                                .min_size(vec2(24.0, 24.0)),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    if remove.has_focus() {
+                                        ui.painter().hline(
+                                            remove.rect.x_range(),
+                                            remove.rect.bottom() - 1.0,
+                                            ui.visuals().selection.stroke,
+                                        );
+                                    }
+                                    remove.widget_info(|| {
+                                        egui::WidgetInfo::labeled(egui::Role::Button, true, &hint)
+                                    });
+                                    if remove.on_hover_text(hint).clicked() {
                                         change = Some(Change::Disconnect { link: link.clone() });
                                     }
+                                    ui.add(egui::Label::new(endpoints).wrap());
                                 });
                             }
                         }
@@ -692,26 +737,158 @@ impl Canvas {
     }
 }
 
+pub(super) fn calendar_field(ui: &mut Ui, time: &mut u64, start: chrono::NaiveDateTime, minimum: u64) {
+    ui.add(
+        egui::DragValue::new(time)
+            .range(minimum..=crate::des::MAX_TIME)
+            .custom_formatter(move |ms, _| {
+                start
+                    .checked_add_signed(chrono::TimeDelta::milliseconds(ms as i64))
+                    .map_or_else(
+                        || format!("{ms:.0}"),
+                        |date| date.format("%Y-%m-%d %H:%M:%S%.3f").to_string(),
+                    )
+            })
+            .custom_parser(move |text| {
+                chrono::NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S%.f")
+                    .ok()
+                    .map(|date| (date - start).num_milliseconds() as f64)
+                    .or_else(|| text.trim().parse().ok())
+            }),
+    );
+}
+
 fn properties(
     ui: &mut Ui,
     lang: Language,
     node: &mut Node,
     original: &Node,
-    layered: bool,
+    graph:&Technology,
+    start: chrono::NaiveDateTime,
 ) -> Option<Change> {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(lang.text("Name"));
-        ui.text_edit_singleline(&mut node.name);
-        if node.kind == Kind::Source {
-            ui.label(lang.text("Source releases"));
-            ui.add(egui::DragValue::new(&mut node.releases).range(1..=100_000));
-            ui.label(lang.text("Release interval, ms"));
-            ui.add(egui::DragValue::new(&mut node.interval_ms));
-        }
-    });
-    if node.kind == Kind::Buffer {
+    let layered=graph.system.is_some();
+    ui.label(lang.text("Name"));
+    ui.text_edit_singleline(&mut node.name);
+    if !layered && node.kind == Kind::Source {
+        numeric_property(
+            ui,
+            lang.text("Source releases"),
+            egui::DragValue::new(&mut node.releases).range(1..=100_000),
+        );
+        numeric_property(
+            ui,
+            lang.text("Release interval, ms"),
+            egui::DragValue::new(&mut node.interval_ms),
+        );
+    }
+    if layered && node.kind == Kind::Source {
+        ui.strong(lang.text("Blank supply"));
+        let mut batches = node.supply.is_some();
         ui.horizontal_wrapped(|ui| {
-            ui.label(lang.text("Capacity mode"));
+            ui.selectable_value(&mut batches, false, lang.text("Unlimited stock"));
+            ui.selectable_value(&mut batches, true, lang.text("Periodic lots"));
+        });
+        if batches {
+            let supply = node.supply.get_or_insert(technology::Supply {
+                quantity: 10,
+                period_ms: 1000,
+                delay_probability: 0,
+                mean_delay_ms: 1000,
+            });
+            numeric_property(
+                ui,
+                lang.text("Blanks per delivery"),
+                egui::DragValue::new(&mut supply.quantity).range(1..=100_000),
+            );
+            numeric_property(
+                ui,
+                lang.text("Supply period, ms"),
+                egui::DragValue::new(&mut supply.period_ms).range(1..=crate::des::MAX_TIME),
+            );
+            ui.strong(lang.text("Delivery delays"));
+            let mut pct = f64::from(supply.delay_probability) / 100.0;
+            if numeric_property(
+                ui,
+                lang.text("Chance of delay, %"),
+                egui::DragValue::new(&mut pct).range(0.0..=100.0).speed(0.1),
+            )
+            .changed()
+            {
+                supply.delay_probability = (pct * 100.0).round() as u32;
+            }
+            numeric_property(
+                ui,
+                lang.text("Mean delay when late, ms"),
+                egui::DragValue::new(&mut supply.mean_delay_ms).range(1..=crate::des::MAX_TIME),
+            );
+        } else {
+            node.supply = None;
+        }
+    }
+    if node.kind == Kind::Machine {
+        ui.label(lang.text("Planned maintenance"));
+        ui.small(format!(
+            "{} {}",
+            lang.text("Scenario start"),
+            start.format("%Y-%m-%d %H:%M:%S")
+        ));
+        let mut remove = None;
+        for (index, window) in node.maintenance.iter_mut().enumerate() {
+            ui.push_id(("maintenance", index), |ui| {
+                ui.vertical(|ui| {
+                    ui.label(lang.text("Window start"));
+                    calendar_field(ui, &mut window.start_ms, start, 0);
+                    ui.label(lang.text("Window end"));
+                    calendar_field(ui, &mut window.end_ms, start, 1);
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(lang.text("Remove interval"))
+                        .clicked()
+                    {
+                        remove = Some(index);
+                    }
+                })
+            });
+        }
+        if let Some(index) = remove {
+            node.maintenance.remove(index);
+        }
+        if ui.button(lang.text("Add interval")).clicked() {
+            let start_ms = node
+                .maintenance
+                .iter()
+                .map(|w| w.end_ms)
+                .max()
+                .unwrap_or(0)
+                .min(crate::des::MAX_TIME - 1);
+            node.maintenance.push(technology::Maintenance {
+                start_ms,
+                end_ms: (start_ms + 1000).min(crate::des::MAX_TIME),
+            });
+        }
+        let mut enabled = node.reliability.is_some();
+        if ui
+            .checkbox(&mut enabled, lang.text("Failures requiring repair"))
+            .changed()
+        {
+            node.reliability = enabled.then_some(technology::Reliability {
+                mtbf_ms: 3_600_000,
+                repair_ms: 60_000,
+            });
+        }
+        if let Some(r) = &mut node.reliability {
+            ui.small(lang.text("Failures use operating time; work resumes after repair."));
+            let mut hours=r.mtbf_ms as f64/3600000.;
+            ui.horizontal(|ui|{ui.label("Средняя наработка на отказ");if ui.add(egui::DragValue::new(&mut hours).range(1./3600000. ..=1e8).suffix(" ч")).changed(){r.mtbf_ms=(hours*3600000.).round() as u64;}});
+            super::admission_ui::minutes(ui,"Длительность ремонта",&mut r.repair_ms);
+        }
+    }
+    if layered && matches!(node.kind,Kind::Machine|Kind::Assembly) {
+        super::admission_ui::machine(ui,node,graph);
+    }
+    if node.kind == Kind::Buffer {
+        ui.label(lang.text("Capacity mode"));
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(
                 &mut node.capacity_mode,
                 CapacityMode::Slots,
@@ -735,8 +912,8 @@ fn properties(
                 ui.add(egui::DragValue::new(slots).suffix(lang.text(" slots")));
             }
         } else {
+            ui.label(lang.text("Capacity limit"));
             ui.horizontal_wrapped(|ui| {
-                ui.label(lang.text("Capacity limit"));
                 ui.selectable_value(&mut node.basis, Basis::Space, lang.text("Space"));
                 ui.selectable_value(&mut node.basis, Basis::Weight, lang.text("Weight"));
             });
@@ -746,7 +923,7 @@ fn properties(
         let mut removed_recipe = None;
         for recipe in &mut node.recipes {
             ui.push_id(&recipe.id, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
                     ui.label(lang.text("Operation"));
                     ui.text_edit_singleline(&mut recipe.name);
                     ui.label(lang.text("Duration, ms"));
@@ -805,7 +982,7 @@ fn properties(
     let mut remove = None;
     for port in node.ports.iter_mut().filter(|_| !layered) {
         ui.push_id(&port.id, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
                 ui.label(lang.text(direction_label(port.direction)));
                 ui.add(
                     egui::TextEdit::singleline(&mut port.name)
@@ -955,6 +1132,20 @@ fn socket_offset(direction: Direction, row: usize, layered: bool, header: f32) -
         },
     )
 }
+fn machine_operation_label(node: &Node, recipe: &Recipe, lang: Language) -> String {
+    let setting = node
+        .operation_settings
+        .get(&recipe.id)
+        .copied()
+        .unwrap_or_default();
+    format!(
+        "{} · {} {} · {}%",
+        recipe.name,
+        setting.duration_ms.unwrap_or(recipe.duration_ms),
+        lang.text("ms"),
+        f64::from(setting.scrap.unwrap_or(recipe.scrap)) / 100.
+    )
+}
 fn operation_label(recipe: &Recipe, lang: Language) -> String {
     format!(
         "{} · {} {} · {}%",
@@ -983,7 +1174,7 @@ impl<'a> EquipmentCard<'a> {
             for assignment in system.assignments.iter().filter(|a| a.equipment == node.id) {
                 if let Some(op) = system.operation(&assignment.operation) {
                     let row = ui.painter().layout(
-                        operation_label(&op.recipe, lang),
+                        machine_operation_label(node, &op.recipe, lang),
                         egui::FontId::proportional(11.0),
                         ui.visuals().text_color(),
                         WIDTH - 16.0,

@@ -8,14 +8,26 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/FactorySim.AppDir"
 mkdir -p "$app/usr/bin"
 install -m 755 "$binary" "$app/usr/bin/factory-sim"
+mkdir -p "$app/usr/share/factory-sim"
+cp -R equipment/industrial examples/robotics "$app/usr/share/factory-sim/"
+# Optional embedded-controller distribution. The adapter build produces the license tree beside the library.
+if [[ -n "${3:-}" ]]; then
+    library="$3"
+    install -m 755 "$library" "$app/usr/bin/libfactory_nautilus.so"
+    mkdir -p "$app/usr/share/factory-sim"
+    cp -R "$(dirname "$library")/factory-nautilus-licenses" "$app/usr/share/factory-sim/"
+    cp -R examples/commissioning "$app/usr/share/factory-sim/"
+fi
 ln -s usr/bin/factory-sim "$app/AppRun"
 install -m 644 packaging/factory-sim.svg "$app/factory-sim.svg"
 ln -s factory-sim.svg "$app/.DirIcon"
+install -Dm644 packaging/application-x-factory.xml "$app/usr/share/mime/packages/application-x-factory.xml"
 cat > "$app/factory-sim.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Factory Sim
-Exec=factory-sim
+Exec=factory-sim studio %f
+MimeType=application/x-factory;
 Icon=factory-sim
 Terminal=false
 Categories=Science;Engineering;

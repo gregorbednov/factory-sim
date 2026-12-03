@@ -36,7 +36,7 @@ let physicalBoot;
 let physicalDemo;
 let productionModule;
 let projectDocument;
-let projectFilename = "factory-sim.json";
+let projectFilename = "line.factory";
 let projectBusy = false;
 let productionDirty = false;
 let sceneDirty = false;
@@ -121,6 +121,7 @@ window.addEventListener("beforeunload", event => {
 function refreshDocumentCommands() {
   const running = Boolean(physicalDemo && JSON.parse(physicalDemo.status()).running);
   byId("open").disabled = projectBusy;
+  byId("stand-experiment-tab").disabled=projectBusy || !activeTab;
   byId("new").disabled = projectBusy;
   byId("save").disabled = projectBusy || !activeTab;
   byId("save-as").disabled = projectBusy || !activeTab;
@@ -138,7 +139,7 @@ const projectEngine = async () => (await import("./engine.js" + appRevision)).lo
 function ensureProductionModule() {
   productionModule ??= import("./production.js" + appRevision).then(async module => {
     module.connectProjectHistory(await historyState(), () => physicalDemo?.record_scene_history());
-    if (activeTab?.source && JSON.parse(activeTab.source).production_model) {
+    if (activeTab?.source && (JSON.parse(activeTab.source).production_model || JSON.parse(activeTab.source).experiments?.length)) {
       module.openProjectModel(JSON.parse(activeTab.source), "");
     }
     return module;
@@ -150,6 +151,7 @@ function ensureProductionModule() {
 }
 
 async function currentProject() {
+  if(activeTab?.deferred) return activeTab.source;
   if (physicalDemo) return physicalDemo.project_json();
   if (projectDocument) return projectDocument;
   const engine = await projectEngine();
@@ -180,6 +182,7 @@ function projectFeedback(message, error = false) {
   target.classList.toggle("error", error);
 }
 
+async function notifyProductionModule(){notifyProduction(await ensureProductionModule());}
 function notifyProduction(module) {
   module?.setCurrentScene(currentProject, true, physicalDemo, addMissingStandEquipment);
 }
@@ -190,6 +193,7 @@ async function addMissingStandEquipment(model) {
   refreshDocumentCommands();
   try {
     const engine = await projectEngine();
+    await hydrateActiveProject();
     const history = await historyState();
     const source = await currentProject();
     if (physicalDemo) {
@@ -212,13 +216,17 @@ async function addMissingStandEquipment(model) {
 }
 
 async function downloadProject(module, filename = projectFilename) {
+  await hydrateActiveProject();
   const engine = await projectEngine();
   const input = await currentProject();
   const draft = module?.draftForProject(window.location.hash === "#production-model");
-  const json = engine.prepare_project_file(input, draft);
+  const value=JSON.parse(input);
+  if(module) value.experiments=module.projectExperiments();
+  const json = engine.prepare_project_file(JSON.stringify(value), draft);
+  const bytes=engine.factory_pack("project",json);
   if (draft && physicalDemo) physicalDemo.store_production_model(draft);
   projectDocument = json;
-  const href = URL.createObjectURL(new Blob([json], {type: "application/json"}));
+  const href = URL.createObjectURL(new Blob([bytes], {type: "application/octet-stream"}));
   const link = document.createElement("a");
   link.href = href;
   link.download = filename;
@@ -228,7 +236,7 @@ async function downloadProject(module, filename = projectFilename) {
   activeTab.filename = filename;
   activeTab.source = json;
   physicalDemo?.mark_saved();
-  if (draft) module.projectSaved();
+  module?.projectSaved();
   notifyProduction(module);
   syncProjectIdentity(JSON.parse(json).name, false);
 }
@@ -286,10 +294,11 @@ async function switchProject(next) {
   const source = next ? (next.source ?? engine.default_project_file()) : engine.empty_project_file();
   const nextHistory = await historyState(next);
   const opened = JSON.parse(source);
-  if (!module && opened.production_model) module = await ensureProductionModule();
+  if (!module && (opened.production_model || opened.experiments?.length)) module = await ensureProductionModule();
   const fallback = module && !opened.production_model && !next?.model ? await module.defaultScenario() : "";
   if (physicalDemo) {
-    const parked = physicalDemo.switch_document(source, nextHistory.share(), next?.parked);
+    const rendererSource=next?.deferred?engine.empty_project_file():source;
+    const parked = physicalDemo.switch_document(rendererSource, nextHistory.share(), next?.parked);
     if (activeTab) activeTab.parked = parked;
     else parked.free();
     if (next) {
@@ -300,7 +309,7 @@ async function switchProject(next) {
   }
   activeTab = next;
   projectDocument = next ? source : undefined;
-  projectFilename = next?.filename ?? "factory-sim.json";
+  projectFilename = next?.filename ?? "line.factory";
   historyController = next ? nextHistory : undefined;
   sceneDirty = next?.sceneDirty ?? false;
   productionDirty = false;
@@ -318,9 +327,26 @@ async function switchProject(next) {
   showWorkspace();
 }
 
-async function installProject(source, filename, message) {
-  const {name} = JSON.parse(source);
-  const tab = { name, source, filename, workspace: "#physical" };
+async function hydrateActiveProject() {
+  const tab = activeTab;
+  if (!tab?.deferred) return;
+  const engine = await projectEngine();
+  if (tab !== activeTab || !tab.deferred) return;
+  const value = JSON.parse(engine.factory_unpack(tab.deferred, "project")).value;
+  const source = engine.prepare_project_file(JSON.stringify(value));
+  physicalDemo?.replace_project(source);
+  projectDocument = source;
+  tab.source = source;
+  tab.deferred = undefined;
+  const module = await productionModule;
+  if (tab === activeTab) module?.restoreArchivedExperiments(value.experiments ?? []);
+}
+
+async function installProject(source, filename, message, deferred) {
+  const {name, production_model} = JSON.parse(source);
+  const optimization = Boolean(production_model?.optimization_preset);
+  const tab = {name, source, filename,deferred, workspace: deferred || optimization || (production_model && !JSON.parse(source).parts.length) ? "#production-model" : "#physical",
+    productionTab: deferred || optimization ? "calculation" : "modeling"};
   tabs.push(tab);
   try {
     await switchProject(tab);
@@ -354,7 +380,7 @@ async function closeProject(tab) {
 for (const id of ["new", "open", "save-as", "instructor-settings", "close-project"]) byId(id).addEventListener("click", () => { fileMenu.open = false; });
 byId("new").addEventListener("click", () => projectAction(async () => {
   const engine = await projectEngine();
-  await installProject(engine.empty_project_file(), "factory-sim.json", "Создан новый проект.");
+  await installProject(engine.empty_project_file(), "line.factory", "Создан новый проект.");
 }));
 byId("close-project").addEventListener("click", () => projectAction(() => closeProject(activeTab)));
 byId("open").addEventListener("click", () => byId("file").click());
@@ -374,6 +400,7 @@ function restoreRequestedView(demo, tab) {
 }
 
 byId("instructor-settings").addEventListener("click", () => projectAction(async () => {
+  await hydrateActiveProject();
   const {instructor_view: view} = JSON.parse(await currentProject());
   for (const [key, id, defaultValue] of instructorOptions) {
     byId(id).checked = view?.[key] ?? defaultValue;
@@ -422,7 +449,7 @@ byId("project-save-as-dialog").addEventListener("close", ({currentTarget}) => {
   const name = byId("project-save-as-name").value.trim().replace(/[\/]/g, "-");
   if (!name) return;
   projectAction(async () => {
-    await downloadProject(await productionModule, /\.json$/i.test(name) ? name : name + ".json");
+    await downloadProject(await productionModule, /\.factory$/i.test(name) ? name : name + ".factory");
     projectFeedback("Проект скачан · " + projectFilename);
   });
 });
@@ -433,7 +460,29 @@ byId("file").addEventListener("change", ({currentTarget}) => {
   if (!file) return;
   projectAction(async () => {
     const engine = await projectEngine();
-    await installProject(engine.prepare_project_file(await file.text()), file.name, "Открыт проект · " + file.name);
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(location.hash==="#production-model") {
+      const preview=engine.factory_planning_overview(bytes);
+      if(preview){await installProject(preview,file.name,"Открыт проект · "+file.name,bytes);return;}
+    }
+    const {kind,value}=JSON.parse(engine.factory_unpack(bytes,""));
+    if(kind==="project"){await installProject(engine.prepare_project_file(JSON.stringify(value)),file.name,"Открыт проект · "+file.name);return;}
+    if(!activeTab)await installProject(engine.empty_project_file(),"line.factory","Создан новый проект.");
+    await hydrateActiveProject();
+    if(kind==="equipment"){
+      const dialog=byId("add-equipment-dialog");
+      byId("equipment-destination").textContent=value.name+" → "+activeTab.name;
+      dialog.returnValue="cancel";
+      const choice=new Promise(resolve=>dialog.addEventListener("close",()=>resolve(dialog.returnValue),{once:true}));
+      dialog.showModal();
+      if(await choice!=="add")return;
+      location.hash="#physical";showWorkspace();if(physicalBoot)await physicalBoot;
+      if(!physicalDemo)throw new Error("Сначала откройте имитационный стенд.");
+      physicalDemo.import_equipment(bytes);projectFeedback("Оборудование добавлено · "+file.name);return;
+    }
+    await showStandExperiment();
+    await (await ensureProductionModule()).importFactoryInput(kind,value,file.name);
+
   });
 });
 
@@ -464,7 +513,7 @@ samplesMenu.addEventListener("toggle", async () => {
       button.addEventListener("click", () => {
         samplesMenu.open = false;
         samplesMenu.querySelector("summary").focus();
-        projectAction(() => installProject(engine.sample_project_file(index), "factory-sim.json", "Открыт пример · " + title));
+        projectAction(() => installProject(engine.sample_project_file(index), "line.factory", "Открыт пример · " + title));
       });
       return button;
     });
@@ -583,6 +632,11 @@ workspaceSwitcher.addEventListener("keydown", event => {
 
 function selectStandTab(tab) {
   if (activeTab) activeTab.standTab = tab;
+  const experiment=tab==="experiment" && location.hash!=="#process-diagram";
+  byId("stand-experiment-page").hidden=!experiment;
+  byId("physical-stage").hidden=experiment;
+  byId("stand-experiment-tab").setAttribute("aria-pressed",String(experiment));
+  if(experiment) byId("physics-panel").hidden=false;
   for (const [id, value] of [["simulation-tools", "simulation"], ["library", "library"], ["stand-view-tab", "view"]]) {
     byId(id).setAttribute("aria-pressed", String(tab === value));
     byId("stand-" + value + "-tools").hidden = tab !== value;
@@ -602,6 +656,11 @@ for (const value of ["drawing", "view"]) {
 }
 
 function selectProductionTab(tab) {
+  if(tab==="modeling" && activeTab?.deferred && location.hash==="#production-model") {
+    hydrateActiveProject().then(()=>notifyProductionModule()).catch(showProductionError);
+  }
+  if (tab==="orders" && byId("orders-view").hidden) tab="calculation";
+  byId("run").closest(".ribbon-group").hidden=tab==="orders";
   if (activeTab) activeTab.productionTab = tab;
   const graph = tab === "modeling";
   byId("planning-graph-tools").hidden = !graph;
@@ -618,13 +677,32 @@ function selectProductionTab(tab) {
   }
 }
 
+async function showStandExperiment() {
+  await hydrateActiveProject();
+  const project=activeTab, module=await ensureProductionModule();
+  if(!project||project!==activeTab)return;
+  notifyProduction(module);
+  activeTab.standTab="experiment";
+  if(location.hash!=="#physical")location.hash="#physical";
+  selectStandTab("experiment");
+  byId("stand-experiment-page").scrollTop=0;
+}
+document.addEventListener("show-stand-experiment",()=>showStandExperiment().catch(showProductionError));
+byId("stand-experiment-tab").onclick=()=>showStandExperiment().catch(showProductionError);
+byId("back-to-scene").onclick=()=>selectStandTab("simulation");
+document.addEventListener("go-to-planning",({detail})=>{
+  if(!activeTab)return;
+  activeTab.productionTab=detail;
+  if(location.hash!=="#production-model")location.hash="#production-model";
+  openProductionPanel(detail);
+});
 function openProductionPanel(tab) {
   selectProductionTab(tab);
   const panel = document.querySelector(`[data-production-content="${tab}"]`);
   panel?.scrollIntoView({block: "start"});
   panel?.focus({preventScroll: true});
 }
-document.querySelector("[data-planning-calculation]").addEventListener("click", () => selectProductionTab("calculation"));
+document.querySelector("[data-planning-calculation]").addEventListener("click", () => selectProductionTab(byId("orders-view").hidden?"calculation":"orders"));
 for (const control of document.querySelectorAll(".ribbon-tabs [data-technology-page]")) {
   control.addEventListener("click", () => selectProductionTab("modeling"));
 }
@@ -665,6 +743,10 @@ function showWorkspace() {
     physicalDemo?.close_library();
     ensureProductionModule().then(notifyProduction).catch(showProductionError);
   } else {
+    if(activeTab?.deferred){
+      hydrateActiveProject().then(showWorkspace).catch(error=>{activeTab.productionTab="calculation";location.hash="#production-model";showProductionError(error);});
+      return;
+    }
     applyPhysicalView();
     physicalBoot ??= boot().catch((error) => {
       controls.forEach((id) => { byId(id).disabled = true; });
@@ -675,6 +757,7 @@ function showWorkspace() {
 }
 
 function showProductionError(error) {
+  if (location.hash !== "#production-model") projectFeedback(errorText(error),true);
   const status = byId("scenario-status");
   status.textContent = errorText(error);
   status.classList.add("error");

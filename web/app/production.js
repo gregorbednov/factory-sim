@@ -1,4 +1,8 @@
 const revision = new URL(import.meta.url).search;
+const { showTravelTimes,mountTravelReview }=await import("./transfer-review.js"+revision);
+const { mountMeasurementReview } = await import("./measurement-review.js" + revision);
+const { mountAdmission } = await import("./admission.js" + revision);
+const { mountOptimizer, dispatchLabel } = await import("./optimization.js" + revision);
 const { mountRouteEditor } = await import("./route-editor.js" + revision);
 const { loadEngine } = await import("./engine.js" + revision);
 const byId = (id) => document.getElementById(id);
@@ -6,7 +10,150 @@ const scenario = byId("scenario");
 const pageSize = 12;
 const time = new Intl.NumberFormat("ru", { maximumFractionDigits: 3 });
 const runs = [];
+let savedExperiments = [],
+  savedExperimentCount = 0,
+  currentExperiment,
+  inputAssignment,
+  inputCommands;
+export function projectExperiments() {
+  return savedExperiments;
+}
+export function restoreArchivedExperiments(records) {
+  savedExperiments = records;
+  savedExperimentCount = records.length;
+  refreshExperimentLibrary();
+}
+function refreshExperimentLibrary() {
+  const list = byId("saved-experiment");
+  list.replaceChildren(
+    new Option("Выберите эксперимент", ""),
+    ...savedExperiments.map((r, i) => new Option(r.name + " · " + r.line, String(i)))
+  );
+  byId("experiment-name").value = currentExperiment?.name ?? "";
+  byId("repeat-experiment").checked = false;
+  byId("repeat-experiment").disabled = !currentExperiment?.scene;
+  updateSaveExperiment();
+}
+function updateSaveExperiment() {
+  const name = byId("experiment-name").value.trim();
+  const copy = currentExperiment && { ...currentExperiment, name };
+  byId("export-experiment").disabled = !copy || !name;
+  byId("keep-experiment").disabled =
+    !copy || !name || savedExperiments.some((e) => JSON.stringify(e) === JSON.stringify(copy));
+}
+function reviewSaved(record) {
+  byId("experiment-source").value = "current";
+  byId("experiment-source").dispatchEvent(new Event("change"));
+  currentExperiment = record;
+  byId("capture").value = record.mode;
+  byId("capture").dispatchEvent(new Event("change"));
+  byId("ticks").value = record.ticks;
+  byId("seeds").value = record.seeds.join(",");
+  const r = record.results;
+  observations = undefined;
+  transferTimes = r["transfer-times.json"] ?? [];
+  byId("review-observations").hidden = !r["physical-observations.factory"];
+  byId("save-observations").disabled = !r["physical-observations.factory"];
+  byId("save-observations").onclick = null;
+  experimentDownloads = {};
+  for (const id of [
+    "save-transfers",
+    "save-transfer-events",
+    "save-feedback",
+    "save-revision",
+    "save-comparison"
+  ]) {
+    byId(id).hidden = true;
+    byId(id).onclick = null;
+  }
+  if (r["physical-observations.factory"]) {
+    const text = JSON.stringify(r["physical-observations.factory"]);
+    setObservations(text);
+    byId("save-observations").onclick = () => download(text, "physical-observations.json");
+  } else measureReview.refresh();
+  if (r["material-transfers.factory"])
+    rememberDownload(
+      "save-transfers",
+      JSON.stringify(r["material-transfers.factory"]),
+      "material-transfers.json"
+    );
+  if (r["material-transfer-events.csv"])
+    rememberDownload(
+      "save-transfer-events",
+      r["material-transfer-events.csv"],
+      "material-transfer-events.csv",
+      "text/csv"
+    );
+  if (r["transfer-feedback.factory"])
+    rememberDownload(
+      "save-feedback",
+      JSON.stringify(r["transfer-feedback.factory"]),
+      "transfer-feedback.json"
+    );
+  paintTransferTimes();
+  refreshExperimentLibrary();
+  status("physics-status", "Открыт эксперимент · " + record.name);
+}
+byId("saved-experiment").onchange = (e) => {
+  if (e.target.value !== "") reviewSaved(savedExperiments[Number(e.target.value)]);
+};
+byId("experiment-name").oninput = updateSaveExperiment;
+byId("repeat-experiment").onchange = () => byId("capture").dispatchEvent(new Event("change"));
+byId("keep-experiment").onclick = () => {
+  currentExperiment = { ...currentExperiment, name: byId("experiment-name").value.trim() };
+  savedExperiments = [...savedExperiments, currentExperiment];
+  refreshExperimentLibrary();
+  refreshDraftStatus();
+  status("physics-status", "Эксперимент добавлен в проект · " + currentExperiment.name);
+};
+byId("export-experiment").onclick = () =>
+  download(
+    JSON.stringify({ ...currentExperiment, name: byId("experiment-name").value.trim() }),
+    "experiment.factory"
+  );
+export async function importFactoryInput(kind, value, name) {
+  if (kind === "experiment") {
+    reviewSaved(value);
+    return;
+  }
+  if (kind === "commands") {
+    inputCommands = JSON.stringify(value);
+    byId("experiment-script").value = "file";
+    byId("commands").value = "";
+    byId("experiment-script").dispatchEvent(new Event("change"));
+  } else if (kind === "assignment") {
+    inputAssignment = JSON.stringify(value);
+    byId("capture").value = "assignment";
+    byId("capture").dispatchEvent(new Event("change"));
+    byId("assignment-file").required = false;
+  } else {
+    const key = {
+      observations: "physical-observations.factory",
+      transfers: "material-transfers.factory",
+      feedback: "transfer-feedback.factory"
+    }[kind];
+    if (!key) throw new Error("Неизвестный тип документа");
+    const results = { [key]: value };
+    if (kind === "transfers")
+      results["transfer-times.json"] = JSON.parse(
+        (await loadEngine()).factory_transfer_times(JSON.stringify(value))
+      );
+    reviewSaved({
+      name,
+      line: "",
+      mode: { transfers: "transfers", observations: "durations", feedback: "assignment" }[kind],
+      ticks: value.horizon_ticks ?? 7200,
+      seeds: [],
+      results
+    });
+  }
+  status("physics-status", "Открыт файл · " + name);
+}
+
 const eventLabels = {
+  setup_started:"Переналадка начата",setup_finished:"Переналадка завершена",waiting_operator:"Ожидание оператора",waiting_technician:"Ожидание наладчика",waiting_maintenance:"Плановое ТО",operation_resumed:"Обработка продолжена",repair_started:"Начало ремонта",
+  maintenance_started: "Начало ТО", maintenance_finished: "Завершение ТО",
+  machine_failed: "Отказ центра", repair_finished: "Ремонт завершён",
   finished: "Выпуск завершён",
   released: "Задание поступило",
   delivered_to_inventory: "Компонент поступил",
@@ -20,6 +167,8 @@ const eventLabels = {
   ready_for_transfer: "Готово к передаче",
   blocked: "Узел заблокирован",
   unblocked: "Узел освобождён",
+  supply_arrived: "Партия заготовок поступила",
+  supply_delayed: "Поставка задержана",
   route_shortage: "Остановка ветви из-за недостающей детали",
   buffer_released: "Выход из накопителя",
   buffer_accepted: "Принято буфером",
@@ -34,10 +183,14 @@ const stateLabels = {
   buffer_queue: "в буфере",
 };
 
+const desJobs = new Map();
+const parallelDesRuns = 2;
+let nextDesNumber = 1;
 let activeWorker;
 let task;
 let observations;
-let observationNodes = new Map();
+let transferTimes = [];
+let experimentDownloads = {};
 let previousScenario;
 let appliedScenario;
 let page = 0;
@@ -85,56 +238,86 @@ function markScenarioSaved() {
 }
 
 export function hasUnsavedDraft() {
-  return scenario.value !== savedScenario;
+  return scenario.value !== savedScenario || savedExperiments.length!==savedExperimentCount;
 }
 
 export function draftForProject(includeCurrent) {
-  return (includeCurrent || hasUnsavedDraft()) && scenario.value.trim() ? scenario.value : undefined;
+  return (includeCurrent || scenario.value !== savedScenario) && scenario.value.trim() ? scenario.value : undefined;
 }
 
 export function projectSaved() {
+  savedExperimentCount=savedExperiments.length;
   markScenarioSaved();
 }
 
 export function hasPendingCalculation() {
-  return Boolean(task);
+  return Boolean(task) || desJobs.size > 0 || optimizer.running() || admission.running();
 }
 
 export function captureProjectModel() {
-  return {draft: scenario.value, saved: savedScenario, runs: [...runs], observations,
+  return {savedExperiments, savedExperimentCount, currentExperiment, inputAssignment,inputCommands, draft: scenario.value, saved: savedScenario, optimization:optimizer.capture(), admission:admission.capture(), runs: [...runs], nextDesNumber, observations, transferTimes, experimentDownloads,
+    standSettings: {source:byId("experiment-source").value,script:byId("experiment-script").value,capture:byId("capture").value,seeds:byId("seeds").value,ticks:byId("ticks").value},
     previousScenario, appliedScenario, page, selectedRun: byId("runs").value,
     feedback: byId("scenario-status").textContent};
 }
 
 export function restoreProjectModel(model) {
   byId("experiment-target").hidden = true;
+  savedExperiments=model.savedExperiments??[]; savedExperimentCount=model.savedExperimentCount??savedExperiments.length;
+  currentExperiment=model.currentExperiment; inputAssignment=model.inputAssignment;inputCommands=model.inputCommands;
+  refreshExperimentLibrary();
   ({previousScenario, appliedScenario, page} = model);
   setScenario(model.draft, true);
+  optimizer.restore(model.optimization);
+  admission.restore(model.admission);
   savedScenario = model.saved;
   refreshDraftStatus();
   runs.splice(0, runs.length, ...model.runs);
-  byId("runs").replaceChildren(...runs.map((run, index) => new Option(index + 1 + ". " + run.scenario_name, String(index))));
+  nextDesNumber = model.nextDesNumber ?? runs.length + 1;
+  byId("runs").replaceChildren(...runs.map((run, index) => new Option(run.label, String(index))));
   byId("runs").value = model.selectedRun;
   if (runs.length && byId("runs").selectedIndex < 0) byId("runs").selectedIndex = 0;
   byId("results").hidden = !runs.length;
   byId("no-des-results").hidden = Boolean(runs.length);
   if (runs.length) showRun();
   showAssignmentChoices();
-  showMeasurementPage("physics-panel");
+  for(const id of ["experiment-scene","commands","assignment-file","transfer-feedback-file"])byId(id).value="";
+  byId("experiment-source").value=model.standSettings?.source??"current";
+  byId("experiment-script").value=model.standSettings?.script??"file";
+  byId("capture").value=model.standSettings?.capture??"durations";
+  byId("seeds").value=model.standSettings?.seeds??"";
+  byId("ticks").value=model.standSettings?.ticks??"7200";
+  for(const id of ["experiment-source","experiment-script","capture"])byId(id).dispatchEvent(new Event("change"));
+  for(const id of ["save-transfers","save-transfer-events","save-feedback","save-revision","save-comparison"]){byId(id).hidden=true;byId(id).onclick=null;}
+  experimentDownloads={};
+  for(const [id,entry] of Object.entries(model.experimentDownloads??{})) rememberDownload(id,...entry);
+  byId("measurement-line").value="current";
+  byId("measurement-name").value="Вариант по замерам";
   observations = undefined;
-  observationNodes.clear();
-  byId("physical-node").replaceChildren(new Option("Наблюдений нет", ""));
+  transferTimes = model.transferTimes ?? [];
+  paintTransferTimes();
+  byId("observations").value = "";
+  byId("review-observations").hidden = !model.observations;
+  status("physics-status");status("binding-status");
+  byId("review-orders").hidden=true;
   byId("save-observations").disabled = !model.observations;
   byId("save-observations").onclick = model.observations
     ? () => download(model.observations, "physical-observations.json") : null;
   if (model.observations) setObservations(model.observations);
-  else showSampleCount();
+  else measureReview.refresh();
   status("scenario-status", model.feedback);
 }
 
 export function openProjectModel(project, fallback) {
-  const draft = project.production_model ? JSON.stringify(project.production_model, null, 2) : fallback;
-  restoreProjectModel({draft, saved: draft, runs: [], page: 0, selectedRun: "", feedback: ""});
+  const initial=project.production_model ?? (fallback && JSON.parse(fallback));
+  if (initial && !initial.planning_origin) {
+    const origin = initial.technology?.workplace?.clock?.start ?? project.production?.start;
+    if (origin) initial.planning_origin = origin;
+  }
+  const draft=initial ? JSON.stringify(initial,null,2) : fallback;
+  const preset = project.production_model?.optimization_preset;
+  restoreProjectModel({savedExperiments:project.experiments??[],draft, saved: draft, runs: [], page: 0, selectedRun: "", feedback: "",
+    optimization: preset && {config:preset, open:true}});
 }
 
 export async function defaultScenario() {
@@ -153,7 +336,8 @@ export function setCurrentScene(provider, available, stand, addMissing) {
   }
   currentOption.disabled = !available;
   if (!available && source.value === "current") source.value = "file";
-  source.dispatchEvent(new Event("change"));
+  byId("experiment-scene-field").hidden = source.value!=="file";
+  byId("experiment-scene").required = source.value==="file";
 }
 
 function status(id, message = "", error = false) {
@@ -166,7 +350,31 @@ function errorText(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function download(content, filename, mime = "application/json") {
+const factoryDownloads = {
+  "transfer-assignment.json": "assignment",
+  "physical-observations.json": "observations",
+  "material-transfers.json": "transfers",
+  "transfer-feedback.json": "feedback",
+  "scenario-with-handoff.json": "planning",
+  "experiment.factory": "experiment"
+};
+async function download(content, filename, mime = "application/json") {
+  const kind = factoryDownloads[filename];
+  if (kind) {
+    try {
+      const engine = await loadEngine();
+      if (kind === "planning") {
+        const plan = JSON.parse(content);
+        content = JSON.stringify({ version: 2, name: plan.name, parts: [], production_model: plan });
+      }
+      content = engine.factory_pack(kind === "planning" ? "project" : kind, content);
+      mime = "application/octet-stream";
+      filename = filename.replace(/\.json$/i, ".factory");
+    } catch (e) {
+      status("physics-status", errorText(e), true);
+      return;
+    }
+  }
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const link = document.createElement("a");
   link.href = url;
@@ -179,10 +387,34 @@ function setScenario(value, loaded = false, record = true) {
   if (!loaded && record) trackScenario(value);
   else lastScenario = value;
   scenario.value = value;
+  status("binding-status");
+  try {
+    const model = JSON.parse(value);
+    byId("applied-portfolio").hidden=!model.portfolio;
+    byId("plan-settings").hidden=Boolean(model.portfolio);
+    for (const el of byId("plan-settings").querySelectorAll("input,select")) el.disabled=Boolean(model.portfolio);
+    byId("plan-trials").value = model.trials ?? 1;
+    byId("plan-horizon").value = model.horizon_ms ?? "";
+    byId("plan-target").value = model.target_good ?? "";
+    const routes = model.technology?.system?.routes ?? [];
+    byId("output-mode-field").hidden = Boolean(model.portfolio) || (!routes.length && !model.output_plan);
+    byId("output-mode").value = model.output_plan?.mode ?? "fixed";
+    byId("output-route").replaceChildren(...routes.map(r => new Option(r.name, r.id)));
+    if (!model.portfolio && routes.length && model.target_good == null) byId("plan-target").value = 10;
+    if (model.output_plan) byId("output-route").value = model.output_plan.route;
+    byId("reserve-basis").value = model.output_plan?.reserve?.basis ?? "loss";
+    byId("reserve-percent").value = model.output_plan?.reserve?.percent ?? (model.output_plan?.mode === "fixed" ? 0 : 100);
+    appliedExecution = model.output_plan?.execution;
+    optimizer.refresh(model);
+    admission.refresh(model);
+    measureReview.refresh();
+    paintTransferTimes();
+    updateOutputFields();
+  } catch { /* Keep incomplete scenario drafts editable. */ }
   if (!loaded && runs.length && currentRun()) showRun();
   byId("scenario-status").replaceChildren();
   scenario.removeAttribute("aria-invalid");
-  byId("run").disabled = Boolean(task) || !value.trim();
+  byId("run").disabled = byId("run-next").disabled = !value.trim();
   byId("validate-des").disabled = Boolean(task) || !value.trim();
   byId("undo-binding").disabled = !previousScenario || value !== appliedScenario;
   if (loaded) {
@@ -195,10 +427,12 @@ function setScenario(value, loaded = false, record = true) {
 
 function setBusy(kind) {
   task = kind;
-  for (const id of ["run", "validate-des", "observe", "apply", "make-assignment", "apply-transfer"]) {
+  for (const id of ["validate-des", "observe", "apply", "make-assignment", "apply-transfer"]) {
     byId(id).disabled = Boolean(kind);
   }
   byId("cancel").disabled = kind !== "observe";
+  measureReview.update();
+
 }
 
 function work(kind, payload, handlers) {
@@ -210,31 +444,44 @@ function work(kind, payload, handlers) {
     setBusy(undefined);
   };
   try {
-    activeWorker = new Worker(new URL("./production-worker.js" + revision, import.meta.url), { type: "module" });
-    activeWorker.onmessage = ({ data }) => {
-      if (data.completed !== undefined) {
-        handlers.progress?.(data.completed);
-        return;
-      }
-      finish();
-      if (data.error) handlers.error(data.error);
-      else handlers.result(data.result);
-    };
-    activeWorker.onerror = (event) => {
-      finish();
-      handlers.error(event.message || "Не удалось загрузить вычислительный модуль.");
-    };
-    activeWorker.postMessage({ ...payload, kind });
+    activeWorker = spawnWorker({...payload, kind}, {
+      progress: handlers.progress,
+      result(value) { finish(); handlers.result(value); },
+      error(error) { finish(); handlers.error(error); }
+    });
   } catch (error) {
     finish();
     handlers.error(errorText(error));
   }
 }
 
-async function readExample(file) {
+function spawnWorker(payload, handlers) {
+  const worker = new Worker(new URL("./production-worker.js" + revision, import.meta.url), {type:"module"});
+  worker.onmessage = ({data}) => {
+    if (data.completed !== undefined) handlers.progress?.(data.completed, data.total);
+    else if (data.error) handlers.error(data.error);
+    else handlers.result(data.result);
+  };
+  worker.onerror = event => handlers.error(event.message || "Не удалось загрузить вычислительный модуль.");
+  try {
+    worker.postMessage(payload);
+  } catch (error) {
+    worker.terminate();
+    throw error;
+  }
+  return worker;
+}
+
+async function readFactory(file, kind) {
+  if (!file) return undefined;
+  const engine = await loadEngine();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return JSON.stringify(JSON.parse(engine.factory_unpack(bytes, kind)).value);
+}
+async function readExample(file, kind) {
   const response = await fetch(new URL("./production-examples/" + file + revision, import.meta.url));
   if (!response.ok) throw new Error("Файл примера недоступен.");
-  return response.text();
+  return readFactory(response, kind);
 }
 
 function currentRun() {
@@ -271,16 +518,51 @@ function showAssignmentChoices() {
   byId("export-assignment").hidden = choose.options.length === 0;
 }
 
+function showMetrics(id, entries) {
+  const metrics = byId(id);
+  metrics.replaceChildren();
+  for (const [label, value] of entries) {
+    const metric = document.createElement("div");
+    const term = document.createElement("dt");
+    const number = document.createElement("dd");
+    term.textContent = label;
+    number.textContent = value;
+    metric.append(term, number);
+    metrics.append(metric);
+  }
+}
+
 function showRun() {
   const { summary, events, technology, input } = currentRun();
   const current = input === scenario.value;
   byId("run-version").hidden = current;
-  const graph = JSON.parse(input).technology;
+  const model = JSON.parse(input);
+  const graph = model.technology;
   const nodes = new Map(graph?.nodes.map(node => [node.id, node]));
   const operations = new Map(graph?.system?.operations.map(op => [op.id, op.name]));
 
-  byId("metrics").replaceChildren();
-  for (const [label, value] of [
+  const series = summary.monte_carlo;
+  byId("trial-results").hidden = !series;
+  if (series) {
+    showMetrics("trial-metrics", [
+      ["Испытаний", series.trials],
+      [(summary.planned_output ? "Годные по плановой техкарте" : "Годные") + ", среднее (мин–макс)", time.format(series.good_mean) + " (" + series.good_min + "–" + series.good_max + ")"],
+      ["Брак, среднее", time.format(series.scrap_mean)],
+      ["Отказы, среднее", time.format(series.failures_mean)],
+      ["Длительность, среднее, с", time.format(series.end_mean_ms / 1000)],
+      ["Длительность, P90, с", time.format(series.end_p90_ms / 1000)],
+      ...(series.target_hits == null ? [] : [[model.output_plan?.mode === "fixed" && summary.planned_output?.batch_target == null ? "Все попытки завершены" : model.output_plan ? "Достигнут план годных" : "Выполнен план", series.target_hits + "/" + series.trials + " (" + time.format(100 * series.target_hits / series.trials) + "%)"]])
+    ]);
+  }
+  const output = summary.planned_output;
+  showMetrics("metrics", [
+    ...(output?.batch_target != null ? [["Размер партии с резервом",output.batch_target]] : []),
+    ...(output ? [["Запущено по плановой техкарте, шт.", output.started_units], ["Годные по техкарте", output.good],
+      ["Потери выпуска по техкарте", output.lost_units]] : []),
+    ...Object.entries(summary.supplies ?? {}).flatMap(([id,s])=>{
+      const name=nodes.get(id)?.name ?? id;
+      return [[name+" · поступило партий",s.deliveries],[name+" · задержано поставок",s.delayed],[name+" · заготовок в запасе",s.stock]];
+    }),
     ["Годные", summary.good],
     ["Брак", summary.scrap],
     ...(summary.components_good || summary.components_scrap ? [
@@ -289,15 +571,7 @@ function showRun() {
     ] : []),
     [technology ? "Узлов с остатком" : "Осталось заданий", summary.remaining.length],
     ["Время, с", time.format(summary.end_ms / 1000)],
-  ]) {
-    const metric = document.createElement("div");
-    const term = document.createElement("dt");
-    const number = document.createElement("dd");
-    term.textContent = label;
-    number.textContent = value;
-    metric.append(term, number);
-    byId("metrics").append(metric);
-  }
+  ]);
   const journal = byId("events");
   journal.replaceChildren();
   const pages = Math.max(1, Math.ceil(events.length / pageSize));
@@ -324,8 +598,10 @@ function showRun() {
   }
   if (!events.length) row(journal, ["—", "За период событий нет"]);
   const processing = Object.entries(summary.nodes).map(([node, metrics]) => (
-    node + "   обработка " + time.format(metrics.processing_ms / 1000)
+    (nodes.get(node)?.name ?? node) + "   обработка " + time.format(metrics.processing_ms / 1000)
       + " с   блокировка " + time.format(metrics.blocked_ms / 1000) + " с"
+      + (metrics.failures || metrics.maintenance_ms ? "   отказы " + (metrics.failures ?? 0)
+        + "   ремонт " + time.format((metrics.repair_ms ?? 0)/1000) + " с   ТО " + time.format((metrics.maintenance_ms ?? 0)/1000) + " с" : "")
   ));
   const buffers = Object.entries(summary.buffer_peaks).map(([stage, peak]) => stage + "   пик буфера " + peak);
   if (technology) {
@@ -339,63 +615,165 @@ function showRun() {
   byId("details").textContent = [...processing, source, ...buffers, ...pending].join("\n");
 }
 
-function showSampleCount() {
-  const counts = observationNodes.get(byId("physical-node").value);
-  if (!counts) {
-    status("sample-count", observations ? "В файле нет замеров обработки." : "");
-    return;
-  }
-  status("sample-count", "Прогонов — " + counts.runs + ", завершено — " + counts.completed
-    + ", не завершено — " + counts.unfinished + ".");
-}
-
 function setObservations(content) {
-  const file = JSON.parse(content);
-  if (file.version !== 1 || !Array.isArray(file.replications)) {
-    throw new Error("Ожидается файл наблюдений версии 1.");
-  }
-  const counts = new Map();
-  for (const { samples } of file.replications) {
-    for (const sample of samples) {
-      if (typeof sample.node !== "string") throw new Error("В замере отсутствует ID станка.");
-      const count = counts.get(sample.node) ?? { runs: file.replications.length, completed: 0, unfinished: 0 };
-      if (sample.end_tick == null) count.unfinished += 1;
-      else count.completed += 1;
-      counts.set(sample.node, count);
-    }
-  }
-  const nodes = [...counts.keys()].sort();
-  observations = content;
-  observationNodes = counts;
-  byId("physical-node").replaceChildren(...(nodes.length
-    ? nodes.map((id) => new Option(id, id))
-    : [new Option("Наблюдений нет", "")]));
-  showSampleCount();
+  observations=content;
+  byId("review-observations").hidden=!content || byId("capture").value!=="durations";
+  measureReview.refresh();
 }
 
-byId("scenario-form").addEventListener("submit", (event) => {
+let appliedExecution;
+byId("reset-optimization").onclick = () => {
+  appliedExecution = undefined;
+  updateOutputFields();
+  savePlanSettings();
+};
+
+function updateOutputFields() {
+  const mode = byId("output-mode-field").hidden ? null : byId("output-mode").value;
+  const guidance = byId("output-guidance");
+  byId("reset-optimization").hidden = !appliedExecution;
+  const fixedReserve = mode === "fixed" && !appliedExecution;
+  byId("reserve-basis-field").hidden = byId("reserve-percent-field").hidden = !fixedReserve;
+  byId("reserve-percent").disabled = !fixedReserve;
+  byId("reserve-percent").required = fixedReserve;
+  guidance.hidden = !mode;
+  guidance.textContent = mode === "good"
+    ? "Потери восполняются целыми циклами до конца заданного времени. Изделия в работе входят в расчёт потребности."
+    : "Размер партии задаётся до испытания. План считается по годным изделиям.";
+  if (appliedExecution) guidance.textContent += " " + dispatchLabel(appliedExecution.dispatch) + " · Лимит циклов " + appliedExecution.max_cycles;
+  byId("output-route-field").hidden = !mode;
+  byId("output-route").required = Boolean(mode);
+  byId("plan-target").required = Boolean(mode);
+  byId("plan-horizon").required = mode === "good";
+  byId("plan-target-label").textContent = "План годных изделий, шт.";
+}
+
+byId("clear-portfolio").onclick=()=>{
+  const model=JSON.parse(scenario.value);
+  delete model.portfolio;
+  setScenario(JSON.stringify(model,null,2));
+};
+
+function readPlan() {
+  const optional = id => byId(id).value === "" ? null : byId(id).valueAsNumber;
+  return {kind:"plan", trials:byId("plan-trials").valueAsNumber,
+    horizon_ms:optional("plan-horizon"), target_good:optional("plan-target"),
+    output_plan:byId("output-mode-field").hidden ? null : {mode:byId("output-mode").value, route:byId("output-route").value,
+      ...(appliedExecution ? {execution:appliedExecution} : byId("output-mode").value==="fixed" ? {reserve:{basis:byId("reserve-basis").value,percent:byId("reserve-percent").valueAsNumber}} : {})}};
+}
+
+function withPlan(engine, input, plan) {
+  const model = JSON.parse(input);
+  if (model.portfolio) return input;
+  if ((model.trials ?? 1) === plan.trials && (model.horizon_ms ?? null) === plan.horizon_ms
+      && (model.target_good ?? null) === plan.target_good
+      && model.output_plan?.mode === plan.output_plan?.mode && model.output_plan?.route === plan.output_plan?.route
+      && model.output_plan?.execution?.dispatch === plan.output_plan?.execution?.dispatch && model.output_plan?.execution?.max_cycles === plan.output_plan?.execution?.max_cycles
+      && model.output_plan?.reserve?.basis === plan.output_plan?.reserve?.basis && model.output_plan?.reserve?.percent === plan.output_plan?.reserve?.percent) return input;
+  return engine.production_editor_edit(input, JSON.stringify(plan));
+}
+
+byId("plan-settings").addEventListener("change", event => {
+  if (["output-mode","output-route"].includes(event.target.id)) {
+    appliedExecution = undefined;
+    updateOutputFields();
+    if (byId("plan-target").required && byId("plan-target").value === "") byId("plan-target").value = 10;
+    if (byId("plan-horizon").required && byId("plan-horizon").value === "") byId("plan-horizon").value = 60000;
+  }
+  if (event.target.matches("input,select")) savePlanSettings();
+});
+
+async function savePlanSettings() {
+  if (!byId("scenario-form").reportValidity()) return;
+  const input = scenario.value, plan = readPlan();
+  try {
+    const engine = await loadEngine();
+    if (scenario.value !== input) return;
+    const updated = withPlan(engine, input, plan);
+    if (updated !== input) setScenario(updated);
+  } catch (error) { status("scenario-status", errorText(error), true); }
+}
+
+function removeJob(job) {
+  job.worker?.terminate();
+  desJobs.delete(job.number);
+  job.row.remove();
+}
+
+function startWaitingJobs() {
+  let running = [...desJobs.values()].filter(job => job.worker).length;
+  for (const job of desJobs.values()) {
+    if (running >= parallelDesRuns) break;
+    if (job.worker) continue;
+    const fail = error => {
+      if (!desJobs.has(job.number)) return;
+      removeJob(job);
+      modelError(job.label + " · " + error, job.input);
+      queueMicrotask(startWaitingJobs);
+    };
+    try {
+      job.worker = spawnWorker({kind:"run", scenario:job.input}, {
+        progress(count) { job.progress.textContent = count + " / " + job.trials; },
+        result(result) {
+          if (!desJobs.has(job.number)) return;
+          removeJob(job);
+          const select = !currentRun() || currentRun().number < job.number;
+          runs.push({...result, input:job.input, label:job.label, number:job.number});
+          byId("runs").add(new Option(job.label, String(runs.length - 1)));
+          if (select) {
+            byId("runs").value = String(runs.length - 1);
+            page = 0;
+            showAssignmentChoices();
+            showRun();
+          }
+          byId("results").hidden = false;
+          byId("no-des-results").hidden = true;
+          startWaitingJobs();
+        },
+        error:fail
+      });
+      running++;
+      job.progress.textContent = "0 / " + job.trials;
+    } catch (error) { fail(errorText(error)); }
+  }
+}
+
+byId("scenario-form").addEventListener("submit", async event => {
   event.preventDefault();
-  scenario.removeAttribute("aria-invalid");
-  status("scenario-status", "Выполняется прогон…");
-  const input = scenario.value;
-  work("run", { scenario: input }, {
-    result: (result) => {
-      runs.push({ ...result, input });
-      byId("runs").add(new Option(runs.length + ". " + result.scenario_name, String(runs.length - 1)));
-      byId("runs").value = String(runs.length - 1);
-      byId("results").hidden = false;
-      byId("no-des-results").hidden = true;
-      page = 0;
-      showAssignmentChoices();
-      showRun();
-      status("scenario-status", "");
-      document.dispatchEvent(new CustomEvent("production-panel", {detail:"calculation"}));
-    },
-    error: (error) => {
-      scenario.setAttribute("aria-invalid", "true");
-      modelError(error, input);
-    },
-  });
+  const draft = scenario.value, plan = readPlan();
+  try {
+    const engine = await loadEngine();
+    const input = withPlan(engine, draft, plan);
+    if (input !== draft && scenario.value === draft) setScenario(input);
+    const number = nextDesNumber++;
+    const duration = plan.horizon_ms === null ? "до завершения" : plan.horizon_ms + " мс";
+    const target = plan.target_good === null ? "" : " · план " + plan.target_good;
+    const model = JSON.parse(input);
+    const output = plan.output_plan;
+    const route = output && model.technology.system.routes.find(r => r.id === output.route);
+    const mode = output ? " · " + (output.mode === "fixed" ? "партия с резервом" : "до числа годных") + " · " + route.name : "";
+    const label = "#" + number + " · " + model.name + " · " + duration + " · испытаний " + plan.trials + mode + target;
+    const row = document.createElement("div");
+    row.className = "actions";
+    const progress = document.createElement("span");
+    progress.textContent = "В очереди";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Отменить";
+    cancel.setAttribute("aria-label", "Отменить расчёт №" + number);
+    const job = {number, input, label, trials:plan.trials, row, progress};
+    cancel.onclick = () => {
+      removeJob(job);
+      status("scenario-status", "Расчёт №" + number + " отменён.");
+      startWaitingJobs();
+    };
+    row.append(label, progress, cancel);
+    byId("des-jobs").append(row);
+    desJobs.set(number, job);
+    status("scenario-status", "");
+    document.dispatchEvent(new CustomEvent("production-panel", {detail:"calculation"}));
+    startWaitingJobs();
+  } catch (error) { modelError(errorText(error), draft); }
 });
 byId("validate-des").addEventListener("click", () => {
   const input = scenario.value;
@@ -463,26 +841,39 @@ byId("assignment-form").addEventListener("submit", (event) => {
   });
 });
 
+function showExperimentDownloads() {
+  const capture=byId("capture").value;
+  byId("save-observations").hidden=capture!=="durations";
+  for(const [id,mode] of [["save-transfers","transfers"],["save-transfer-events","transfers"],["save-feedback","assignment"]]){
+    byId(id).hidden=capture!==mode || !experimentDownloads[id];
+  }
+}
 byId("capture").addEventListener("change", () => {
+  showExperimentDownloads();
+  byId("stand-observed-times").hidden=byId("capture").value!=="durations";
+  byId("review-observations").hidden=!observations || byId("capture").value!=="durations";
+  byId("travel-results").hidden=byId("capture").value!=="transfers";
+  byId("review-travel").hidden=!transferTimes.length || byId("capture").value!=="transfers";
   byId("experiment-target").hidden = true;
+  byId("timing-definition").textContent=byId("capture").value==="transfers" ? "Полное время — от готовности детали до приёма. Движение отсчитывается от освобождения станка-источника." : byId("capture").value==="durations" ? "Замер обработки включает остановки внутри цикла." : "";
   const selected = byId("capture").value === "assignment";
   byId("assignment-field").hidden = !selected;
   byId("assignment-file").disabled = !selected;
-  byId("assignment-file").required = selected;
+  byId("assignment-file").required = selected && !inputAssignment && !byId("repeat-experiment").checked;
 });
 
 document.addEventListener("production-experiment-node", ({detail}) => {
-  showMeasurementPage("physics-panel");
+
   const source = byId("experiment-source");
   source.value = "current";
   source.dispatchEvent(new Event("change"));
   byId("capture").value = "durations";
   byId("capture").dispatchEvent(new Event("change"));
   const target = byId("experiment-target");
-  target.textContent = "Длительности на объекте · " + detail.name + " (" + detail.id + ")";
+  target.textContent = detail.id ? "Длительности на объекте · " + detail.name + " (" + detail.id + ")" : "";
   target.dataset.node = detail.id;
-  target.hidden = false;
-  document.dispatchEvent(new CustomEvent("production-panel", {detail:"measurements"}));
+  target.hidden = !detail.id;
+  document.dispatchEvent(new Event("show-stand-experiment"));
 });
 byId("experiment-source").addEventListener("change", () => {
   byId("experiment-target").hidden = true;
@@ -502,16 +893,24 @@ byId("physics-form").addEventListener("submit", async (event) => {
   try {
     const source = byId("experiment-source").value;
     const script = byId("experiment-script").value;
-    const scene = await (source === "current" ? currentScene?.()
-      : source === "file" ? byId("experiment-scene").files[0].text() : readExample(source));
+    const saved=byId("repeat-experiment").checked?currentExperiment:undefined;
+    const scene = saved?.scene ? JSON.stringify(saved.scene) : await (source === "current" ? currentScene?.()
+      : source === "file" ? readFactory(byId("experiment-scene").files[0],"project") : readExample(source,"project"));
     if (!scene) throw new Error("Сначала откройте имитационный стенд.");
-    const commands = await (script === "file" ? byId("commands").files[0]?.text() : readExample(script));
+    const commands = saved ? (saved.commands && JSON.stringify(saved.commands)) : await (script === "file" ? (byId("commands").files[0] ? readFactory(byId("commands").files[0],"commands") : inputCommands) : readExample(script,"commands"));
     const ticks = byId("ticks").value;
     const seeds = byId("seeds").value;
     const capture = byId("capture").value;
     const target = byId("experiment-target");
     const observedNode = target.hidden ? undefined : target.dataset.node;
-    const assignment = capture === "assignment" ? await byId("assignment-file").files[0].text() : undefined;
+    const assignment = capture === "assignment" ? (saved ? JSON.stringify(saved.assignment) : (byId("assignment-file").files[0] ? await readFactory(byId("assignment-file").files[0],"assignment") : inputAssignment)) : undefined;
+    if(capture==="assignment" && !assignment)throw new Error("Выберите задание на передачу.");
+    const engine=await loadEngine();
+    const label={durations:"Обработка",transfers:"Перемещения",assignment:"Проверка задания"}[capture];
+    const sourceScene=JSON.parse(engine.factory_scene_snapshot(scene));
+    const record={name:label+" · "+sourceScene.name, planning:saved?.planning ?? (scenario.value ? JSON.parse(scenario.value):null), line:saved?.line || JSON.parse(scenario.value||"{}").line_name || "Исходная линия",mode:capture,ticks:Number(ticks),
+      seeds:seeds.split(",").map(s=>s.trim()).filter(Boolean),scene:sourceScene,commands:commands?JSON.parse(commands):null,assignment:assignment?JSON.parse(assignment):null,results:{}};
+    function resultReady(results){record.results=results;currentExperiment=record;refreshExperimentLibrary();}
     const expected = seeds.trim() ? seeds.split(",").length : 1;
     setBusy(undefined);
     status("physics-status", "Выполнено 0 из " + expected + " прогонов.");
@@ -521,22 +920,23 @@ byId("physics-form").addEventListener("submit", async (event) => {
         if (capture === "assignment") {
           const counts = { on_time: 0, missed: 0, unknown: 0 };
           for (const run of JSON.parse(result).replications) counts[run.result.deadline] += 1;
-          byId("save-feedback").onclick = () => download(result, "transfer-feedback.json");
-          byId("save-feedback").hidden = false;
+          resultReady({"transfer-feedback.factory":JSON.parse(result)});
+          rememberDownload("save-feedback",result,"transfer-feedback.json");
           status("physics-status", "В срок — " + counts.on_time + ", срок нарушен — "
             + counts.missed + ", исход неизвестен — " + counts.unknown + ".");
           return;
         }
         if (capture === "transfers") {
-          const { report, events } = JSON.parse(result);
+          const { report, events, times } = JSON.parse(result);
+          resultReady({"material-transfers.factory":JSON.parse(report),"transfer-times.json":times,"material-transfer-events.csv":events});
+          transferTimes=times;
+          paintTransferTimes();
           const runs = JSON.parse(report).replications;
           const transfers = runs.reduce((sum, run) => sum + run.transfers.length, 0);
           const accepted = runs.reduce((sum, run) =>
             sum + run.transfers.filter((transfer) => transfer.outcome === "accepted").length, 0);
-          byId("save-transfers").onclick = () => download(report, "material-transfers.json");
-          byId("save-transfer-events").onclick = () => download(events, "material-transfer-events.csv", "text/csv");
-          byId("save-transfer-events").hidden = false;
-          byId("save-transfers").hidden = false;
+          rememberDownload("save-transfers",report,"material-transfers.json");
+          rememberDownload("save-transfer-events",events,"material-transfer-events.csv","text/csv");
           status("physics-status", "Передач в журнале: " + transfers + ". Подтверждено приёмом: " + accepted + ".");
           return;
         }
@@ -545,10 +945,13 @@ byId("physics-form").addEventListener("submit", async (event) => {
           for (const replication of observations.replications) replication.samples = replication.samples.filter(sample => sample.node === observedNode);
           result = JSON.stringify(observations);
         }
+        resultReady({"physical-observations.factory":JSON.parse(result)});
         setObservations(result);
         byId("save-observations").onclick = () => download(result, "physical-observations.json");
         byId("save-observations").disabled = false;
-        status("physics-status", "Эксперимент завершён. Наблюдения готовы к скачиванию.");
+        const series=JSON.parse(result);
+        const samples=series.replications.flatMap(r=>r.samples);
+        status("physics-status","Серия завершена · "+series.scene+" · завершённых замеров "+samples.filter(s=>s.end_tick!=null).length+" из "+samples.length+".");
       },
       error: (error) => status("physics-status", error === "scene has no material links"
         ? "В сцене нет связей материальных портов."
@@ -567,61 +970,41 @@ byId("cancel").addEventListener("click", () => {
   status("physics-status", "Эксперимент отменён.");
 });
 
-byId("observations").addEventListener("change", async ({ currentTarget }) => {
-  const [file] = currentTarget.files;
-  if (!file) return;
+byId("observations").addEventListener("change", async ({currentTarget}) => {
+  const file=currentTarget.files[0];
+  if(!file)return;
+  const original=scenario.value, previous=observations;
   try {
-    setObservations(await file.text());
-    status("binding-status", "Открыт " + file.name);
-  } catch (error) {
-    currentTarget.value = "";
-    observations = undefined;
-    observationNodes.clear();
-    byId("physical-node").replaceChildren(new Option("Загрузите наблюдения", ""));
-    showSampleCount();
-    status("binding-status", errorText(error), true);
-  }
+    const data=await readFactory(file,"observations");
+    const engine=await loadEngine();
+    engine.review_equipment_durations(original,data);
+    if(scenario.value!==original || observations!==previous)return;
+    setObservations(data);
+    byId("save-observations").disabled=false;
+    byId("save-observations").onclick=()=>download(data,"physical-observations.json");
+    status("binding-status","Открыт "+file.name);
+  } catch(error){status("binding-status",errorText(error),true);}
 });
-byId("physical-node").addEventListener("change", showSampleCount);
-byId("undo-binding").addEventListener("click", () => {
-  if (!previousScenario || scenario.value !== appliedScenario) return;
-  const restored = previousScenario;
-  previousScenario = undefined;
-  appliedScenario = undefined;
-  setScenario(restored);
-  status("binding-status", "Исходный сценарий восстановлен.");
-});
-byId("binding-form").addEventListener("submit", (event) => {
+byId("undo-binding").onclick=()=>{
+  if(!previousScenario || scenario.value!==appliedScenario)return;
+  const restored=previousScenario;previousScenario=appliedScenario=undefined;
+  setScenario(restored);byId("review-orders").hidden=true;status("binding-status","Исходный план восстановлен.");
+};
+byId("binding-form").onsubmit=event=>{
   event.preventDefault();
-  if (!scenario.value.trim() || !observations) {
-    status("binding-status", "Откройте сценарий и файл наблюдений.", true);
-    return;
-  }
-  const original = scenario.value;
-  status("binding-status", "Применяются наблюдения…");
-  work("apply", {
-    scenario: original,
-    observations,
-    physicalNode: byId("physical-node").value,
-    node: byId("node").value.trim(),
-    operation: byId("operation").value.trim(),
-    mode: byId("sample-mode").value,
-  }, {
-    result: (result) => {
-      if (scenario.value !== original) {
-        download(result, "scenario-with-observations.json");
-        status("binding-status", "Результат скачан. Открытый черновик изменился во время расчёта.");
-        return;
-      }
-      previousScenario = original;
-      appliedScenario = result;
-      setScenario(result);
-      download(result, "scenario-with-observations.json");
-      status("binding-status", "Создан сценарий с наблюдениями.");
-    },
-    error: (error) => status("binding-status", error, true),
+  const choices=measureReview.choices(),original=scenario.value;
+  if(task||!observations||!choices.length)return;
+  const newLine=!byId("measurement-destination").hidden && byId("measurement-line").value==="variant" ? byId("measurement-name").value.trim() : undefined;
+  status("binding-status","Перенос длительностей…");
+  work("apply",{scenario:original,observations,choices,newLine},{
+    result(result) {
+      if(scenario.value!==original){status("binding-status","План изменился во время переноса. Сверьте нормативы ещё раз.",true);return;}
+      previousScenario=original;appliedScenario=result;setScenario(result);
+      byId("review-orders").hidden=byId("orders-view").hidden;
+      status("binding-status","Перенесено операций · "+choices.length+" · "+(newLine??"текущий план"));
+    },error:e=>status("binding-status",errorText(e),true)
   });
-});
+};
 byId("recalculation-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (task) return;
@@ -633,7 +1016,7 @@ byId("recalculation-form").addEventListener("submit", async (event) => {
   const replication = byId("feedback-replication").value;
   setBusy("reading");
   try {
-    const feedback = await byId("transfer-feedback-file").files[0].text();
+    const feedback = await readFactory(byId("transfer-feedback-file").files[0],"feedback");
     setBusy(undefined);
     status("comparison-status", "Выполняется пересчёт…");
     work("apply-transfer", { scenario: input, feedback, replication }, {
@@ -642,10 +1025,8 @@ byId("recalculation-form").addEventListener("submit", async (event) => {
         const duration = (run) => run.planned_handoff_ms === null
           ? "передача по исходному назначению отсутствует"
           : time.format(run.planned_handoff_ms / 1000) + " с";
-        byId("save-revision").onclick = () => download(revision, "scenario-with-handoff.json");
-        byId("save-comparison").onclick = () => download(comparison, "handoff-comparison.json");
-        byId("save-revision").hidden = false;
-        byId("save-comparison").hidden = false;
+        rememberDownload("save-revision",revision,"scenario-with-handoff.json");
+        rememberDownload("save-comparison",comparison,"handoff-comparison.json");
         status("comparison-status", "Передача до пересчёта — " + duration(scores.before)
           + ", после — " + duration(scores.after) + ".");
       },
@@ -657,21 +1038,40 @@ byId("recalculation-form").addEventListener("submit", async (event) => {
   }
 });
 
-function showMeasurementPage(id) {
-  for (const button of document.querySelectorAll("[data-measurement-page]")) {
-    const page = button.dataset.measurementPage;
-    button.setAttribute("aria-pressed", String(page === id));
-    byId(page).hidden = page !== id;
-  }
-}
-
 function showLegacyTools(cells) {
-  for (const control of document.querySelectorAll("[data-measurement-page]")) {
-    control.hidden = !cells;
-  }
-  if (!cells) showMeasurementPage("physics-panel");
+  byId("transfer-recalculation").hidden = !cells;
 }
+function rememberDownload(id, content, filename, mime="application/json") {
+  experimentDownloads[id]=[content,filename,mime];
+  const control=byId(id);
+  control.onclick=()=>download(content,filename,mime);
+  control.hidden=false;
+  showExperimentDownloads();
+}
+function paintTransferTimes(){
+  const data=transferTimes,s=scenario.value;
+  showTravelTimes(byId("travel-results"),data);
+  if(data.length)loadEngine().then(engine=>{
+    if(data===transferTimes && s===scenario.value)showTravelTimes(byId("travel-results"),data,JSON.parse(engine.planned_transfer_norms(s)));
+  }).catch(()=>{});
+  byId("review-travel").hidden=!transferTimes.length || byId("capture").value!=="transfers";
+  travelReview.refresh();
+}
+const travelReview=mountTravelReview({byId,loadEngine,scenario,times:()=>transferTimes,setScenario});
+byId("review-travel").onclick=()=>{
+  document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"measurements"}));
+  byId("planned-transfers").open=true;
+  requestAnimationFrame(()=>byId("planned-transfers").scrollIntoView({block:"start"}));
+};
+const measureReview=mountMeasurementReview({byId,loadEngine,scenario,observations:()=>observations,busy:()=>!!task});
+byId("review-observations").onclick=()=>document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"measurements"}));
+byId("review-orders").onclick=()=>document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"orders"}));
+byId("review-project").onclick=()=>document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"modeling"}));
+byId("launch-stand-experiment").onclick=()=>document.dispatchEvent(new CustomEvent("production-experiment-node",{detail:{}}));
 
+
+const admission = mountAdmission({byId,scenario,spawnWorker,setScenario,loadEngine,scene:()=>currentScene?.()});
+const optimizer = mountOptimizer({byId, scenario, spawnWorker, setScenario, download});
 const routeEditor = mountRouteEditor({
   root: byId("route-editor"),
   read: () => scenario.value,
@@ -684,9 +1084,6 @@ const routeEditor = mountRouteEditor({
 byId("planning-properties").addEventListener("click", () => routeEditor.selectTechnologyPage("properties"));
 for (const button of document.querySelectorAll("[data-technology-page]")) {
   button.addEventListener("click", () => routeEditor.selectTechnologyPage(button.dataset.technologyPage));
-}
-for (const button of document.querySelectorAll("[data-measurement-page]")) {
-  button.addEventListener("click", () => showMeasurementPage(button.dataset.measurementPage));
 }
 defaultScenario().then(value => {
   if (!scenario.value.trim()) setScenario(value, true);

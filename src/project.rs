@@ -1,9 +1,12 @@
 pub mod media;
+pub mod replay;
 use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
 mod catalog_tags;
 pub mod diagram;
 pub mod equipment_package;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod equipment_repository;
 mod material;
 pub mod signal_fault;
 mod tag_description;
@@ -67,6 +70,10 @@ pub struct Project {
     #[serde(default)]
     pub production: Production,
     pub parts: Vec<Part>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub equipment_library: BTreeMap<String, std::sync::Arc<equipment_package::EquipmentPackage>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub equipment_instances: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipes: Vec<Pipe>,
     #[serde(default, skip_serializing_if = "diagram::ProcessDiagram::is_empty")]
@@ -83,6 +90,8 @@ pub struct Project {
     pub materials: MaterialTopology,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production_model: Option<crate::des::Scenario>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub experiments: Vec<crate::experiment::SavedExperiment>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub active_operations: BTreeMap<String, String>,
     #[serde(default)]
@@ -93,8 +102,15 @@ pub struct Project {
     pub signal_faults: BTreeMap<String, signal_fault::SignalFault>,
     #[serde(default, skip_serializing_if = "InstructorView::is_default")]
     pub instructor_view: InstructorView,
+    /// Equipment package IDs visible in the student library. None opens the full catalog.
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub library_allowlist: Option<BTreeSet<String>>,
     #[serde(default)]
     pub drivers: Vec<Driver>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<crate::softplc::Config>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub replay:Option<replay::Replay>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -135,7 +151,11 @@ const fn default_pipe_resistance() -> f32 {
 #[cfg(any(feature = "studio", feature = "web", test))]
 #[derive(Clone, Debug, Serialize)]
 pub struct PartCopy {
+    #[serde(default)]
+    controllers:Vec<crate::softplc::Config>,
     part: Part,
+    package: Option<std::sync::Arc<equipment_package::EquipmentPackage>>,
+    names: BTreeMap<String, String>,
     ports: Vec<material::MaterialPort>,
     commands: BTreeMap<String, Value>,
 }
@@ -312,6 +332,8 @@ pub struct HeatedTank {
     pub feed_temperature_c: f32,
     #[serde(default)]
     pub feed_max_l_s: f32,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub drain_max_l_s:Option<f32>,
     #[serde(default)]
     pub initial_dirt_mg_l: f32,
 }
@@ -330,6 +352,7 @@ impl Default for HeatedTank {
             networked: true,
             feed_temperature_c: 0.0,
             feed_max_l_s: 0.0,
+            drain_max_l_s:None,
             initial_dirt_mg_l: 0.0,
         }
     }
@@ -337,7 +360,7 @@ impl Default for HeatedTank {
 
 impl HeatedTank {
     pub fn starting_volume_l(&self) -> f32 {
-        if self.networked {
+        if self.networked || self.drain_max_l_s.is_some() {
             self.initial_volume_l.unwrap_or(self.volume_l)
         } else {
             self.volume_l
@@ -802,6 +825,18 @@ pub struct ModbusBinding {
 }
 
 impl Driver {
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub(crate) fn remove_bindings(&mut self, removed: impl Fn(&str) -> bool) {
+        match &mut self.protocol {
+            Protocol::ModbusClient { bindings, .. } | Protocol::ModbusServer { bindings, .. } => {
+                bindings.retain(|b| !removed(&b.tag));
+            }
+            Protocol::OpcUaClient { bindings, .. } => {
+                bindings.retain(|b| !removed(&b.tag));
+            }
+        }
+    }
+
     pub fn mapped_tags(&self) -> Vec<&str> {
         match &self.protocol {
             Protocol::ModbusClient { bindings, .. } | Protocol::ModbusServer { bindings, .. } => {
@@ -836,13 +871,14 @@ impl Part {
 }
 
 impl Project {
-    #[cfg(any(feature = "studio", feature = "web"))]
     pub fn empty(name: &str) -> Self {
         Self {
             version: SCHEMA_VERSION,
             name: name.into(),
             production: Default::default(),
             parts: Vec::new(),
+            equipment_library: Default::default(),
+            equipment_instances: Default::default(),
             pipes: Vec::new(),
             process_diagram: Default::default(),
             diagram_variants: Default::default(),
@@ -851,12 +887,16 @@ impl Project {
             product_bom: Default::default(),
             materials: Default::default(),
             production_model: None,
+            experiments: Vec::new(),
             active_operations: BTreeMap::new(),
             tag_names: Default::default(),
             initial_commands: Default::default(),
             signal_faults: Default::default(),
             instructor_view: Default::default(),
+            library_allowlist: None,
             drivers: Vec::new(),
+            controllers: Vec::new(),
+            replay:None,
         }
     }
 
@@ -901,8 +941,13 @@ impl Project {
 
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
-        let project: Self =
-            serde_json::from_slice(&bytes).with_context(|| format!("parse {}", path.display()))?;
+        let mut reader = crate::factory::Reader::new(&bytes)?;
+        ensure!(
+            reader.kind() == crate::factory::Kind::Project,
+            "Файл содержит {:?}, ожидался проект",
+            reader.kind()
+        );
+        let project: Self = serde_json::from_value(reader.content()?)?;
         project.validate()?;
         Ok(project)
     }
@@ -910,26 +955,45 @@ impl Project {
     #[cfg(feature = "studio")]
     pub fn save(&self, path: &Path) -> Result<()> {
         self.validate()?;
-        let json = self.to_json()?;
-        use std::io::Write;
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)
-            .with_context(|| format!("create temporary file in {}", parent.display()))?;
-        temporary.write_all(json.as_bytes())?;
-        temporary.write_all(b"\n")?;
-        temporary.as_file().sync_all()?;
-        temporary
-            .persist(path)
-            .with_context(|| format!("save {}", path.display()))?;
-        Ok(())
+        let data =
+            crate::factory::encode_typed(crate::factory::Kind::Project, self)?;
+        save_bytes(path, &data)
     }
+}
 
+#[cfg(not(target_arch="wasm32"))]
+pub fn save_bytes(path: &Path, data: &[u8]) -> Result<()> {
+    save_with_writer(path, |writer| Ok(writer.write_all(data)?))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn save_with_writer(
+    path: &Path,
+    write: impl FnOnce(&mut dyn std::io::Write) -> Result<()>,
+) -> Result<()> {
+    use std::io::{BufWriter, Write};
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("create temporary file in {}", parent.display()))?;
+    {
+        let mut writer = BufWriter::new(temporary.as_file_mut());
+        write(&mut writer)?;
+        writer.flush()?;
+    }
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist(path)
+        .with_context(|| format!("save {}", path.display()))?;
+    Ok(())
+}
+
+impl Project {
     #[cfg(any(feature = "studio", test))]
     pub fn demo() -> Self {
-        let project: Self = serde_json::from_str(include_str!("../examples/sorting.json"))
+        let project: Self = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/sorting.json")))
             .expect("bundled project parses");
         project
     }
@@ -959,7 +1023,11 @@ impl Project {
         }
         let prefix = format!("{id}.");
         Some(PartCopy {
+            controllers:equipment_package::local_controllers(self,id).ok()?,
             part,
+            package: self.equipment_instances.get(id).and_then(|hash| self.equipment_library.get(hash)).cloned(),
+            names: self.tag_names.iter().filter_map(|(tag, name)|
+                Some((tag.strip_prefix(&prefix)?.to_owned(), name.clone()))).collect(),
             ports: self
                 .materials
                 .ports
@@ -1026,6 +1094,13 @@ impl Project {
                 .unwrap();
             candidate.materials.ports.insert(key, port);
         }
+        if let Some(package) = &copy.package {
+            package.lock(&mut candidate, &id)?;
+        }
+        equipment_package::attach_controllers(&mut candidate,&id,&copy.controllers)?;
+        for (key, name) in &copy.names {
+            candidate.tag_names.insert(format!("{id}.{key}"), name.clone());
+        }
         for (key, value) in &copy.commands {
             candidate
                 .initial_commands
@@ -1036,20 +1111,60 @@ impl Project {
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
-    pub fn replace_part(&mut self, index: usize, part: Part) {
-        self.parts[index] = part;
-        if !self.signal_faults.is_empty() {
-            let tags = self.tags();
-            self.signal_faults.retain(|id, _| tags.contains_key(id));
+    pub fn replace_part(&mut self, index: usize, part: Part) -> Result<(BTreeSet<String>, Vec<String>)> {
+        let old_tags = self.tags_for_parts(std::slice::from_ref(&self.parts[index]));
+        let new_tags = self.tags_for_parts(std::slice::from_ref(&part));
+        let mut discontinued = BTreeSet::new();
+        let mut changed_ranges = BTreeMap::new();
+        for (id, old) in old_tags {
+            match new_tags.get(&id) {
+                Some(new) if old.direction == new.direction && old.value_type == new.value_type => {
+                    if old.range != new.range {
+                        changed_ranges.insert(id, new);
+                    }
+                }
+                _ => { discontinued.insert(id); }
+            }
         }
+        for (id, tag) in &changed_ranges {
+            if let Some(fault) = self.signal_faults.get(id) {
+                fault.validate(tag).with_context(|| {
+                    format!("Configured fault conflicts with the new range: {id}")
+                })?;
+            }
+        }
+        if !changed_ranges.is_empty() && let Some(replay) = &self.replay {
+            for (tick, events) in &replay.events {
+                for event in events {
+                    if let replay::Event::Fault { tag, fault: Some(fault) } = event
+                        && let Some(new) = changed_ranges.get(tag)
+                    {
+                        fault.validate(new).with_context(|| {
+                            format!("Replay fault conflicts with the new range: {tag}: Tick: {tick}")
+                        })?;
+                    }
+                }
+            }
+        }
+        self.parts[index] = part;
+        let disabled = if discontinued.is_empty() {
+            Vec::new()
+        } else {
+            self.remove_tag_configuration(|tag| discontinued.contains(tag))
+        };
+        Ok((discontinued, disabled))
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn remove_part(&mut self, id: &str) -> bool {
-        let Some(index) = self.parts.iter().position(|part| part.id == id) else {
-            return false;
-        };
+        self.remove_part_with_report(id).is_some()
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn remove_part_with_report(&mut self, id: &str) -> Option<Vec<String>> {
+        let index = self.parts.iter().position(|part| part.id == id)?;
         self.parts.remove(index);
+        self.equipment_instances.remove(id);
         self.materials.remove_part(id);
         self.active_operations.remove(id);
         if let Some(model) = &mut self.production_model {
@@ -1089,23 +1204,26 @@ impl Project {
             }
         }
         let prefix = format!("{id}.");
-        self.tag_names.retain(|tag, _| !tag.starts_with(&prefix));
-        self.signal_faults
-            .retain(|tag, _| !tag.starts_with(&prefix));
-        self.initial_commands
-            .retain(|tag, _| !tag.starts_with(&prefix));
-        for driver in &mut self.drivers {
-            match &mut driver.protocol {
-                Protocol::ModbusClient { bindings, .. }
-                | Protocol::ModbusServer { bindings, .. } => {
-                    bindings.retain(|binding| !binding.tag.starts_with(&prefix));
-                }
-                Protocol::OpcUaClient { bindings, .. } => {
-                    bindings.retain(|binding| !binding.tag.starts_with(&prefix));
-                }
-            }
+        crate::softplc::remove_equipment_controllers(&mut self.controllers, id);
+        Some(self.remove_tag_configuration(|tag| tag.starts_with(&prefix)))
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    fn remove_tag_configuration(&mut self, removed: impl Fn(&str) -> bool) -> Vec<String> {
+        if let Some(replay) = &mut self.replay {
+            replay.remove_events(&removed);
         }
-        true
+        self.process_diagram.remove_tag_bindings(&removed);
+        for variant in self.diagram_variants.values_mut() {
+            variant.sheet.remove_tag_bindings(&removed);
+        }
+        self.tag_names.retain(|id, _| !removed(id));
+        self.signal_faults.retain(|id, _| !removed(id));
+        self.initial_commands.retain(|id, _| !removed(id));
+        for driver in &mut self.drivers {
+            driver.remove_bindings(&removed);
+        }
+        crate::softplc::remove_bindings(&mut self.controllers, removed)
     }
 
     fn check_pipe(&self, pipe: &Pipe, existing: &[Pipe]) -> Result<()> {
@@ -1344,6 +1462,10 @@ impl Project {
     }
 
     pub fn tags(&self) -> BTreeMap<String, Tag> {
+        self.tags_for_parts(&self.parts)
+    }
+
+    fn tags_for_parts(&self, parts: &[Part]) -> BTreeMap<String, Tag> {
         let mut result = BTreeMap::new();
         let mut add = |id: &str, name: &str, direction, default, range, description| {
             let value_type = match default {
@@ -1384,7 +1506,7 @@ impl Project {
             None,
             tag_description::describe(None, "time"),
         );
-        for part in &self.parts {
+        for part in parts {
             let mut role = |id, name, dir, value, range| {
                 add(
                     &format!("{}.{id}", part.id),
@@ -1674,6 +1796,9 @@ impl Project {
                         Float(0.0),
                         Some([0.0, 100.0]),
                     );
+                    if let Some(max)=tank.drain_max_l_s {
+                        role("drain_l_s","Water drain (L/s)",Actuator,Float(0.0),Some([0.0,max]));
+                    }
                     if !tank.networked {
                         role(
                             "feed_l_s",
@@ -2041,12 +2166,23 @@ impl Project {
     }
 
     pub fn validate(&self) -> Result<()> {
+        for experiment in &self.experiments { experiment.validate()?; }
         ensure!(
             matches!(self.version, 1 | SCHEMA_VERSION),
             "unsupported project version {}",
             self.version
         );
         ensure!(!self.name.trim().is_empty(), "project name cannot be empty");
+        let mut revisions = BTreeSet::new();
+        for (digest, package) in &self.equipment_library {
+            ensure!(digest == &package.digest()?, "equipment package checksum mismatch for {}", package.id);
+            ensure!(revisions.insert((&package.id, package.revision())), "conflicting definitions for {} {}", package.id, package.revision());
+            package.validate()?;
+        }
+        for (id, digest) in &self.equipment_instances {
+            ensure!(self.parts.iter().any(|part| &part.id == id) && self.equipment_library.contains_key(digest),
+                "unresolved equipment package for instance {id}");
+        }
         for (id, product) in &self.products {
             ensure!(
                 valid_id(id)
@@ -2168,6 +2304,7 @@ impl Project {
                 PartKind::Remover { size } | PartKind::Barrier { size } => positive(&size),
                 PartKind::HeatedTank(tank) => {
                     positive(&tank.size)
+                        && tank.drain_max_l_s.is_none_or(|max|!tank.networked && max.is_finite() && max>0.)
                         && [tank.volume_l, tank.heater_max_w]
                             .into_iter()
                             .all(|value| value.is_finite() && value > 0.0)
@@ -2375,6 +2512,11 @@ impl Project {
                             .is_none_or(|id| self.production.calendars.contains_key(id))
                 }
                 PartKind::Machine { ref machine } => {
+                    if let Some([short,long])=machine.duration_range_s {
+                        ensure!(short<=long,"reversed cycle range at {}",part.id);
+                        production::ticks(short)?;
+                        production::ticks(long)?;
+                    }
                     production::ticks(machine.seconds)
                         .with_context(|| format!("machining time for {}", part.id))?;
                     production::ticks(machine.repair_seconds)
@@ -2454,6 +2596,27 @@ impl Project {
             );
         }
         let tags = self.tags();
+        crate::softplc::validate(&self.controllers, &tags)?;
+        if let Some(replay) = &self.replay {
+            replay.validate(&tags)?;
+        }
+        for controller in self.controllers.iter().filter(|c| c.active) {
+            for port in controller
+                .bindings
+                .iter()
+                .filter(|p| p.direction == Direction::Actuator)
+            {
+                ensure!(
+                    !self
+                        .drivers
+                        .iter()
+                        .filter(|d| d.enabled)
+                        .any(|d| d.mapped_tags().contains(&port.tag.as_str())),
+                    "controller and external driver both own {}",
+                    port.tag
+                );
+            }
+        }
         diagram::ProcessDiagram::validate_automation(self, &tags)?;
         self.process_diagram.validate(self, &tags)?;
         for (id, variant) in &self.diagram_variants {
@@ -2653,7 +2816,7 @@ mod tests {
     #[test]
     fn pasted_machine_gets_its_own_ports_and_commands() -> Result<()> {
         let project: Project =
-            serde_json::from_str(include_str!("../examples/production-cell.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/production-cell.json")))?;
         let copy = project.copy_part("cnc").unwrap();
         let (next, id) = project.with_pasted_part(&copy)?;
         let pasted = next.parts.iter().find(|part| part.id == id).unwrap();
@@ -2684,9 +2847,9 @@ mod tests {
     #[test]
     fn project_roundtrip_preserves_diagrams_and_material_links() -> Result<()> {
         let mut scene: serde_json::Value =
-            serde_json::from_str(include_str!("../examples/heated-tank.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json")))?;
         let handoff: serde_json::Value =
-            serde_json::from_str(include_str!("../examples/handoff-scene.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/handoff-scene.json")))?;
         scene["version"] = SCHEMA_VERSION.into();
         scene["parts"]
             .as_array_mut()
@@ -2768,6 +2931,59 @@ mod tests {
         let recipes = conflicting.legacy_bom();
         assert_eq!(recipes["assembled-product"]["manual"]["machined-lid"], 1);
         assert_eq!(recipes["assembled-product"]["auto"]["machined-base"], 3);
+    }
+
+    #[test]
+    fn changing_emitter_mode_disables_only_plcs_using_discontinued_signals() -> Result<()> {
+        use serde_json::json;
+        let mut project = Project::empty("cell");
+        project.parts.push(serde_json::from_value(json!({
+            "id":"source", "name":"Source", "kind":"emitter", "position":[0,1,0],
+            "interval":1.0, "size":[0.25,0.12,0.34], "mass":1.0,
+            "emission":{"mode":"counts","rows":[{"product":null,"count":1}]}
+        }))?);
+        project.controllers = serde_json::from_value(json!([
+            {"id":"equipment/source/watch","backend":"mock","program":"{}","period_ticks":3,
+             "bindings":[{"signal":"skip","tag":"source.skipped","direction":"sensor","value_type":"int"},
+                         {"signal":"count","tag":"source.count","direction":"sensor","value_type":"int"}]},
+            {"id":"line","backend":"mock","program":"{}","period_ticks":3,
+             "bindings":[{"signal":"count","tag":"source.count","direction":"sensor","value_type":"int"}]}
+        ]))?;
+        project.drivers = serde_json::from_value(json!([{
+            "id":"remote","protocol":"opc_ua_client","enabled":false,"endpoint":"opc.tcp://localhost:4840",
+            "bindings":[{"tag":"source.skipped","node":"ns=1;s=skip"},{"tag":"source.count","node":"ns=1;s=count"}]
+        }]))?;
+        project.tag_names.insert("source.skipped".into(), "Skipped".into());
+        project.replay = Some(serde_json::from_value(json!({"stop_tick":12,"events":{"1":[
+            {"kind":"fault","tag":"source.skipped","fault":null},
+            {"kind":"command","tag":"source.enabled","value":true}
+        ]}}))?);
+        project.validate()?;
+        let mut part = project.parts[0].clone();
+        part.name = "Source 1".into();
+        let (removed, disabled) = project.replace_part(0, part.clone())?;
+        assert!(removed.is_empty() && disabled.is_empty());
+        let PartKind::Emitter { emission, .. } = &mut part.kind else { unreachable!() };
+        *emission = None;
+        let (removed, disabled) = project.replace_part(0, part)?;
+        assert_eq!(removed, BTreeSet::from(["source.recipe_error".into(), "source.skipped".into()]));
+        assert_eq!(disabled, ["equipment/source/watch"]);
+        assert!(!project.controllers[0].active);
+        assert_eq!(project.controllers[0].bindings[0].tag, "source.count");
+        assert!(project.controllers[1].active);
+        assert_eq!(project.drivers[0].mapped_tags(), ["source.count"]);
+        assert!(!project.tag_names.contains_key("source.skipped"));
+        assert_eq!(project.replay.as_ref().unwrap().events[&1].len(), 1);
+        let reopened: Project = serde_json::from_str(&project.to_json()?)?;
+        reopened.validate()?;
+        let mut sim = crate::sim::Simulation::new(reopened)?;
+        for _ in 0..3 {
+            sim.controlled_step()?;
+        }
+        let snapshot = sim.snapshot();
+        assert_eq!(snapshot.tick, 3);
+        assert_eq!(snapshot.tags["source.enabled"].value, Value::Bool(true));
+        Ok(())
     }
 
     #[test]

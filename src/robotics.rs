@@ -1,0 +1,813 @@
+//! Externally clocked, joint-space robot program and PLC signal exchange.
+mod checkpoint;
+mod conditions;
+mod controller;
+pub mod kinematics;
+pub(crate) mod measure;
+pub mod series;
+#[cfg(test)]
+mod tests;
+pub mod workcell;
+
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::model_io::ModelDocument;
+use crate::project::{Direction, Value, ValueType};
+use crate::sim::backend::{self, Commands, Kind, PhysicsBackend, STEP_NS, State};
+use crate::softplc::{self, SignalImage};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Program {
+    schema_version: u32,
+    period_ticks: u32,
+    horizon_ticks: u32,
+    #[serde(default)]
+    experiment_seed: u64,
+    #[serde(default)]
+    signals: BTreeMap<String, Signal>,
+    #[serde(default)]
+    controllers: Vec<softplc::Config>,
+    #[serde(default)]
+    cell: Option<workcell::Cell>,
+    #[serde(default)]
+    operations: Vec<measure::Operation>,
+    #[serde(default)]
+    robot_controller: Option<controller::Selection>,
+    steps: Vec<Step>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Signal {
+    direction: Direction,
+    initial: Value,
+}
+
+fn value_type(v: Value) -> ValueType {
+    match v {
+        Value::Bool(_) => ValueType::Bool,
+        Value::Int(_) => ValueType::Int,
+        Value::Float(_) => ValueType::Float,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, tag = "op", rename_all = "snake_case")]
+enum Step {
+    MoveJoints {
+        positions: Commands,
+        speed: f64,
+        acceleration: f64,
+        tolerance: f64,
+    },
+    MoveTo {
+        chain: kinematics::Chain,
+        target_m: [f64; 3],
+        #[serde(default)]
+        seed: Commands,
+        tolerance_m: f64,
+        speed: f64,
+        acceleration: f64,
+        tolerance: f64,
+    },
+    SetSignal {
+        tag: String,
+        value: Value,
+    },
+    WaitSignal {
+        tag: String,
+        value: Value,
+    },
+    WaitTicks {
+        ticks: u32,
+    },
+    Gripper {
+        closed: bool,
+        #[serde(default)]
+        workpiece: Option<String>,
+    },
+}
+
+struct Image {
+    tick: u64,
+    values: BTreeMap<String, Value>,
+    changes: Vec<Change>,
+    errors: Vec<(u64, String, String)>,
+}
+#[derive(Serialize, Deserialize)]
+struct Change {
+    tick: u64,
+    tag: String,
+    value: Value,
+}
+
+impl Image {
+    fn set(&mut self, tag: &str, value: Value) -> Result<()> {
+        let slot = self
+            .values
+            .get_mut(tag)
+            .with_context(|| format!("unknown tag {tag}"))?;
+        if *slot != value {
+            *slot = value;
+            self.changes.push(Change {
+                tick: self.tick,
+                tag: tag.to_owned(),
+                value,
+            });
+        }
+        Ok(())
+    }
+}
+impl SignalImage for Image {
+    fn tick(&self) -> u64 {
+        self.tick
+    }
+    fn read(&self, tag: &str) -> Result<Value> {
+        self.values.get(tag).copied().context("absent signal")
+    }
+    fn commit(&mut self, outputs: Vec<(String, Value)>) -> Result<()> {
+        for (tag, value) in outputs {
+            self.set(&tag, value)?;
+        }
+        Ok(())
+    }
+    fn disabled(&mut self, id: &str, message: String) {
+        self.errors.push((self.tick, id.into(), message));
+    }
+}
+
+fn prepare(program: &mut Program, doc: &ModelDocument) -> Result<Commands> {
+    ensure!(
+        program.schema_version == 1
+            && program.period_ticks > 0
+            && program.horizon_ticks > 0
+            && program.horizon_ticks <= 1_000_000
+            && !program.steps.is_empty(),
+        "invalid robot program version, periods, or empty sequence"
+    );
+    ensure!(
+        program.signals.keys().all(|s| !s.trim().is_empty()),
+        "empty signal name"
+    );
+    softplc::validate_bindings(&program.controllers, |tag| {
+        program
+            .signals
+            .get(tag)
+            .map(|s| (s.direction, value_type(s.initial)))
+    })?;
+    if let Some(cell) = &program.cell {
+        cell.validate(doc)?;
+        if let Some(tag) = &cell.tool.command_tag {
+            ensure!(
+                matches!(
+                    program.signals.get(tag),
+                    Some(Signal {
+                        direction: Direction::Actuator,
+                        initial: Value::Bool(_)
+                    })
+                ),
+                "tool command {tag} requires a Boolean actuator signal"
+            );
+        }
+        let mut owned = std::collections::BTreeSet::new();
+        for tag in cell
+            .sensors
+            .keys()
+            .chain(
+                cell.sensors
+                    .values()
+                    .filter_map(|s| s.overflow.as_ref().map(|o| &o.tag)),
+            )
+            .chain(cell.tool.held_tag.iter())
+        {
+            ensure!(owned.insert(tag), "multiple physical sensors own {tag}");
+            ensure!(
+                matches!(
+                    program.signals.get(tag),
+                    Some(Signal {
+                        direction: Direction::Sensor,
+                        initial: Value::Bool(_)
+                    })
+                ),
+                "photoeye {tag} requires a Boolean sensor signal"
+            );
+        }
+    }
+    measure::validate(program)?;
+    let axes = backend::axis_limits(doc)?;
+    for (i, step) in program.steps.iter_mut().enumerate() {
+        if let Step::MoveTo {
+            chain,
+            target_m,
+            seed,
+            tolerance_m,
+            speed,
+            acceleration,
+            tolerance,
+        } = step
+        {
+            let solution = kinematics::solve(doc, chain, seed, Some(*target_m), *tolerance_m)
+                .with_context(|| format!("Cartesian target at step {i}"))?;
+            *step = Step::MoveJoints {
+                positions: solution.positions,
+                speed: *speed,
+                acceleration: *acceleration,
+                tolerance: *tolerance,
+            };
+        }
+        let writes_signal = matches!(step, Step::SetSignal { .. });
+        match step {
+            Step::MoveJoints {
+                positions,
+                speed,
+                acceleration,
+                tolerance,
+            } => {
+                ensure!(
+                    !positions.is_empty()
+                        && [*speed, *acceleration, *tolerance]
+                            .iter()
+                            .all(|x| x.is_finite() && *x > 0.),
+                    "step {i}: invalid movement parameters"
+                );
+                for (name, q) in positions {
+                    let (lower, upper, v) = axes
+                        .get(name)
+                        .with_context(|| format!("step {i}: unknown joint {name}"))?;
+                    ensure!(
+                        q.is_finite() && *q >= *lower && *q <= *upper && *speed <= *v,
+                        "step {i}: target or speed exceeds {name} limits"
+                    );
+                }
+            }
+            Step::SetSignal { tag, value } | Step::WaitSignal { tag, value } => {
+                let signal = program
+                    .signals
+                    .get(tag)
+                    .with_context(|| format!("step {i}: unknown signal {tag}"))?;
+                ensure!(
+                    value_type(signal.initial) == value_type(*value),
+                    "step {i}: incompatible value"
+                );
+                if writes_signal {
+                    ensure!(
+                        !program
+                            .cell
+                            .as_ref()
+                            .is_some_and(|c| c.tool.held_tag.as_ref() == Some(tag)
+                                || c.sensors.contains_key(tag)
+                                || c.sensors
+                                    .values()
+                                    .any(|s| s.overflow.as_ref().is_some_and(|o| o.tag == *tag))),
+                        "a physical sensor owns {tag}"
+                    );
+                    ensure!(
+                        signal.direction == Direction::Sensor,
+                        "robot may publish only PLC input signals"
+                    );
+                }
+            }
+            Step::Gripper { closed, workpiece } => {
+                let cell = program
+                    .cell
+                    .as_ref()
+                    .context("gripper command requires a physical tool")?;
+                ensure!(
+                    cell.tool.command_tag.is_none(),
+                    "gripper is owned by a controller signal"
+                );
+                ensure!(
+                    *closed == workpiece.is_some()
+                        && workpiece
+                            .as_ref()
+                            .is_none_or(|name| cell.workpieces.contains_key(name)),
+                    "closing requires an existing workpiece; opening requires no workpiece"
+                );
+            }
+            Step::WaitTicks { ticks } => ensure!(*ticks > 0, "step {i}: expected positive wait"),
+            Step::MoveTo { .. } => unreachable!(),
+        }
+    }
+    Ok(axes.into_keys().map(|name| (name, 0.)).collect())
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Report {
+    completed: bool,
+    #[serde(skip)]
+    conditions: Option<crate::des::conditions::Conditions>,
+    #[serde(skip)]
+    experiment_seed: u64,
+    #[serde(skip)]
+    controller_metadata: Vec<crate::des::ControllerMetadata>,
+    model_sha256: String,
+    program_sha256: String,
+    physics_backend: String,
+    #[serde(default = "unrecorded_version")]
+    physics_version: String,
+    step_ns: u64,
+    controller_versions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    operation_comparisons: Vec<serde_json::Value>,
+    completed_steps: Vec<u64>,
+    samples: Vec<crate::des::Sample>,
+    grasp_events: Vec<serde_json::Value>,
+    contacts: Vec<workcell::Contact>,
+    signals: BTreeMap<String, Value>,
+    signal_changes: Vec<Change>,
+    controller_errors: Vec<(u64, String, String)>,
+    state: State,
+}
+fn unrecorded_version() -> String { "unrecorded".into() }
+
+impl Report {
+    pub fn observations(&self, scene: &str) -> Result<crate::des::ObservationFile> {
+        measure::file(self, scene, self.experiment_seed)
+    }
+    pub fn check_completion(&self) -> Result<()> {
+        if let Some((tick, id, error)) = self.controller_errors.first() {
+            anyhow::bail!("controller {id} failed at tick {tick}: {error}");
+        }
+        ensure!(self.completed, "program horizon reached before completion");
+        Ok(())
+    }
+}
+
+struct Execution {
+    last_realtime_exchange: Option<std::time::Instant>,
+    external: Option<controller::External>,
+    index: usize,
+    entered: u64,
+    velocities: Commands,
+    image: Image,
+    transitions: Vec<u64>,
+    gripper_closed: Option<bool>,
+    grasp_events: Vec<serde_json::Value>,
+    contacts: Vec<workcell::Contact>,
+    held: Option<String>,
+    controllers: softplc::Controllers,
+}
+
+impl Execution {
+    fn scan(&mut self, program: &Program, state: &State) -> Result<()> {
+        let dt = f64::from(program.period_ticks) * STEP_NS as f64 * 1e-9;
+        let next = match &program.steps[self.index] {
+            Step::MoveJoints {
+                positions,
+                speed,
+                acceleration,
+                tolerance,
+            } => {
+                if let Some(external) = &mut self.external {
+                    external.drive(
+                        self.index,
+                        state,
+                        &mut self.velocities,
+                        positions,
+                        *speed,
+                        *acceleration,
+                        *tolerance,
+                        dt,
+                    )?
+                } else {
+                    let mut reached = true;
+                    for (name, target) in positions {
+                        let position = state
+                            .joints
+                            .get(name)
+                            .with_context(|| format!("backend did not return {name}"))?;
+                        let rate = self.velocities.get_mut(name).context("missing drive")?;
+                        let error = target - position;
+                        let desired = if error.abs() <= *tolerance {
+                            0.
+                        } else {
+                            let limit = (2. * acceleration * error.abs())
+                                .sqrt()
+                                .min(*speed)
+                                .min(error.abs() / dt);
+                            limit.copysign(error)
+                        };
+                        let change = acceleration * dt;
+                        *rate += (desired - *rate).clamp(-change, change);
+                        reached &= error.abs() <= *tolerance && rate.abs() <= f64::EPSILON;
+                    }
+                    reached
+                }
+            }
+            Step::SetSignal { tag, value } => {
+                self.image.set(tag, *value)?;
+                true
+            }
+            Step::WaitSignal { tag, value } => self.image.read(tag)? == *value,
+            Step::Gripper { closed, workpiece } => {
+                let sent = self.gripper_closed == Some(*closed);
+                self.gripper_closed = Some(*closed);
+                sent && state.cell.as_ref().is_some_and(|c| c.held == *workpiece)
+            }
+            Step::WaitTicks { ticks } => state.tick - self.entered >= u64::from(*ticks),
+            Step::MoveTo { .. } => unreachable!(),
+        };
+        if next {
+            self.index += 1;
+            self.entered = state.tick;
+            self.transitions.push(state.tick);
+        }
+        Ok(())
+    }
+
+    fn advance(
+        &mut self,
+        program: &Program,
+        world: &mut dyn PhysicsBackend,
+        until: u64,
+    ) -> Result<State> {
+        let tick = self.image.tick;
+        let period = u64::from(program.period_ticks);
+        let next_robot = tick + period - tick % period;
+        let boundary = next_robot.min(self.controllers.next_tick(tick).unwrap_or(u64::MAX));
+        let next = boundary.min(until).min(u64::from(program.horizon_ticks));
+        if let Some(tag) = program
+            .cell
+            .as_ref()
+            .and_then(|c| c.tool.command_tag.as_deref())
+        {
+            let Value::Bool(closed) = self.image.read(tag)? else {
+                anyhow::bail!("tool command is not Boolean")
+            };
+            world.set_gripper(closed)?;
+        } else if let Some(closed) = self.gripper_closed {
+            world.set_gripper(closed)?;
+        }
+        let state = world.advance((next - tick).try_into()?, &self.velocities)?;
+        ensure!(
+            state.tick == next && state.time_ns == next * STEP_NS,
+            "model clock diverged"
+        );
+        // Compute physics during the interval, then deliver I/O no earlier than the next wall-clock boundary.
+        if let Some(last) = &mut self.last_realtime_exchange {
+            let interval = std::time::Duration::from_nanos((next - tick) * STEP_NS);
+            std::thread::sleep(interval.saturating_sub(last.elapsed()));
+            *last = std::time::Instant::now();
+        }
+        self.image.tick = next;
+        if let Some(cell) = &state.cell {
+            self.contacts.extend(cell.contacts.iter().cloned());
+        }
+        if next != boundary {
+            return Ok(state);
+        }
+        if let Some(cell) = &program.cell {
+            let sample = state
+                .cell
+                .as_ref()
+                .context("missing physical workcell observations")?;
+            for (tag, value) in cell.readings(sample) {
+                self.image.set(&tag, Value::Bool(value))?;
+            }
+            if sample.held != self.held {
+                self.grasp_events.push(serde_json::json!({"tick":next,"previous":self.held,"held":sample.held,"positions":sample.positions}));
+                self.held = sample.held.clone();
+            }
+        }
+        if next == next_robot {
+            self.scan(program, &state)?;
+        }
+        self.controllers.exchange(&mut self.image)?;
+        // A late controller response must not compress later intervals on a real device.
+        if let Some(last) = &mut self.last_realtime_exchange {
+            *last = std::time::Instant::now();
+        }
+        Ok(state)
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RobotCell {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<Kind>,
+    pub model: ModelDocument,
+    pub program: serde_json::Value,
+}
+impl RobotCell {
+    pub fn backend(&self) -> Kind {
+        self.backend.unwrap_or_else(|| self.model.default_backend())
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(!self.name.trim().is_empty(), "empty workcell name");
+        self.model.validate()?;
+        let mut program: Program = serde_json::from_value(self.program.clone())?;
+        prepare(&mut program, &self.model)?;
+        if let Some(backend) = self.backend {
+            let name = format!("{backend:?}").to_lowercase();
+            let options = backend::compatibility(&self.model)?;
+            ensure!(
+                options[name.as_str()]["model_compatible"] == true
+                    && (program.cell.is_none() || backend == Kind::Gazebo),
+                "selected backend is incompatible with this cell"
+            );
+        }
+        Ok(())
+    }
+    pub fn read(path: &Path) -> Result<Self> {
+        let source = crate::factory::read(path, crate::factory::Kind::RobotCell)?;
+        Ok(serde_json::from_str(&source)?)
+    }
+}
+/// Pacing applies only to continuous playback. All devices still read the simulation clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Pace {
+    Accelerated,
+    Realtime,
+}
+
+pub struct Runner {
+    program: Program,
+    world: Box<dyn PhysicsBackend>,
+    execution: Execution,
+    state: Option<State>,
+    backend: Kind,
+    model_sha256: String,
+    program_sha256: String,
+    controller_versions: BTreeMap<String, String>,
+}
+impl Runner {
+    pub fn new(doc: &ModelDocument, backend: Kind, definition: &serde_json::Value) -> Result<Self> {
+        Self::with_mode(doc, backend, definition, controller::Mode::Manual)
+    }
+    fn with_mode(
+        doc: &ModelDocument,
+        backend: Kind,
+        definition: &serde_json::Value,
+        mode: controller::Mode,
+    ) -> Result<Self> {
+        let mut program: Program = serde_json::from_value(definition.clone())?;
+        let velocities = prepare(&mut program, doc)?;
+        if backend == Kind::Gazebo {
+            let driven: std::collections::BTreeSet<_> = program
+                .steps
+                .iter()
+                .filter_map(|s| match s {
+                    Step::MoveJoints { positions, .. } => {
+                        Some(positions.keys().map(String::as_str))
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            backend::check_effort(doc, &driven)?;
+        }
+        let registry = softplc::Registry::builtin()?;
+        for cfg in program.controllers.iter().filter(|c| c.active) {
+            let caps = registry.capabilities(&cfg.backend).with_context(|| {
+                format!("{}: unavailable SoftPLC backend {}", cfg.id, cfg.backend)
+            })?;
+            mode.check(&cfg.id, &caps.time)?;
+        }
+        let controllers = softplc::Controllers::create_seeded(
+            &program.controllers,
+            &registry,
+            (1_000_000_000 / STEP_NS) as u32,
+            program.experiment_seed,
+        )?;
+        let mut controller_versions: BTreeMap<String, String> = program
+            .controllers
+            .iter()
+            .filter(|c| c.active)
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    format!(
+                        "{} {}",
+                        c.backend,
+                        registry.version(&c.backend).unwrap_or("unknown")
+                    ),
+                )
+            })
+            .collect();
+        let external = program
+            .robot_controller
+            .as_ref()
+            .map(|s| {
+                controller::External::open(
+                    s,
+                    program.period_ticks,
+                    &velocities,
+                    mode,
+                    program.experiment_seed,
+                    doc,
+                )
+            })
+            .transpose()?;
+        if let Some(c) = &external {
+            controller_versions.insert("robot_controller".into(), c.version.clone());
+        }
+        let world = backend::open_cell(
+            backend,
+            doc,
+            &velocities,
+            program.cell.as_ref(),
+            program.experiment_seed,
+        )?;
+        let image = Image {
+            tick: 0,
+            values: program
+                .signals
+                .iter()
+                .map(|(k, s)| (k.clone(), s.initial))
+                .collect(),
+            changes: vec![],
+            errors: vec![],
+        };
+        let execution = Execution {
+            last_realtime_exchange: (mode == controller::Mode::Realtime).then(std::time::Instant::now),
+            external,
+            index: 0,
+            entered: 0,
+            velocities,
+            image,
+            transitions: vec![],
+            gripper_closed: None,
+            grasp_events: vec![],
+            contacts: vec![],
+            held: None,
+            controllers,
+        };
+        Ok(Self {
+            program,
+            world,
+            execution,
+            state: None,
+            backend,
+            model_sha256: doc.fingerprint()?,
+            program_sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(definition)?)),
+            controller_versions,
+        })
+    }
+    pub fn step(&mut self, ticks: u32) -> Result<()> {
+        ensure!(
+            ticks > 0,
+            "step requires a positive number of physics ticks"
+        );
+        let until = (self.execution.image.tick + u64::from(ticks))
+            .min(u64::from(self.program.horizon_ticks));
+        while self.execution.image.tick < until && self.execution.index < self.program.steps.len() {
+            self.state = Some(
+                self.execution
+                    .advance(&self.program, &mut *self.world, until)?,
+            );
+        }
+        Ok(())
+    }
+    pub fn snapshot(&self) -> serde_json::Value {
+        serde_json::json!({"tick":self.execution.image.tick,"current_step":self.execution.index,"completed":self.execution.index==self.program.steps.len() && self.execution.image.errors.is_empty(),"controller_errors":self.execution.image.errors,
+        "horizon_reached":self.execution.image.tick>=u64::from(self.program.horizon_ticks),"signals":self.execution.image.values,"state":self.state})
+    }
+    pub fn report(self) -> Result<Report> {
+        let physics_version = self.world.version().to_owned();
+        let Self {
+            program,
+            execution,
+            state,
+            backend,
+            model_sha256,
+            program_sha256,
+            controller_versions,
+            ..
+        } = self;
+        let state = state.context("no physics step has run")?;
+        let registry = softplc::Registry::builtin()?;
+        let samples = measure::samples(&program, &execution.image.changes);
+        Ok(Report {
+            conditions: conditions::observe(&program, &execution.image.changes, &execution.contacts, state.tick)?,
+            operation_comparisons: measure::comparison(&program, &samples),
+            samples,
+            controller_metadata: program
+                .controllers
+                .iter()
+                .map(|c| crate::experiment::controller_metadata(c, &registry))
+                .collect::<Result<_>>()?,
+            experiment_seed: program.experiment_seed,
+            completed: execution.index == program.steps.len() && execution.image.errors.is_empty(),
+            completed_steps: execution.transitions,
+            grasp_events: execution.grasp_events,
+            contacts: execution.contacts,
+            step_ns: STEP_NS,
+            state,
+            signals: execution.image.values,
+            controller_errors: execution.image.errors,
+            signal_changes: execution.image.changes,
+            model_sha256,
+            program_sha256,
+            physics_version,
+            physics_backend: format!("{backend:?}").to_lowercase(),
+            controller_versions,
+        })
+    }
+}
+
+pub fn session(cell: &RobotCell, backend: Kind) -> Result<()> {
+    use std::io::{BufRead, Write};
+    #[derive(Deserialize)]
+    #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+    enum Request {
+        State,
+        Step { ticks: u32 },
+        Physics { command: backend::WorldCommand },
+        Checkpoint,
+        Restore { checkpoint: checkpoint::Checkpoint },
+        Run,
+        Reset,
+        Quit,
+    }
+    let mut runner = Runner::new(&cell.model, backend, &cell.program)?;
+    let mut output = std::io::stdout().lock();
+    let send = |out: &mut std::io::StdoutLock<'_>, message: &serde_json::Value| -> Result<()> {
+        serde_json::to_writer(&mut *out, message)?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+        Ok(())
+    };
+    send(&mut output, &runner.snapshot())?;
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        let request: Request = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                send(&mut output, &serde_json::json!({"error":e.to_string()}))?;
+                continue;
+            }
+        };
+        match request {
+            Request::State => {}
+            Request::Checkpoint => {
+                let message = match runner.checkpoint() {
+                    Ok(saved) => {
+                        serde_json::json!({"tick":runner.execution.image.tick,"checkpoint":saved})
+                    }
+                    Err(error) => {
+                        serde_json::json!({"tick":runner.execution.image.tick,"error":format!("{error:#}")})
+                    }
+                };
+                send(&mut output, &message)?;
+                continue;
+            }
+            Request::Restore { checkpoint } => {
+                if let Err(error) = runner.restore_checkpoint(checkpoint) {
+                    send(
+                        &mut output,
+                        &serde_json::json!({"tick":runner.execution.image.tick,"error":format!("{error:#}")}),
+                    )?;
+                    continue;
+                }
+            }
+            Request::Physics { command } => {
+                let tick = runner.execution.image.tick;
+                let response = match runner.world.world_command(command) {
+                    Ok(v) => {
+                        runner.state = runner.world.current_state();
+                        serde_json::json!({"tick":tick,"result":v})
+                    }
+                    Err(e) => serde_json::json!({"tick":tick,"error":format!("{e:#}")}),
+                };
+                send(&mut output, &response)?;
+                continue;
+            }
+            Request::Step { ticks } => runner.step(ticks)?,
+            Request::Run => runner.step(u32::MAX)?,
+            Request::Reset => runner = Runner::new(&cell.model, backend, &cell.program)?,
+            Request::Quit => break,
+        }
+        send(&mut output, &runner.snapshot())?;
+    }
+    Ok(())
+}
+
+pub fn execute(
+    doc: &ModelDocument,
+    backend: Kind,
+    definition: &serde_json::Value,
+) -> Result<Report> {
+    execute_timed(doc, backend, definition, Pace::Accelerated)
+}
+
+pub fn execute_timed(
+    doc: &ModelDocument,
+    backend: Kind,
+    definition: &serde_json::Value,
+    pace: Pace,
+) -> Result<Report> {
+    let mode = match pace {
+        Pace::Realtime => controller::Mode::Realtime,
+        Pace::Accelerated => controller::Mode::Accelerated,
+    };
+    let mut runner = Runner::with_mode(doc, backend, definition, mode)?;
+    runner.step(u32::MAX)?;
+    runner.report()
+}

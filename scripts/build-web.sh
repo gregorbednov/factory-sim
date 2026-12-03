@@ -22,18 +22,18 @@ cargo build --locked --release --lib --target "$wasm_target" --no-default-featur
 mkdir -p -- "$output/app/pkg" "$output/app/production-examples"
 cp -- web/index.html web/site.css web/tokens.css web/base.css "$output/"
 cp -R -- web/assets web/app web/demo web/nixos "$output/"
-cp -- examples/des-assembly.json "$output/app/production-examples/"
-cp -- examples/des-line.json "$output/app/production-examples/example.json"
-cp -- examples/handoff-des.json examples/handoff-scene.json examples/handoff-late-script.json \
-    examples/production-cell.json "$output/app/production-examples/"
+cp -- examples/des-assembly.factory "$output/app/production-examples/"
+cp -- examples/des-line.factory "$output/app/production-examples/example.factory"
+cp -- examples/handoff-des.factory examples/handoff-scene.factory examples/handoff-late-script.factory \
+    examples/production-cell.factory "$output/app/production-examples/"
 wasm-bindgen --target web --no-typescript --out-dir "$output/app/pkg" \
     "$target_dir/$wasm_target/release/factory_sim.wasm"
 
 
 # Keep the JavaScript loader and WASM on the same release across browser caches.
 app="$output/app"
-revision="$(cat web/app/index.html "$app/app.css" "$app/app.js" "$app/production.css" "$app/production.js" "$app/production-worker.js" "$app/engine.js" "$app/route-editor.js" "$app/technology-editor.js" "$app/network-editor.js" \
-    "$app"/production-examples/*.json "$app/pkg/factory_sim.js" "$app/pkg/factory_sim_bg.wasm" | cksum | awk '{print $1}')"
+revision="$(cat web/app/index.html "$app/app.css" "$app/app.js" "$app/production.css" "$app/production.js" "$app/production-worker.js" "$app/optimization.js" "$app/admission.js" "$app/planning-calendar.js" "$app/measurement-review.js" "$app/transfer-review.js" "$app/engine.js" "$app/route-editor.js" "$app/technology-editor.js" "$app/network-editor.js" \
+    "$app"/production-examples/*.factory "$app/pkg/factory_sim.js" "$app/pkg/factory_sim_bg.wasm" | cksum | awk '{print $1}')"
 version="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
 printf '{"revision":"%s","version":"%s"}\n' "$revision" "$version" > "$app/build.json"
 sed -e "s|content=\"development\"|content=\"$version\"|" \

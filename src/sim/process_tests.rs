@@ -226,10 +226,7 @@ fn exchanger_preserves_heat_balance_and_filler_stops_at_dose() -> Result<()> {
     assert!((contents.dirt_mg_l - 20.0).abs() < 1e-6);
     assert_eq!(number(&simulation.tags, "filler", "flow_l_s"), 0.0);
     assert!(flag(&simulation.tags, "filler", "dose_done"));
-    assert!(
-        (simulation.world.colliders[simulation.parcels["bottle"].collider].mass() - 0.145).abs()
-            < 1e-6
-    );
+    assert!((simulation.world.mass(simulation.parcels["bottle"].collider) - 0.145).abs() < 1e-6);
     Ok(())
 }
 

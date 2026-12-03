@@ -27,7 +27,7 @@ function nextId(prefix, values) {
   return prefix + "-" + i;
 }
 
-export function renderTechnology({block, graph, stand, state, apply, refresh, passages, presets, sceneParts, materialize, canMaterialize, element, button, row, field, input, select, form}) {
+export function renderTechnology({block, graph, stand, state, apply, refresh, passages, presets, calendarStart, sceneParts, materialize, canMaterialize, element, button, row, field, input, select, form}) {
   if (!graph) {
     block.append(element("p", "Постройте путь от источников до потребителей. DES рассчитает поток по соединённым портам."),
       button("Создать технологическую схему", () => apply({kind: "start"})));
@@ -193,8 +193,8 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     if (state.draft?.id !== node.id) state.draft = structuredClone(node);
     refresh();
   }
-  function operationButton(operation) {
-    const control = button(operationLabel(operation), () => openOperation(operation));
+  function operationButton(operation, node) {
+    const control = button(operationLabel({...operation, ...node.operation_settings?.[operation.id]}), () => openOperation(operation));
     control.className = "operation-properties";
     control.title = "Открыть свойства операции · "+operation.name;
     return control;
@@ -253,7 +253,7 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     for (const assignment of assignments) {
       const operation=graph.system.operations.find(op=>op.id===assignment.operation);
       if (operation) {
-        const control = operationButton(operation);
+        const control = operationButton(operation,node);
         control.classList.add("technology-assignment-row");
         card.append(control);
       }
@@ -298,8 +298,79 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   };
   const number = (label, object, key, min, max) => value(label,object[key],v => { object[key] = v; },{type:"number",min,max});
   const name = value("Название узла",node.name,v => { node.name = v; });
-  props.append(node.kind === "source" ? row(name,number("Число выпусков",node,"releases",1,100000),number("Интервал выпуска, мс",node,"interval_ms",0))
+  props.append(!graph.system && node.kind === "source" ? row(name,number("Число выпусков",node,"releases",1,100000),number("Интервал выпуска, мс",node,"interval_ms",0))
     : row(name));
+  if (graph.system && node.kind === "source") {
+    const mode = select(node.supply ? "lots" : "unlimited", [["unlimited","Неограниченный запас"],["lots","Поставки партиями"]]);
+    mode.onchange = () => {
+      node.supply = mode.value === "lots" ? {quantity:10, period_ms:1000, delay_probability:0, mean_delay_ms:1000} : null;
+      refresh();
+    };
+    props.append(field("Снабжение заготовками",mode));
+    const s = node.supply;
+    if (s) props.append(row(number("Заготовок в поставке, шт.",s,"quantity",1,100000),
+      number("Период поставок, мс",s,"period_ms",1,Number.MAX_SAFE_INTEGER)),
+      element("strong","Задержки поставок"),row(value("Вероятность задержки, %",s.delay_probability / 100,
+        v=>{s.delay_probability=Math.round(v*100);},{type:"number",min:0,max:100,step:0.01}),
+        number("Средняя задержка при опоздании, мс",s,"mean_delay_ms",1,Number.MAX_SAFE_INTEGER)));
+  }
+  if (node.kind === "machine") {
+    const calendar = node.maintenance ??= [];
+    props.append(element("strong", "Плановое обслуживание"), element("small", "Начало сценария · " + calendarStart.replace("T", " ")));
+    // Treat the project's local clock as a wall clock, independent of browser time zone and DST.
+    const epoch = Date.parse(calendarStart + "Z");
+    const dateField = (label, window, key) => {
+      const date = new Date(epoch + window[key]);
+      if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() > 9999) {
+        return number(label + ", мс", window, key, 0, Number.MAX_SAFE_INTEGER);
+      }
+      const box = input(date.toISOString().slice(0, -1), "datetime-local");
+      box.step = "0.001";
+      box.min = new Date(epoch).toISOString().slice(0, -1);
+      box.addEventListener("input", () => { window[key] = box.valueAsNumber - epoch; });
+      return field(label, box);
+    };
+    for (const [index, window] of calendar.entries()) {
+      const end = dateField("Конец ТО", window, "end_ms");
+      end.querySelector("input").dataset.maintenanceEnd = "";
+      props.append(row(dateField("Начало ТО", window, "start_ms"), end,
+        button("Удалить интервал", () => {calendar.splice(index, 1); refresh();})));
+    }
+    props.append(button("Добавить интервал", () => {
+      const start = Math.min(Number.MAX_SAFE_INTEGER - 1, Math.max(0, ...calendar.map(w => w.end_ms)));
+      calendar.push({start_ms: start, end_ms: Math.min(start + 1000, Number.MAX_SAFE_INTEGER)});
+      refresh();
+    }));
+    const failures = input("", "checkbox");
+    failures.checked = Boolean(node.reliability);
+    failures.onchange = () => {
+      node.reliability = failures.checked ? {mtbf_ms:3600000, repair_ms:60000} : null;
+      refresh();
+    };
+    props.append(field("Отказы, требующие ремонта", failures));
+    if (node.reliability) props.append(element("small", "Наработка учитывает только время обработки. После ремонта операция продолжается."), row(
+      value("Средняя наработка на отказ, ч",node.reliability.mtbf_ms/3600000,v=>{node.reliability.mtbf_ms=Math.round(v*3600000);},{type:"number",min:1/3600000,step:"any"}),
+      value("Длительность ремонта, мин",node.reliability.repair_ms/60000,v=>{node.reliability.repair_ms=Math.round(v*60000);},{type:"number",min:1/60000,step:"any"})));
+  }
+  if (graph.system && ["machine","assembly"].includes(node.kind)) {
+    const setup=select(node.work?.setup??"none",[["none","Без переналадки"],["manual","Ручная"],["automatic","Автоматическая"]]);
+    const work=()=>node.work??={area:"shop",requires_operator:false,setup:"none",setup_ms:60000,setup_role:"operator",initial_operation:"",maintenance_calendar:""};
+    setup.onchange=()=>{work().setup=setup.value;refresh();};
+    const operator=input("","checkbox");operator.checked=Boolean(node.work?.requires_operator);operator.onchange=()=>{work().requires_operator=operator.checked;};
+    props.append(element("strong","Персонал и переналадка"),field("Оператор нужен во время обработки",operator),
+      value("Участок",node.work?.area??"shop",v=>{work().area=v;}),field("Переналадка",setup));
+    if(setup.value!=="none"){
+      const ops=graph.system.assignments.filter(a=>a.equipment===node.id).map(a=>[a.operation,graph.system.operations.find(o=>o.id===a.operation)?.name??a.operation]);
+      const initial=select(node.work?.initial_operation??"",[["","Станок не настроен"],...ops]);initial.onchange=()=>{work().initial_operation=initial.value;};
+      props.append(row(value("Время переналадки, мин",(node.work?.setup_ms??60000)/60000,v=>{work().setup_ms=Math.round(v*60000);},{type:"number",min:0.000017,step:"any"}),field("Начальная операция",initial)));
+    }
+    if(setup.value==="manual"){
+      const who=select(node.work?.setup_role??"operator",[["operator","Оператор"],["technician","Наладчик"]]);who.onchange=()=>{work().setup_role=who.value;};
+      props.append(field("Кто выполняет",who));
+    }
+    const maintenance=select(node.work?.maintenance_calendar??"",[["","Только разовые окна"],...Object.keys(graph.workplace?.clock?.calendars??{})]);
+    maintenance.onchange=()=>{work().maintenance_calendar=maintenance.value;};props.append(field("Календарь повторяющегося ТО",maintenance));
+  }
   if (node.kind === "buffer") {
     const mode = select(node.capacity_mode ?? "percent", [["slots","В штуках"],["percent","В процентах"]]);
     mode.addEventListener("change", () => { node.capacity_mode = mode.value; refresh(); });
@@ -356,11 +427,33 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
       refresh();
     }));
   }
-  actions.append(button("Сохранить узел", () => apply({kind: "save",node})));
+  const saveNode = () => {
+    for (const box of props.querySelectorAll("input")) {
+      if (!box.reportValidity()) return;
+    }
+    if (node.kind === "machine") {
+      const invalid = node.maintenance.findIndex(w => !Number.isSafeInteger(w.start_ms) || !Number.isSafeInteger(w.end_ms) || w.end_ms <= w.start_ms);
+      if (invalid !== -1) {
+        const end = props.querySelectorAll("[data-maintenance-end]")[invalid];
+        end.setCustomValidity("Конец ТО должен быть позже начала.");
+        end.reportValidity();
+        end.setCustomValidity("");
+        return;
+      }
+    }
+    apply({kind: "save",node});
+  };
+  actions.append(button("Сохранить узел",saveNode));
   props.append(actions);
   for (const link of graph.links.filter(link => link.from.node === node.id || link.to.node === node.id)) {
     const label = end => graph.system ? nodeById(end.node).name : nodeById(end.node).name + " · " + portLabel(portById(nodeById(end.node),end.port));
-    props.append(row(element("span", label(link.from) + " → " + label(link.to)),button("Разъединить", () => apply({kind:"disconnect",link}))));
+    const endpoints = label(link.from) + " → " + label(link.to);
+    const remove = button("×", () => apply({kind:"disconnect",link}));
+    remove.title = "Удалить связь · " + endpoints;
+    remove.setAttribute("aria-label", remove.title);
+    const connection = element("div", "", "equipment-connection");
+    connection.append(remove, element("span", endpoints));
+    props.append(connection);
   }
   if (graph.system && ["machine","assembly"].includes(node.kind)) {
     const menu=element("details","","equipment-operations-menu");
@@ -373,8 +466,28 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
         remove.title="Снять назначение · "+op.name;
         remove.setAttribute("aria-label",remove.title);
         const assigned=element("div","","equipment-assignment");
-        assigned.append(remove,operationButton(op));
+        assigned.append(remove,operationButton(op,node));
         props.append(assigned);
+        const local = element("details");
+        local.append(element("summary","Параметры на этом оборудовании"));
+        for (const [key, label, scale] of [["duration_ms","Длительность, мс",1],["scrap","Брак, %",100]]) {
+          const current = node.operation_settings?.[op.id]?.[key];
+          const box = input(current == null ? "" : current/scale, "number");
+          box.placeholder = String((op[key] ?? 0)/scale);
+          box.min = key === "scrap" ? 0 : 1;
+          box.max = key === "scrap" ? 100 : Number.MAX_SAFE_INTEGER;
+          box.step = 1/scale;
+          box.oninput = () => {
+            node.operation_settings ??= {};
+            const settings = node.operation_settings[op.id] ??= {};
+            if (box.value === "") delete settings[key];
+            else settings[key] = Math.round(box.valueAsNumber*scale);
+            if (!Object.keys(settings).length) delete node.operation_settings[op.id];
+          };
+          local.append(field(label,box));
+        }
+        local.append(element("small","Пустое поле берёт значение из каталога."),button("Сохранить узел",saveNode));
+        props.append(local);
       } else {
         choices.append(button(operationLabel(op),()=>assign(op,true)));
       }

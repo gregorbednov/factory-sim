@@ -17,6 +17,141 @@ impl Language {
         }
 
         match label {
+            "Unsuccessful replications" => "Неуспешные прогоны",
+            "Review measurements including unsuccessful runs in DES" => "Открыть замеры в DES, включая неуспешные прогоны",
+            "Review measurements in DES" => "Открыть замеры в DES",
+            "Tick" => "Такт",
+            "Configured fault conflicts with the new range" => "Настроенный отказ несовместим с новым диапазоном",
+            "Replay fault conflicts with the new range" => "Отказ в записи повтора несовместим с новым диапазоном",
+            "Controllers disabled after binding removal" => "Контроллеры отключены после удаления привязок",
+            "Disabled controllers" => "Отключённые контроллеры",
+            "Replication" => "Репликация",
+            "Completed" => "Завершено",
+            "Task success" => "Доля успешных заданий",
+            "Mean wait, ticks" => "Среднее ожидание, такты",
+            "Good output per hour" => "Годных изделий в час",
+            "Replications" => "Репликации",
+            "Embedded controllers" => "Встроенные контроллеры",
+            "Add embedded controller" => "Добавить встроенный ПЛК",
+            "Remove controller" => "Удалить контроллер",
+            "Period, ticks" => "Период, такты",
+            "Backend" => "Бэкенд",
+            "Load program" => "Загрузить программу",
+            "Remove binding" => "Удалить привязку",
+            "Add binding" => "Добавить привязку",
+            "Commissioning series" => "Серия виртуальной наладки",
+            "Worker threads" => "Рабочие потоки",
+            "Initial seed" => "Начальный seed",
+            "Scenario JSON" => "Сценарий JSON",
+            "Compare controllers from project" => "Сравнить с ПЛК из проекта",
+            "Open replay stand" => "Открыть повтор на стенде",
+            "Export replay project" => "Сохранить стенд для повтора",
+
+            "Prioritize deadlines" => "Приоритет по срокам",
+            "Release order" => "В порядке выпуска",
+            "Target load share" => "Целевая доля назначений",
+            "Joint reserve and scheduling" => "Совместный подбор резерва и расписания",
+            "Search budget (policies)" => "Бюджет поиска, вариантов",
+            "Find schedule" => "Подобрать расписание",
+            "Use one order directly, or add rows for a portfolio." => {
+                "Для одного заказа достаточно выбрать выход, количество и срок. Для портфеля добавьте строки заказов."
+            }
+            "Conflicting equipment definitions" => "Различается содержимое пакетов одной версии",
+            "Add order" => "Добавить заказ",
+            "DES verification series" => "Контрольная серия DES",
+            "Route output" => "Выход техкарты",
+            "Extra kits" => "Резерв комплектов",
+            "Portfolio" => "Портфель заказов",
+            "Proven minimum" => "Доказанный минимум",
+            "Exact probability" => "Точная вероятность",
+            "Reserve lower bound" => "Нижняя граница резерва",
+            "Gap" => "Разрыв",
+            "Kits" => "компл.",
+            "Accepted on time" => "Принято в срок в среднем",
+            "All orders on time" => "Весь портфель в срок",
+            "Applied portfolio schedule" => "Применено расписание портфеля заказов",
+            "Remove portfolio schedule" => "Снять расписание",
+            "Find minimum reserve" => "Подобрать минимальный резерв",
+            "Blanks" => "заготовок",
+            "Find reserve" => "Подобрать резерв",
+            "Blanks to prepare" => "Подготовить заготовок",
+            "Extra blanks" => "Резерв",
+            "Increase the batch one cycle at a time until reliability is independently confirmed." => {
+                "Размер партии увеличивается по одному циклу до независимого подтверждения надёжности."
+            }
+            "Smallest batch confirmed among the tested variants. The lower bound accounts for repeated checks." => {
+                "Наименьшая партия, подтвердившая порог среди проверенных вариантов. Нижняя граница учитывает повторные проверки."
+            }
+            "Lowest scrap probability" => "По наименьшей вероятности брака",
+            "Completed trials" => "Выполнено прогонов",
+            "Fast and precise machines" => "Быстрый и точный станки",
+            "Compare two strategies for 8 good parts in 1100 ms" => {
+                "Две стратегии выпуска 8 годных деталей за 1100 мс"
+            }
+            "Verification settings applied" => {
+                "Параметры проверочной серии перенесены в обычный расчёт"
+            }
+            "Check route output and cycle limit." => "Проверьте выход техкарты и лимит циклов.",
+            "Deadline" => "Срок",
+            "No training variant reached the required bound. The most reliable variant was checked." => {
+                "При подборе ни один вариант не достиг требуемой нижней границы. Проверен вариант с наибольшей вероятностью."
+            }
+            "Mean final source stock" => "Остаток у источника в среднем",
+            "Machine totals include all routes. Utilization is measured over the whole deadline." => {
+                "Загрузка учитывает все техкарты за весь заданный срок."
+            }
+            "Time without processing" => "Без обработки",
+            "Shortest queue" => "По длине очереди",
+            "Earliest finish" => "По времени завершения",
+            "Time per good unit" => "По времени на годное изделие",
+            "Settings on this machine" => "Параметры на этом оборудовании",
+            "Override operation time" => "Своя длительность операции",
+            "Override scrap probability" => "Своя вероятность брака",
+            "Unchecked fields use the operation catalog." => {
+                "Остальные значения берутся из каталога."
+            }
+            "Optimize production plan" => "Оптимизация производственного плана",
+            "Reset optimized settings" => "Сбросить параметры оптимизации",
+            "Advance batch" => "Партия с резервом",
+            "Replace losses" => "Восполнение потерь",
+            "Cycle limit" => "Лимит циклов",
+            "Deadline, ms" => "Срок выполнения, мс",
+            "One cycle requests a full set of blanks for the route." => {
+                "Один цикл запрашивает полный комплект заготовок по техкарте."
+            }
+            "Minimum blanks at required reliability" => "Минимум заготовок при заданной надёжности",
+            "Maximum chance of meeting the plan" => "Максимальная вероятность выполнения плана",
+            "Required probability, %" => "Требуемая вероятность, %",
+            "Trials per candidate" => "Испытаний на вариант",
+            "Independent verification trials" => "Испытаний для независимой проверки",
+            "Test every batch size" => "Перебрать все размеры партии",
+            "Up to this many trials:" => "Верхняя оценка числа прогонов",
+            "Quick search refines the most promising batch sizes." => {
+                "Быстрый поиск уточняет размер партии вокруг лучшего варианта."
+            }
+            "Compare production plans" => "Сравнить варианты",
+            "Independent verification" => "Независимая проверка",
+            "Lower 95% bound" => "Нижняя 95%-я граница",
+            "Threshold" => "Порог",
+            "Required reliability confirmed" => "Требуемая надёжность подтверждена",
+            "Required reliability unconfirmed" => "Требуемая надёжность не подтверждена",
+            "Mean blanks" => "Заготовок в среднем",
+            "Cycles" => "Циклы",
+            "P90 time to target in successful trials" => {
+                "P90 времени достижения плана в успешных испытаниях"
+            }
+            "Material and machine use" => "Расход материалов и загрузка оборудования",
+            "Utilization" => "Загрузка",
+            "Completed operations" => "Завершено операций",
+            "Mean starts" => "Запусков в среднем",
+            "Compared variants" => "Сравнение вариантов",
+            "Lower bound" => "Нижняя граница",
+            "Apply to DES calculation" => "Применить к обычному расчёту",
+            "Model changed since comparison" => "После сравнения модель изменилась",
+            "Save comparison" => "Сохранить сравнение",
+            "Experiment interrupted" => "Расчёт прерван",
+            "Cancelled" => "Отменено",
+
             "Instructor mode" => "Режим преподавателя",
             "Hide when reopening this project" => "Скрывать при следующем открытии проекта",
             "Fault settings" => "Настройки отказов",
@@ -36,6 +171,73 @@ impl Language {
             "Active ticks in each period" => "Тактов подмены за период",
             "Apply fault" => "Применить отказ",
             "Clear fault" => "Снять отказ",
+            "Scenario start" => "Начало сценария",
+            "Window start" => "Начало ТО",
+            "Window end" => "Конец ТО",
+            "Planned maintenance" => "Плановое обслуживание",
+            "Remove interval" => "Удалить интервал",
+            "Add interval" => "Добавить интервал",
+            "Failures use operating time; work resumes after repair." => {
+                "Наработка учитывает только время обработки. После ремонта операция продолжается."
+            }
+            "Failures requiring repair" => "Отказы, требующие ремонта",
+            "Mean operating time to failure, ms" => "Средняя наработка на отказ, мс",
+            "Repair duration, ms" => "Длительность ремонта, мс",
+            "Monte Carlo trials" => "Испытания Монте-Карло",
+            "All attempts completed" => "Все попытки завершены",
+            "Good output target reached" => "Достигнут план годных",
+            "Select route" => "Выберите техкарту",
+            "The batch is set before the trial. Only good output counts toward the target." => {
+                "Размер партии задаётся до испытания. План считается по годным изделиям."
+            }
+            "Replace lost output in whole cycles within the time limit. Count units already in process toward the target." => {
+                "Потери восполняются целыми циклами до конца заданного времени. Изделия в работе входят в расчёт потребности."
+            }
+            "Consumer order schedules" => "По заказам потребителей",
+            "Blank supply" => "Снабжение заготовками",
+            "Unlimited stock" => "Неограниченный запас",
+            "Periodic lots" => "Поставки партиями",
+            "Blanks per delivery" => "Заготовок в поставке, шт.",
+            "Supply period, ms" => "Период поставок, мс",
+            "Delivery delays" => "Задержки поставок",
+            "Chance of delay, %" => "Вероятность задержки, %",
+            "Mean delay when late, ms" => "Средняя задержка при опоздании, мс",
+            "supply_arrived" => "Партия заготовок поступила",
+            "supply_delayed" => "Поставка задержана",
+            "Deliveries received" => "Поступило партий",
+            "Delayed deliveries" => "Задержано поставок",
+            "Blanks in stock" => "Заготовок в запасе",
+            "Batch with advance reserve" => "Партия с резервом",
+            "Produce until good output target" => "До заданного числа годных",
+            "Production mode" => "Режим выпуска",
+            "Reserve calculation" => "Расчёт резерва",
+            "Percent of expected excess" => "От расчётного излишка",
+            "Percent of target" => "От плана",
+            "Planned batch including reserve" => "Размер партии с резервом",
+            "Production quantity, pcs" => "План годных изделий, шт.",
+            "Units launched" => "Запущено, шт.",
+            "Lost output" => "Потери выпуска, шт.",
+            "Mean good output on planned route" => {
+                "Годные по плановой техкарте, среднее (мин–макс)"
+            }
+            "Planned route" => "Плановая техкарта",
+            "DES experiment duration, ms" => "Длительность DES-эксперимента, мс",
+            "Trials" => "Испытаний",
+            "Set DES duration" => {
+                "Введите длительность в миллисекундах, чтобы ограничить время прогона"
+            }
+            "DES experiment" => "Параметры DES-эксперимента",
+            "Until completion" => "До завершения",
+            "Start new DES run" => "Запустить новый расчёт",
+            "Queued" => "В очереди",
+            "Good output target" => "План годных изделий, шт.",
+            "Mean good output" => "Годные, среднее (мин–макс)",
+            "Mean scrap" => "Брак, среднее",
+            "Mean failures" => "Отказы, среднее",
+            "Mean trial duration" => "Средняя длительность",
+            "Target reached" => "Выполнен план",
+            "First trial and event journal" => "Первое испытание и журнал событий",
+            "Failures" => "Отказы",
             "Update available" => "Доступно обновление",
             "Installed version" => "Установлена версия",
             "What’s new" => "Что нового",
@@ -231,6 +433,7 @@ impl Language {
                 "Перетяните выход на вход или щёлкните их по очереди. Для перемещения потяните за карточку."
             }
             "Linked stand equipment is unavailable" => "Привязанный объект стенда недоступен",
+            "Remove equipment link" => "Удалить связь",
             "Source releases" => "Выпусков из источника",
             "Release interval, ms" => "Интервал выпуска, мс",
             "Add operation" => "Добавить операцию",
@@ -495,6 +698,10 @@ impl Language {
             "delivered_to_inventory" => "Компонент поступил",
             "component_consumed" => "Компонент списан",
             "material_accepted" => "Принято узлом",
+            "maintenance_started" => "Начало ТО",
+            "maintenance_finished" => "Завершение ТО",
+            "machine_failed" => "Отказ центра",
+            "repair_finished" => "Ремонт завершён",
             "operation_started" => "Обработка началась",
             "operation_completed" => "Обработка завершена",
             "ready_for_transfer" => "Готово к передаче",
@@ -596,6 +803,8 @@ impl Language {
             }
             "+ Add" => "+ Добавить",
             "Equipment" => "Оборудование",
+            "Add equipment to the project?" => "Добавить оборудование в проект?",
+            "Add equipment" => "Добавить оборудование",
             "Stations and staff" => "Станции и персонал",
             "Products" => "Изделия",
             "Import equipment…" => "Импорт оборудования…",

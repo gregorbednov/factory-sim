@@ -2,6 +2,7 @@
 
 mod des;
 mod exchange;
+mod factory;
 mod experiment;
 mod history;
 
@@ -28,6 +29,7 @@ mod project;
 #[path = "studio/render.rs"]
 mod render;
 mod sim;
+mod softplc;
 #[path = "studio/snap.rs"]
 mod snap;
 #[path = "studio/viewport.rs"]
@@ -144,6 +146,7 @@ struct Demo {
     show_fault_settings: bool,
     tag_rename: Option<inspector::TagRename>,
     tag_error: Option<String>,
+    equipment_edit_notice: Option<String>,
     snapshot: Snapshot,
     context: Context,
     last_frame: Option<f64>,
@@ -180,6 +183,7 @@ impl Demo {
             show_fault_settings: !view.hide_fault_settings,
             tag_rename: None,
             tag_error: None,
+            equipment_edit_notice: None,
             context: Context::default(),
             last_frame: None,
             pending_ticks: 0.0,
@@ -246,17 +250,19 @@ impl Demo {
         self.context.request_repaint();
     }
 
-    fn place(&mut self, entry: library::Entry, at: Option<[f32; 2]>) -> String {
+    fn place(&mut self, entry: library::Entry, at: Option<snap::Placement>) -> anyhow::Result<String> {
         let project = self.edit();
         let (serial, id) = (1..)
             .map(|serial| (serial, format!("part-{serial}")))
             .find(|(_, id)| !project.part_id_reserved(id))
             .unwrap();
-        let y = entry.height(project);
-        let [x, z] = at.unwrap_or([
+        let default_position = [
             (serial % 5) as f32 * 2.0 - 4.0,
+            entry.height(project),
             -3.0 - (serial / 5) as f32 * 2.0,
-        ]);
+        ];
+        let (position, yaw) =
+            at.map_or((default_position, 0.0), |at| (at.position.to_array(), at.yaw));
         // The demo has no live controller, so newly placed powered equipment gets
         // a local start command. An exported project retains the same commands.
         let command = match entry.kind {
@@ -272,6 +278,14 @@ impl Demo {
             } => Some("forward"),
             _ => None,
         };
+        if let Some(package) = &entry.package {
+            package.place(project, id.clone(), position, yaw)?;
+            project.parts.last_mut().unwrap().name = entry.name;
+            if entry.builtin && let Some(command) = command {
+                project.initial_commands.insert(format!("{id}.{command}"), Value::Bool(true));
+            }
+            return Ok(id);
+        }
         if let Some(command) = command {
             project
                 .initial_commands
@@ -280,13 +294,13 @@ impl Demo {
         project.parts.push(Part {
             id: id.clone(),
             name: entry.name,
-            position: [x, y, z],
-            yaw: 0.0,
+            position,
+            yaw,
             product: entry.product,
             accumulator_capacity: None,
             kind: entry.kind,
         });
-        id
+        Ok(id)
     }
 
     fn panel_index(&self) -> usize {
@@ -348,11 +362,24 @@ impl Demo {
         !self.show_process_diagram && !self.sim.running && self.selection.is_some()
     }
 
+    fn remove_equipment(&mut self, id: &str) {
+        if let Some(disabled) = self.edit().remove_part_with_report(id) {
+            self.report_disabled_controllers(disabled);
+        }
+    }
+
+    fn report_disabled_controllers(&mut self, disabled: Vec<String>) {
+        if !disabled.is_empty() {
+            let label = Language::Russian.text("Controllers disabled after binding removal");
+            self.equipment_edit_notice = Some(format!("{label} · {}", disabled.join(", ")));
+        }
+    }
+
     fn remove_selection(&mut self) {
         if self.can_remove_selection()
             && let Some(id) = self.selection.take()
         {
-            self.edit().remove_part(&id);
+            self.remove_equipment(&id);
             self.context.request_repaint();
         }
     }
@@ -571,7 +598,21 @@ impl Demo {
             }
         }
         if let Some((index, part)) = changed {
-            self.edit().replace_part(index, part);
+            let fresh = self.draft.is_none();
+            let draft = self.draft.get_or_insert_with(|| self.sim.project.clone());
+            match draft.replace_part(index, part) {
+                Ok((_, disabled)) => {
+                    self.mark_scene_changed();
+                    self.equipment_edit_notice = None;
+                    self.report_disabled_controllers(disabled);
+                }
+                Err(error) => {
+                    if fresh {
+                        self.draft = None;
+                    }
+                    self.equipment_edit_notice = Some(Language::Russian.error(&error.to_string()));
+                }
+            }
             ui.ctx().request_repaint();
         }
         if let Some(pipes) = pipes {
@@ -605,7 +646,7 @@ impl Demo {
             self.selection = selection;
         }
         if let Some(id) = remove {
-            self.edit().remove_part(&id);
+            self.remove_equipment(&id);
             if self.selection.as_deref() == Some(&id) {
                 self.selection = None;
             }
@@ -629,7 +670,16 @@ impl Demo {
         let due = (self.pending_ticks.floor() as u32).min(64);
         self.pending_ticks -= f64::from(due);
         for _ in 0..due {
-            self.sim.step();
+            if let Err(error) = self.sim.controlled_step() {
+                self.sim.running = false;
+                self.sim
+                    .drivers
+                    .insert("SoftPLC".into(), format!("{error:#}"));
+                break;
+            }
+            if !self.sim.running {
+                break;
+            }
         }
         if due > 0 {
             self.snapshot = self.sim.snapshot();
@@ -654,9 +704,11 @@ impl WebApp {
         let mut demo = self.demo.borrow_mut();
         if running {
             demo.apply_draft().map_err(js_error)?;
+            demo.sim.start_playback().map_err(js_error)?;
             demo.library = None;
+        } else {
+            demo.sim.running = false;
         }
-        demo.sim.running = running;
         demo.last_frame = None;
         demo.refresh();
         Ok(())
@@ -669,7 +721,9 @@ impl WebApp {
         }
         demo.apply_draft().map_err(js_error)?;
         demo.last_frame = None;
-        demo.sim.step();
+        if demo.sim.steps_available(1) != 0 {
+            demo.sim.controlled_step().map_err(js_error)?;
+        }
         demo.refresh();
         Ok(())
     }
@@ -886,7 +940,7 @@ impl WebApp {
             ));
         }
         let package =
-            project::equipment_package::EquipmentPackage::parse(bytes).map_err(js_error)?;
+            project::equipment_package::EquipmentPackage::from_factory(bytes).map_err(js_error)?;
         let (project, id) = package.place_in_scene(demo.project()).map_err(js_error)?;
         *demo.edit() = project;
         demo.selection = Some(id);
@@ -928,7 +982,7 @@ impl WebApp {
         demo.edit()
             .products
             .insert(entry.product.clone().unwrap(), model);
-        demo.selection = Some(demo.place(entry, None));
+        demo.selection = Some(demo.place(entry, None).map_err(js_error)?);
         demo.library = None;
         demo.context.request_repaint();
         Ok(())
@@ -1164,6 +1218,7 @@ impl WebApp {
         demo.selection = None;
         demo.show_tags = false;
         demo.tag_error = None;
+        demo.equipment_edit_notice = None;
         demo.tag_rename = None;
         demo.last_frame = None;
         demo.pending_ticks = 0.0;
@@ -1220,6 +1275,13 @@ impl eframe::App for WebStudio {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
+                if let Some(message) = &demo.equipment_edit_notice {
+                    let dismissed = ui.horizontal(|ui| {
+                        ui.label(message);
+                        ui.small_button("×").clicked()
+                    }).inner;
+                    if dismissed { demo.equipment_edit_notice = None; }
+                }
                 if demo.show_process_diagram {
                     for tool in std::mem::take(&mut demo.diagram_tools) {
                         process.command(tool);
@@ -1311,7 +1373,10 @@ impl eframe::App for WebStudio {
             }
         }
         if let Some((entry, at)) = placed {
-            demo.selection = Some(demo.place(entry, at));
+            match demo.place(entry, at) {
+                Ok(id) => demo.selection = Some(id),
+                Err(error) => demo.tag_error = Some(error.to_string()),
+            }
             ui.ctx().request_repaint();
         }
 
@@ -1361,7 +1426,7 @@ impl eframe::App for WebStudio {
 }
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
-    JsValue::from_str(&error.to_string())
+    JsValue::from_str(&format!("{error:#}"))
 }
 
 #[wasm_bindgen]
@@ -1433,14 +1498,91 @@ pub async fn start_app(
 }
 
 #[wasm_bindgen]
+pub fn check_admission(json:&str,request:&str,progress:js_sys::Function)->Result<String,JsValue>{
+    let model=des::Scenario::parse(json).map_err(js_error)?;
+    let q=serde_json::from_str(request).map_err(js_error)?;
+    let mut clock=0.;
+    let rows=des::admission::check(&model,&q,||{let now=js_sys::Date::now();if now-clock>200.{let _=progress.call0(&JsValue::NULL);clock=now;}Ok(())}).map_err(js_error)?;
+    serde_json::to_string(&rows).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn accept_admission(json:&str,replay:&str)->Result<String,JsValue>{
+    des::admission::accept(&des::Scenario::parse(json).map_err(js_error)?,replay).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn planning_variant(json:&str,name:&str,create:bool)->Result<String,JsValue>{
+    let mut s=des::Editor::parse(json).map_err(js_error)?.scenario;
+    des::admission::variant(&mut s,name,create).map_err(js_error)?;
+    serde_json::to_string_pretty(&s).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn save_planning_calendar(json:&str,data:&str,windows:&str)->Result<String,JsValue>{
+    let mut s=des::Editor::parse(json).map_err(js_error)?.scenario;
+    let place:des::technology::workforce::Workplace=serde_json::from_str(data).map_err(js_error)?;
+    let dates:std::collections::BTreeMap<String,Vec<des::technology::Maintenance>>=serde_json::from_str(windows).map_err(js_error)?;
+    let graph=s.technology.as_mut().ok_or_else(||JsValue::from_str("Нужна технологическая система"))?;
+    s.planning_origin=Some(place.start());graph.workplace=Some(place);
+    for n in &mut graph.nodes{if let Some(w)=dates.get(&n.id){n.maintenance=w.clone();}}
+    des::technology::workforce::validate(graph).map_err(js_error)?;
+    for n in &graph.nodes{if n.maintenance.iter().any(|w|w.end_ms<=w.start_ms || w.end_ms>des::MAX_TIME){return Err(JsValue::from_str("Окончание ТО должно быть после начала"));}}
+    serde_json::to_string_pretty(&s).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn planning_staff(json:&str,scene:&str)->Result<String,JsValue>{
+    let mut s=des::Editor::parse(json).map_err(js_error)?.scenario;
+    let p:Project=serde_json::from_str(scene).map_err(js_error)?;
+    let origin=s.planning_origin.or_else(||s.technology.as_ref()?.workplace.as_ref()?.clock.start).unwrap_or_else(||p.production.clock(0).unwrap());
+    s.planning_origin=Some(origin);
+    let graph=s.technology.as_mut().ok_or_else(||JsValue::from_str("Нужна технологическая система"))?;
+    des::admission::import_staff(graph,&p);
+    graph.workplace.as_mut().unwrap().clock.start=Some(origin);
+    serde_json::to_string_pretty(&s).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn optimize_des(
+    json: &str,
+    config: &str,
+    progress: js_sys::Function,
+) -> Result<String, JsValue> {
+    let model = serde_json::from_str(json).map_err(js_error)?;
+    let cfg = serde_json::from_str(config).map_err(js_error)?;
+    let mut last = 0.0;
+    let report = des::optimization::run(&model, cfg, |n, total| {
+        let now = js_sys::Date::now();
+        if n == 0 || n == total || now - last >= 100.0 {
+            let _ = progress.call2(
+                &JsValue::NULL,
+                &JsValue::from(n as f64),
+                &JsValue::from(total as f64),
+            );
+            last = now;
+        }
+        Ok(())
+    })
+    .map_err(js_error)?;
+    // Pass the replay as text so a browser round-trip preserves 64-bit seeds.
+    serde_json::to_string(&serde_json::json!({
+        "report": serde_json::to_string_pretty(&report).map_err(js_error)?,
+        "replay": serde_json::to_string_pretty(&report.replay).map_err(js_error)?,
+    }))
+    .map_err(js_error)
+}
+
+#[wasm_bindgen]
 pub fn validate_des(json: &str) -> Result<(), JsValue> {
     des::Scenario::parse(json).map(|_| ()).map_err(js_error)
 }
 
 #[wasm_bindgen]
-pub fn run_des(json: &str) -> Result<String, JsValue> {
+pub fn run_des(json: &str, progress: Option<js_sys::Function>) -> Result<String, JsValue> {
     let scenario = des::Scenario::parse(json).map_err(js_error)?;
-    let report = des::run(&scenario).map_err(js_error)?;
+    let report = des::run_series(&scenario, |count| {
+        if let Some(f) = &progress {
+            let _ = f.call1(&JsValue::NULL, &JsValue::from(count));
+        }
+        Ok(())
+    })
+    .map_err(js_error)?;
     let files = report.files().map_err(js_error)?;
     serde_json::to_string(&serde_json::json!({
         "run_id": report.run_id,
@@ -1487,6 +1629,7 @@ pub fn trace_physics_transfers(
     serde_json::to_string(&serde_json::json!({
         "report": serde_json::to_string_pretty(&report).map_err(js_error)?,
         "events": report.events_csv().map_err(js_error)?,
+        "times":report.times(),
     }))
     .map_err(js_error)
 }
@@ -1503,6 +1646,60 @@ fn experiment_inputs(ticks: &str, seeds: &str) -> Result<(u64, Vec<u64>), JsValu
             .map_err(js_error)?
     };
     Ok((ticks, seeds))
+}
+
+#[wasm_bindgen]
+pub fn planned_transfer_norms(scenario: &str) -> Result<String, JsValue> {
+    let s = des::Editor::parse(scenario).map_err(js_error)?.scenario;
+    serde_json::to_string(&des::measurement_review::travel_targets(&s)).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn set_planned_transfer_norm(
+    scenario: &str,
+    from: &str,
+    to: &str,
+    product: &str,
+    ms: &str,
+    measurement: Option<String>,
+) -> Result<String, JsValue> {
+    let mut s = des::Editor::parse(scenario).map_err(js_error)?.scenario;
+    des::measurement_review::set_travel_norm(
+        &mut s,
+        from,
+        to,
+        product,
+        ms.parse().map_err(js_error)?,
+        measurement
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(js_error)?,
+    )
+    .map_err(js_error)?;
+    serde_json::to_string_pretty(&s).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn review_equipment_durations(scenario: &str, observations: &str) -> Result<String, JsValue> {
+    let s = des::Editor::parse(scenario).map_err(js_error)?.scenario;
+    let observations = des::ObservationFile::parse(observations).map_err(js_error)?;
+    serde_json::to_string(&des::measurement_review::review(&s, &observations)).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn import_equipment_durations(
+    scenario: &str,
+    observations: &str,
+    choices: &str,
+    new_line: Option<String>,
+) -> Result<String, JsValue> {
+    let s = des::Editor::parse(scenario).map_err(js_error)?.scenario;
+    let observations = des::ObservationFile::parse(observations).map_err(js_error)?;
+    let choices: Vec<des::measurement_review::Choice> =
+        serde_json::from_str(choices).map_err(js_error)?;
+    let result = des::measurement_review::apply(&s, &observations, &choices, new_line.as_deref())
+        .map_err(js_error)?;
+    serde_json::to_string_pretty(&result).map_err(js_error)
 }
 
 #[wasm_bindgen]
@@ -1655,6 +1852,56 @@ pub fn default_project_file() -> Result<String, JsValue> {
         .map_err(js_error)?
         .to_json()
         .map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn factory_planning_overview(bytes: &[u8]) -> Result<Option<String>, JsValue> {
+    let mut reader = factory::Reader::new(bytes).map_err(js_error)?;
+    if !reader.has_plan() {
+        return Ok(None);
+    }
+    Ok(Some(
+        reader.planning_overview().map_err(js_error)?.to_string(),
+    ))
+}
+#[wasm_bindgen]
+pub fn factory_pack(kind: &str, json: &str) -> Result<Vec<u8>, JsValue> {
+    let kind: factory::Kind = serde_json::from_value(kind.into()).map_err(js_error)?;
+    factory::encode(kind, serde_json::from_str(json).map_err(js_error)?).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn factory_unpack(bytes: &[u8], expected: &str) -> Result<String, JsValue> {
+    let mut reader = factory::Reader::new(bytes).map_err(js_error)?;
+    let kind = reader.kind();
+    let value = if expected == "planning" {
+        reader.plan()
+    } else {
+        if !expected.is_empty() && serde_json::to_value(kind).map_err(js_error)? != expected {
+            return Err(JsValue::from_str(&format!(
+                "Ожидался файл {expected}, выбран {kind:?}"
+            )));
+        }
+        reader.content()
+    }
+    .map_err(js_error)?;
+    if kind == factory::Kind::Experiment {
+        let record: experiment::SavedExperiment =
+            serde_json::from_value(value.clone()).map_err(js_error)?;
+        record.validate().map_err(js_error)?;
+    }
+    serde_json::to_string(&serde_json::json!({"kind":kind,"value":value})).map_err(js_error)
+}
+#[wasm_bindgen]
+pub fn factory_transfer_times(json: &str) -> Result<String, JsValue> {
+    Ok(
+        experiment::transfer_times_from_json(&serde_json::from_str(json).map_err(js_error)?)
+            .map_err(js_error)?
+            .to_string(),
+    )
+}
+#[wasm_bindgen]
+pub fn factory_scene_snapshot(scene: &str) -> Result<String, JsValue> {
+    serde_json::to_string(&experiment::scene_snapshot(scene).map_err(js_error)?).map_err(js_error)
 }
 
 #[wasm_bindgen]

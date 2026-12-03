@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<sdf version="1.11">
+  <world name="ur5e_test">
+    <physics name="lockstep" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <include><uri>model://universal-robots-ur5e</uri><name>ur5e</name></include>
+  </world>
+</sdf>

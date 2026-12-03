@@ -1,0 +1,54 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "ticks": 1200,
+  "replications": 100,
+  "seed": 42,
+  "physics_only": {
+    "wall_ns": 64494043,
+    "peak_rss_kib": 19556,
+    "kernel_ns": 55734362
+  },
+  "plc_only": {
+    "wall_ns": 32999079,
+    "peak_rss_kib": 19556,
+    "kernel_ns": 11320636
+  },
+  "series": [
+    {
+      "wall_ns": 2733519612,
+      "peak_rss_kib": 27688,
+      "sum_physics_ns": 2164171441,
+      "sum_plc_ns": 308477001,
+      "sum_elapsed_ns": 2693785384,
+      "workers": 1,
+      "total_ticks_per_second": 43899.44724493896
+    },
+    {
+      "wall_ns": 1465857150,
+      "peak_rss_kib": 28104,
+      "sum_physics_ns": 2299131146,
+      "sum_plc_ns": 331123690,
+      "sum_elapsed_ns": 2852156710,
+      "workers": 2,
+      "total_ticks_per_second": 81863.36574474532
+    },
+    {
+      "wall_ns": 835604016,
+      "peak_rss_kib": 29236,
+      "sum_physics_ns": 2603483185,
+      "sum_plc_ns": 420964149,
+      "sum_elapsed_ns": 3291285454,
+      "workers": 4,
+      "total_ticks_per_second": 143608.69227799404
+    },
+    {
+      "wall_ns": 474506952,
+      "peak_rss_kib": 29624,
+      "sum_physics_ns": 2245219538,
+      "sum_plc_ns": 889543764,
+      "sum_elapsed_ns": 3407960352,
+      "workers": 8,
+      "total_ticks_per_second": 252894.08193960454
+    }
+  ]
+}

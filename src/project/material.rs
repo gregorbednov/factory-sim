@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn validates_directions_products_and_cleanup() -> Result<()> {
         let mut project: Project =
-            serde_json::from_str(include_str!("../../examples/production-cell.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/production-cell.json")))?;
         project.validate()?;
         let mut wrong_direction = project.clone();
         wrong_direction

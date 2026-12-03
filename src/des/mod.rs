@@ -3,7 +3,18 @@ mod editor;
 pub(crate) use editor::placement_radius;
 mod engine;
 mod observations;
+pub(crate) mod conditions;
+#[cfg(any(feature = "studio", feature = "web", test))]
+pub mod measurement_review;
+#[cfg(any(feature = "studio", feature = "web", test))]
+pub mod optimization;
+mod optimization_config;
+pub mod portfolio;
+#[cfg(any(feature="web",feature="studio",test))]
+pub mod admission;
 pub mod technology;
+#[cfg(not(target_arch="wasm32"))]
+pub(crate) mod physical_targets;
 
 #[cfg(feature = "studio")]
 pub use editor::AccumulatorBinding;
@@ -21,8 +32,12 @@ pub use editor::{GraphTarget, RouteGraph, StepInfo, StepProblem};
 
 #[cfg(feature = "studio")]
 pub use engine::RunFiles;
+#[cfg(any(feature = "studio", feature = "web"))]
+pub use engine::run_series;
+#[cfg(feature = "studio")]
+pub use engine::{PlannedOutput, TrialStats};
 pub use engine::{Report, run};
-pub use observations::{ObservationFile, Replication, Sample, SampleMode, apply_observations};
+pub use observations::{ControllerMetadata, FailureStatus, ObservationFile, Replication, ReplicationFailure, Sample, SampleMode, apply_observations};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +47,77 @@ use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 1;
 pub(crate) const MAX_TIME: u64 = 9_007_199_254_740_991;
+
+pub const MAX_TRIALS: u32 = 10_000;
+fn single_trial() -> u32 {
+    1
+}
+fn is_single_trial(n: &u32) -> bool {
+    *n == 1
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputMode {
+    Fixed,
+    Good,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Reserve {
+    pub basis: ReserveBasis,
+    pub percent: u32,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReserveBasis {
+    Plan,
+    Loss,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dispatch {
+    Queue,
+    Finish,
+    Yield,
+    Quality,
+}
+
+#[cfg(feature = "studio")]
+impl Dispatch {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Queue => "Shortest queue",
+            Self::Finish => "Earliest finish",
+            Self::Yield => "Time per good unit",
+            Self::Quality => "Lowest scrap probability",
+        }
+    }
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Execution {
+    pub dispatch: Dispatch,
+    pub max_cycles: u32,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct OutputPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<Execution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve: Option<Reserve>,
+    pub route: String,
+    pub mode: OutputMode,
+}
 
 type Parameters = BTreeMap<String, f64>;
 
@@ -44,6 +130,26 @@ pub struct Scenario {
     pub seed: u64,
     #[serde(default)]
     pub horizon_ms: Option<u64>,
+    #[serde(default = "single_trial", skip_serializing_if = "is_single_trial")]
+    pub trials: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_good: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_plan: Option<OutputPlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portfolio: Option<portfolio::Schedule>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub planning_origin: Option<chrono::NaiveDateTime>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub accepted_plan:Option<portfolio::Schedule>,
+    #[serde(default, skip_serializing_if="String::is_empty")]
+    pub line_name: String,
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub line_variants: BTreeMap<String, technology::Technology>,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub plan_history: Vec<portfolio::Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optimization_preset: Option<optimization_config::Config>,
     #[serde(default)]
     pub default_duration_ms: Option<u64>,
     #[serde(default)]
@@ -197,6 +303,8 @@ pub struct HandoffDelay {
     pub min_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<HandoffEvidence>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub measurement: Option<crate::experiment::TravelTime>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -284,6 +392,8 @@ struct Values {
 type Compiled = Vec<Vec<BTreeMap<String, Vec<Values>>>>;
 
 impl Scenario {
+    pub fn commitments(&self)->Option<&portfolio::Schedule>{self.accepted_plan.as_ref().or(self.portfolio.as_ref())}
+    pub fn origin(&self)->chrono::NaiveDateTime {self.planning_origin.or_else(||self.technology.as_ref()?.workplace.as_ref()?.clock.start).unwrap_or_else(||crate::production::Production::default().clock(0).unwrap())}
     pub fn stage_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.stages
             .iter()
@@ -302,6 +412,7 @@ impl Scenario {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.validate_plan()?;
         if let Some(graph) = &self.technology {
             ensure!(
                 self.version == VERSION && !self.name.trim().is_empty(),
@@ -311,10 +422,60 @@ impl Scenario {
                 self.horizon_ms.unwrap_or(0) <= MAX_TIME,
                 "model time exceeds supported range"
             );
-            graph.validate()
+            graph.validate()?;
+            if let Some(plan) = &self.output_plan {
+                let route = graph
+                    .system
+                    .as_ref()
+                    .and_then(|s| s.routes.iter().find(|r| r.id == plan.route))
+                    .context("select a technological route for the production plan")?;
+                route.planned_batch(
+                    graph,
+                    plan,
+                    self.target_good
+                        .context("specify the production quantity")?,
+                )?;
+            }
+            Ok(())
         } else {
             self.compile().map(|_| ())
         }
+    }
+
+    fn validate_plan(&self) -> Result<()> {
+        if let Some(schedule) = &self.portfolio {
+            schedule.validate(self)?;
+        }
+        if let Some(plan) = &self.output_plan {
+            ensure!(
+                self.target_good.is_some(),
+                "specify the production quantity"
+            );
+            ensure!(
+                plan.mode != OutputMode::Good || self.horizon_ms.is_some(),
+                "specify a time limit for replacement production"
+            );
+            ensure!(
+                self.technology
+                    .as_ref()
+                    .and_then(|g| g.system.as_ref())
+                    .is_some_and(|s| s.routes.iter().any(|r| r.id == plan.route)),
+                "select a technological route for the production plan"
+            );
+        }
+        ensure!(
+            (1..=MAX_TRIALS).contains(&self.trials),
+            "trial count must be between 1 and {MAX_TRIALS}"
+        );
+        ensure!(
+            self.target_good != Some(0),
+            "production target must be positive"
+        );
+        ensure!(
+            self.horizon_ms.unwrap_or(0) <= MAX_TIME,
+            "model time exceeds supported range"
+        );
+        Ok(())
     }
 
     fn compile(&self) -> Result<Compiled> {

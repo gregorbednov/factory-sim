@@ -1,4 +1,5 @@
 use super::*;
+use parry3d::na::point;
 use crate::{
     product::BOXES,
     production::catalog::{
@@ -11,7 +12,7 @@ pub(super) enum Device {
     Rfid { write_high: bool },
     Vision,
     Encoder(Encoder),
-    Elevator { deck: RigidBodyHandle, height: f32 },
+    Elevator { deck: MovingSurface, height: f32 },
     Palletizer(Box<Palletizer>),
     Crane(Crane),
 }
@@ -28,7 +29,7 @@ pub(super) struct Encoder {
 }
 
 pub(super) struct Palletizer {
-    deck: ColliderHandle,
+    deck: SurfaceId,
     pallet: Option<String>,
     layers: [Option<String>; PALLET_SLOTS],
     job: Option<PalletJob>,
@@ -121,36 +122,24 @@ impl Simulation {
             Equipment::Elevator => {
                 let [length, height, width] = size;
                 let deck_height = height * 0.045;
-                let deck = self.world.bodies.insert(
-                    RigidBodyBuilder::kinematic_position_based().position(deck_pose(
-                        frame,
-                        [0.0, lift_deck_y(height), 0.0],
-                        deck_height,
-                    )),
-                );
-                self.world.colliders.insert_with_parent(
-                    cuboid([length, deck_height, width])
-                        .friction(1.2)
-                        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
-                    deck,
-                    &mut self.world.bodies,
+                let deck = self.world.moving_box(
+                    [length, deck_height, width],
+                    deck_pose(frame, [0.0, lift_deck_y(height), 0.0], deck_height),
+                    ContactMaterial::Moving(1.2),
                 );
                 Device::Elevator { deck, height: 0.0 }
             }
             Equipment::Palletizer => {
                 let layout = PalletizerLayout::new(size);
-                self.world
-                    .colliders
-                    .insert(cuboid(layout.intake_deck).position(deck_pose(
-                        frame,
-                        layout.intake,
-                        layout.intake_deck[1],
-                    )));
-                let deck = self.world.colliders.insert(
-                    cuboid(layout.pallet_deck)
-                        .position(deck_pose(frame, layout.pallet, layout.pallet_deck[1]))
-                        .friction(1.2)
-                        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
+                self.world.fixed_box(
+                    layout.intake_deck,
+                    deck_pose(frame, layout.intake, layout.intake_deck[1]),
+                    ContactMaterial::Default,
+                );
+                let deck = self.world.fixed_box(
+                    layout.pallet_deck,
+                    deck_pose(frame, layout.pallet, layout.pallet_deck[1]),
+                    ContactMaterial::Moving(1.2),
                 );
                 Device::Palletizer(Box::new(Palletizer {
                     deck,
@@ -165,15 +154,17 @@ impl Simulation {
                 let layout = CraneLayout::new(size);
                 let deck = layout.shelf_deck();
                 let exchange = layout.exchange();
-                self.world
-                    .colliders
-                    .insert(cuboid(deck).position(deck_pose(frame, exchange, deck[1])));
+                self.world.fixed_box(
+                    deck,
+                    deck_pose(frame, exchange, deck[1]),
+                    ContactMaterial::Default,
+                );
                 for slot in 0..CRANE_SLOTS {
-                    self.world.colliders.insert(cuboid(deck).position(deck_pose(
-                        frame,
-                        layout.shelf(slot),
-                        deck[1],
-                    )));
+                    self.world.fixed_box(
+                        deck,
+                        deck_pose(frame, layout.shelf(slot), deck[1]),
+                        ContactMaterial::Default,
+                    );
                 }
                 let at = Point::from(exchange);
                 self.publish_crane_pose(&part.id, at);
@@ -198,11 +189,10 @@ impl Simulation {
                 *height = approach(*height, target, 0.65 * DT);
                 let parked = *height == target;
                 let top = lift_deck_y(size[1]) + *height;
-                self.world.bodies[*deck].set_next_kinematic_position(deck_pose(
-                    frame,
-                    [0.0, top, 0.0],
-                    size[1] * 0.045,
-                ));
+                self.world.move_kinematic(
+                    deck.body,
+                    deck_pose(frame, [0.0, top, 0.0], size[1] * 0.045),
+                );
                 let direction = if parked {
                     i8::from(flag(&self.tags, id, "lift_forward"))
                         - i8::from(flag(&self.tags, id, "lift_reverse"))
@@ -210,7 +200,7 @@ impl Simulation {
                     0
                 };
                 self.set_surface(
-                    self.world.bodies[*deck].colliders()[0],
+                    deck.surface,
                     frame.rotation * Vector::x() * (0.40 * f32::from(direction)),
                 );
                 self.publish(id, "lift_height_m", Value::Float(*height));
@@ -343,7 +333,7 @@ impl Simulation {
         self.parcels
             .iter()
             .filter_map(|(id, parcel)| {
-                let centre = Point::from(*self.world.bodies[parcel.body].translation());
+                let centre = Point::from(self.world.body_pose(parcel.body).translation.vector);
                 let local = frame.inverse_transform_point(&centre);
                 let distance = local.coords.norm();
                 if distance > range
@@ -354,15 +344,9 @@ impl Simulation {
                     return None;
                 }
                 if occluded {
-                    let ray = Ray::new(origin, (centre - origin) / distance);
-                    let hit = self.world.queries.cast_ray(
-                        &self.world.bodies,
-                        &self.world.colliders,
-                        &ray,
-                        distance,
-                        true,
-                        QueryFilter::default(),
-                    );
+                    let hit =
+                        self.world
+                            .ray_hit(origin, (centre - origin) / distance, distance, &|_| true);
                     if hit.is_some_and(|(collider, _)| collider != parcel.collider) {
                         return None;
                     }
@@ -382,8 +366,9 @@ impl Simulation {
                     .equipment
                     .get(&mount.part)
                     .and_then(|device| device.transport)
-                    .and_then(|collider| self.surfaces.velocities.get(&collider))
-                    .map_or(0.0, |velocity| velocity.dot(&mount.axis))
+                    .map_or(0.0, |surface| {
+                        self.world.surface_velocity(surface).dot(&mount.axis)
+                    })
             }
         });
         if rising(
@@ -417,8 +402,8 @@ impl Simulation {
                 if parcel.owner.is_some() || !accepts(parcel) {
                     return None;
                 }
-                let position = self.world.bodies[parcel.body].translation();
-                let delta = deck.inverse_transform_point(&Point::from(*position));
+                let position = self.world.body_pose(parcel.body).translation.vector;
+                let delta = deck.inverse_transform_point(&Point::from(position));
                 (delta.x.abs() <= size[0] * 0.45
                     && delta.z.abs() <= size[2] * 0.45
                     && (delta.y - parcel.size[1] * 0.5).abs() < 0.12)
@@ -457,10 +442,10 @@ impl Simulation {
         if let Some(job) = &mut machine.job {
             let parcel = &self.parcels[&job.parcel];
             let target = *job.transfer.destination();
-            let shape = self.world.colliders[parcel.collider].shape();
+            let shape = self.world.shape(parcel.collider);
             machine.blocked = pallet.as_deref() != machine.pallet.as_deref()
                 || !self.free(&target, shape, Some(&job.parcel));
-            if !machine.blocked && job.transfer.advance(&mut self.world.bodies[parcel.body]) {
+            if !machine.blocked && job.transfer.advance(self.world.as_mut(), parcel.body) {
                 let job = machine.job.take().unwrap();
                 self.release(&job.parcel);
                 machine.layers[job.slot] = Some(job.parcel);
@@ -475,8 +460,8 @@ impl Simulation {
                 self.pallet_target(frame, &pallet, &cargo, slot, &machine.layers)
             {
                 let parcel = &self.parcels[&cargo];
-                let body = &self.world.bodies[parcel.body];
-                let transfer = Transfer::with_clearance(*body.position(), target, 0.65);
+                let current = self.world.body_pose(parcel.body);
+                let transfer = Transfer::with_clearance(current, target, 0.65);
                 self.hold(&cargo, id);
                 machine.job = Some(PalletJob {
                     parcel: cargo,
@@ -513,7 +498,7 @@ impl Simulation {
         } else {
             self.parcels.get(placed[slot - 4].as_ref()?)?
         };
-        let support_body = &self.world.bodies[support.body];
+        let support_pose = self.world.body_pose(support.body);
         let sign_x = if slot % 2 == 0 { -1.0 } else { 1.0 };
         let sign_z = if slot % 4 < 2 { -1.0 } else { 1.0 };
         let offset = if slot < 4 {
@@ -527,15 +512,11 @@ impl Simulation {
             Vector::zeros()
         };
         let mut target = frame;
-        target.translation.vector = *support_body.translation()
+        target.translation.vector = support_pose.translation.vector
             + offset
             + Vector::y() * (support.size[1] * 0.5 + parcel.size[1] * 0.5 + 0.012);
-        self.free(
-            &target,
-            self.world.colliders[parcel.collider].shape(),
-            Some(cargo),
-        )
-        .then_some(target)
+        self.free(&target, self.world.shape(parcel.collider), Some(cargo))
+            .then_some(target)
     }
 
     fn crane_slot(&self, id: &str) -> Option<usize> {
@@ -573,8 +554,8 @@ impl Simulation {
                         let cargo = crane.job.take().unwrap().cargo;
                         self.place_crane_cargo(frame, crane.at, &cargo);
                         let body = self.parcels[&cargo].body;
-                        let final_pose = *self.world.bodies[body].next_position();
-                        self.world.bodies[body].set_position(final_pose, true);
+                        let final_pose = self.world.commanded_pose(body);
+                        self.world.set_pose(body, final_pose);
                         self.release(&cargo);
                     }
                     _ => job.step += 1,
@@ -658,17 +639,17 @@ impl Simulation {
         surface[1] += parcel.size[1] * 0.5 + 0.008;
         self.free(
             &location(frame, surface),
-            self.world.colliders[parcel.collider].shape(),
+            self.world.shape(parcel.collider),
             Some(id),
         )
     }
 
     fn place_crane_cargo(&mut self, frame: Isometry<Real>, at: Point<Real>, cargo: &str) {
         let item = &self.parcels[cargo];
-        self.world.bodies[item.body].set_next_kinematic_position(location(
-            frame,
-            [at.x, at.y + item.size[1] * 0.5 + 0.008, at.z],
-        ));
+        self.world.move_kinematic(
+            item.body,
+            location(frame, [at.x, at.y + item.size[1] * 0.5 + 0.008, at.z]),
+        );
     }
 
     fn publish_crane_pose(&mut self, id: &str, at: Point<Real>) {
@@ -711,9 +692,7 @@ mod tests {
     use serde_json::json;
 
     fn demo() -> Result<Simulation> {
-        Simulation::new(serde_json::from_str(include_str!(
-            "../../../examples/catalog-devices.json"
-        ))?)
+        Simulation::new(serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/catalog-devices.json")))?)
     }
 
     fn step(sim: &mut Simulation, ticks: usize) {
@@ -734,7 +713,7 @@ mod tests {
     #[test]
     fn rfid_memory_is_on_the_load_and_vision_reads_type_and_dimensions() -> Result<()> {
         let mut project: serde_json::Value =
-            serde_json::from_str(include_str!("../../../examples/catalog-devices.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/catalog-devices.json")))?;
         project["parts"].as_array_mut().unwrap().push(json!({
             "id": "rfid-second", "name": "Second reader", "kind": "equipment",
             "position": [-3.85, 0.88, -3.0], "size": [0.2, 0.2, 0.2], "equipment": "rfid_reader"
@@ -768,7 +747,7 @@ mod tests {
     #[test]
     fn vision_requires_line_of_sight_but_rfid_reads_through_the_same_obstacle() -> Result<()> {
         let mut project: serde_json::Value =
-            serde_json::from_str(include_str!("../../../examples/catalog-devices.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/catalog-devices.json")))?;
         project["parts"].as_array_mut().unwrap().push(json!({
             "id": "screen", "name": "Opaque screen", "kind": "barrier",
             "position": [-3.48, 0.95, -3.0], "size": [0.04, 0.52, 0.85]
@@ -812,20 +791,20 @@ mod tests {
         let mut sim = demo()?;
         step(&mut sim, 35);
         let body = sim.parcels["lift-box"].body;
-        let initial = *sim.world.bodies[body].translation();
+        let initial = sim.world.body_pose(body).translation.vector;
         assert_eq!(sim.tags["lift.lift_loaded"].value, Value::Bool(true));
         let max = lift_stroke(2.8);
         sim.command("lift.lift_target_m", Value::Float(max))?;
         step(&mut sim, 460);
         assert_eq!(sim.tags["lift.lift_upper"].value, Value::Bool(true));
-        let lifted = *sim.world.bodies[body].translation();
+        let lifted = sim.world.body_pose(body).translation.vector;
         assert!(
             (lifted.y - initial.y - max).abs() < 0.025,
             "{initial:?} → {lifted:?}"
         );
         sim.command("lift.lift_forward", Value::Bool(true))?;
         step(&mut sim, 130);
-        assert!(sim.world.bodies[body].translation().x > lifted.x + 0.25);
+        assert!(sim.world.body_pose(body).translation.vector.x > lifted.x + 0.25);
         Ok(())
     }
 
@@ -855,15 +834,18 @@ mod tests {
             );
         }
         assert_eq!(sim.tags["palletizer.pallet_full"].value, Value::Bool(true));
-        let top = sim.world.bodies[sim.parcels["replenished-7"].body]
-            .translation()
+        let top = sim
+            .world
+            .body_pose(sim.parcels["replenished-7"].body)
+            .translation
+            .vector
             .y;
         assert!(top > 1.35, "{top}");
         let body = sim.parcels["loading-pallet"].body;
-        let initial_x = sim.world.bodies[body].translation().x;
+        let initial_x = sim.world.body_pose(body).translation.vector.x;
         sim.command("palletizer.pallet_convey", Value::Bool(true))?;
         step(&mut sim, 400);
-        assert!(sim.world.bodies[body].translation().x > initial_x + 0.6);
+        assert!(sim.world.body_pose(body).translation.vector.x > initial_x + 0.6);
         assert_eq!(
             sim.tags["palletizer.pallet_present"].value,
             Value::Bool(false)
@@ -876,11 +858,11 @@ mod tests {
         let mut sim = demo()?;
         step(&mut sim, 35);
         let body = sim.parcels["warehouse-box"].body;
-        let initial = *sim.world.bodies[body].translation();
+        let initial = sim.world.body_pose(body).translation.vector;
         sim.command("warehouse.crane_slot", Value::Int(9))?;
         pulse(&mut sim, "warehouse.crane_store")?;
         step(&mut sim, 1050);
-        let stored = *sim.world.bodies[body].translation();
+        let stored = sim.world.body_pose(body).translation.vector;
         assert_eq!(
             sim.tags["warehouse.crane_slot_occupied"].value,
             Value::Bool(true)
@@ -895,7 +877,7 @@ mod tests {
         assert_eq!(sim.tags["warehouse.crane_busy"].value, Value::Bool(false));
         pulse(&mut sim, "warehouse.crane_retrieve")?;
         step(&mut sim, 1070);
-        let retrieved = *sim.world.bodies[body].translation();
+        let retrieved = sim.world.body_pose(body).translation.vector;
         assert_eq!(
             sim.tags["warehouse.crane_slot_occupied"].value,
             Value::Bool(false)

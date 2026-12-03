@@ -1,0 +1,1328 @@
+[
+  {
+    "behavior": {
+      "kind": "conveyor",
+      "size": [
+        2.0,
+        0.2199999988079071,
+        1.0
+      ],
+      "speed": 1.0
+    },
+    "id": "factory-conveyor",
+    "name": "Conveyor",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "pusher",
+      "speed": 1.0,
+      "stroke": 0.8999999761581421
+    },
+    "id": "factory-pusher",
+    "name": "Pusher",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "sensor",
+      "range": 1.2000000476837158
+    },
+    "id": "factory-photoelectric-sensor",
+    "name": "Photoelectric sensor",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "interval": 2.0,
+      "kind": "emitter",
+      "mass": 2.0,
+      "size": [
+        0.41999998688697815,
+        0.3799999952316284,
+        0.46000000834465027
+      ]
+    },
+    "id": "factory-emitter",
+    "name": "Emitter",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "remover",
+      "size": [
+        0.30000001192092896,
+        1.0,
+        1.2000000476837158
+      ]
+    },
+    "id": "factory-remover",
+    "name": "Remover",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "barrier",
+      "size": [
+        2.0,
+        0.25,
+        0.07000000029802322
+      ]
+    },
+    "id": "factory-guard",
+    "name": "Guard",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "crate",
+      "mass": 2.0,
+      "size": [
+        0.41999998688697815,
+        0.3799999952316284,
+        0.46000000834465027
+      ]
+    },
+    "id": "factory-crate",
+    "name": "Crate",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "roller",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        2.0,
+        0.2199999988079071,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-roller-conveyor",
+    "name": "Roller conveyor",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "free_roller",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.14000000059604645,
+        0.11999999731779099,
+        0.8500000238418579
+      ]
+    },
+    "id": "factory-free-roller",
+    "name": "Free roller",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "chute",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        2.0,
+        0.07999999821186066,
+        0.800000011920929
+      ]
+    },
+    "id": "factory-gravity-chute",
+    "name": "Gravity chute",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "stop_blade",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.07999999821186066,
+        0.11999999731779099,
+        0.800000011920929
+      ]
+    },
+    "id": "factory-stop-blade",
+    "name": "Stop blade",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "scale",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.100000023841858,
+        0.2199999988079071,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-conveyor-scale",
+    "name": "Conveyor scale",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "capacitive",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.10000000149011612,
+        0.11999999731779099,
+        0.10000000149011612
+      ]
+    },
+    "id": "factory-capacitive-sensor",
+    "name": "Capacitive sensor",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "light_array",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.5,
+        0.75,
+        0.07999999821186066
+      ]
+    },
+    "id": "factory-light-array",
+    "name": "Light array",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "stack_light",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.1599999964237213,
+        0.6000000238418579,
+        0.1599999964237213
+      ]
+    },
+    "id": "factory-stack-light",
+    "name": "Stack light",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "fence",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.2000000476837158,
+        1.7999999523162842,
+        0.07999999821186066
+      ]
+    },
+    "id": "factory-fence-panel",
+    "name": "Fence panel",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "safety_door",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.2000000476837158,
+        1.7999999523162842,
+        0.07999999821186066
+      ]
+    },
+    "id": "factory-safety-door",
+    "name": "Safety door",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "turntable",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.100000023841858,
+        0.2199999988079071,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-turntable",
+    "name": "Turntable",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "chain_transfer",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.100000023841858,
+        0.2199999988079071,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-chain-transfer",
+    "name": "Chain transfer",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "rfid_reader",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.18000000715255737,
+        0.23999999463558197,
+        0.2199999988079071
+      ]
+    },
+    "id": "factory-rfid-reader",
+    "name": "RFID reader",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "vision_sensor",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.2199999988079071,
+        0.20000000298023224,
+        0.23999999463558197
+      ]
+    },
+    "id": "factory-machine-vision-sensor",
+    "name": "Machine vision sensor",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "encoder",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.15000000596046448,
+        0.15000000596046448,
+        0.1599999964237213
+      ]
+    },
+    "id": "factory-incremental-encoder",
+    "name": "Incremental encoder",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "elevator",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        1.4500000476837158,
+        2.799999952316284,
+        1.149999976158142
+      ]
+    },
+    "id": "factory-elevator",
+    "name": "Elevator",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "palletizer",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        2.700000047683716,
+        2.450000047683716,
+        1.600000023841858
+      ]
+    },
+    "id": "factory-palletizer",
+    "name": "Palletizer",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "stacker_crane",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        5.800000190734863,
+        3.799999952316284,
+        2.6500000953674316
+      ]
+    },
+    "id": "factory-stacker-crane-and-rack",
+    "name": "Stacker crane and rack",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "height": 0.18000000715255737,
+      "inlet": 0.949999988079071,
+      "kind": "flow_guide",
+      "length": 2.0,
+      "outlet": 0.6399999856948853
+    },
+    "id": "factory-passive-flow-guide",
+    "name": "Passive flow guide",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "machine",
+      "machine": {
+        "area": "shop",
+        "door": null,
+        "failure_percent": 0.0,
+        "input": "raw-blank",
+        "intake": [
+          -0.8500000238418579,
+          0.0,
+          0.0
+        ],
+        "outlet": [
+          0.8500000238418579,
+          0.0,
+          0.0
+        ],
+        "output": "machined-base",
+        "reject": [
+          0.0,
+          0.0,
+          0.8500000238418579
+        ],
+        "repair_seconds": 60.0,
+        "scrap_percent": 0.0,
+        "scrap_product": null,
+        "seconds": 3.0
+      }
+    },
+    "id": "factory-machining-center",
+    "name": "Machining center",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "machine",
+      "machine": {
+        "area": "shop",
+        "assembly": {
+          "bom": [
+            {
+              "count": 1,
+              "product": "machined-base"
+            },
+            {
+              "count": 1,
+              "product": "machined-lid"
+            }
+          ],
+          "mode": "manual"
+        },
+        "door": null,
+        "failure_percent": 0.0,
+        "input": "raw-blank",
+        "intake": [
+          -0.8500000238418579,
+          0.0,
+          0.0
+        ],
+        "outlet": [
+          0.8500000238418579,
+          0.0,
+          0.0
+        ],
+        "output": "assembled-product",
+        "reject": [
+          0.0,
+          0.0,
+          0.8500000238418579
+        ],
+        "repair_seconds": 60.0,
+        "scrap_percent": 0.0,
+        "scrap_product": null,
+        "seconds": 3.0
+      }
+    },
+    "id": "factory-manual-assembly-table",
+    "name": "Manual assembly table",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "machine",
+      "machine": {
+        "area": "shop",
+        "assembly": {
+          "bom": [
+            {
+              "count": 1,
+              "product": "machined-base"
+            },
+            {
+              "count": 1,
+              "product": "machined-lid"
+            }
+          ],
+          "mode": "automatic"
+        },
+        "door": null,
+        "failure_percent": 0.0,
+        "input": "raw-blank",
+        "intake": [
+          -0.8500000238418579,
+          0.0,
+          0.0
+        ],
+        "outlet": [
+          0.8500000238418579,
+          0.0,
+          0.0
+        ],
+        "output": "assembled-product",
+        "reject": [
+          0.0,
+          0.0,
+          0.8500000238418579
+        ],
+        "repair_seconds": 60.0,
+        "scrap_percent": 0.0,
+        "scrap_product": null,
+        "seconds": 3.0
+      }
+    },
+    "id": "factory-automatic-assembly-table",
+    "name": "Automatic assembly table",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "robot",
+      "robot": {
+        "program": [
+          {
+            "at": [
+              0.15000000596046448,
+              0.3499999940395355,
+              0.25
+            ],
+            "op": "move"
+          },
+          {
+            "op": "grab"
+          },
+          {
+            "at": [
+              0.15000000596046448,
+              0.8500000238418579,
+              0.25
+            ],
+            "op": "move"
+          },
+          {
+            "at": [
+              1.75,
+              0.8500000238418579,
+              0.25
+            ],
+            "op": "move"
+          },
+          {
+            "at": [
+              1.75,
+              0.3499999940395355,
+              0.25
+            ],
+            "op": "move"
+          },
+          {
+            "op": "release"
+          },
+          {
+            "at": [
+              1.75,
+              0.8500000238418579,
+              0.25
+            ],
+            "op": "move"
+          },
+          {
+            "at": [
+              0.15000000596046448,
+              0.8500000238418579,
+              0.25
+            ],
+            "op": "move"
+          }
+        ],
+        "repeat": true,
+        "speed": 1.5,
+        "two_axis": false
+      }
+    },
+    "id": "factory-xyz-pick-place",
+    "name": "XYZ Pick & Place",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "robot",
+      "robot": {
+        "program": [
+          {
+            "at": [
+              0.07500000298023224,
+              0.22749999165534973,
+              0.0
+            ],
+            "op": "move"
+          },
+          {
+            "op": "grab"
+          },
+          {
+            "at": [
+              0.07500000298023224,
+              0.5525000095367432,
+              0.0
+            ],
+            "op": "move"
+          },
+          {
+            "at": [
+              0.875,
+              0.5525000095367432,
+              0.0
+            ],
+            "op": "move"
+          },
+          {
+            "at": [
+              0.875,
+              0.22749999165534973,
+              0.0
+            ],
+            "op": "move"
+          },
+          {
+            "op": "release"
+          },
+          {
+            "at": [
+              0.875,
+              0.5525000095367432,
+              0.0
+            ],
+            "op": "move"
+          },
+          {
+            "at": [
+              0.07500000298023224,
+              0.5525000095367432,
+              0.0
+            ],
+            "op": "move"
+          }
+        ],
+        "repeat": true,
+        "speed": 2.0,
+        "two_axis": true
+      }
+    },
+    "id": "factory-two-axis-pick-place",
+    "name": "Two-axis Pick & Place",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "staff",
+      "staff": {
+        "area": "shop",
+        "calendar": null,
+        "role": "operator"
+      }
+    },
+    "id": "factory-operator",
+    "name": "Operator",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "staff",
+      "staff": {
+        "area": "shop",
+        "calendar": null,
+        "role": "technician"
+      }
+    },
+    "id": "factory-technician",
+    "name": "Technician",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "dirt_mg_l": 0.0,
+      "kind": "water_source",
+      "max_flow_l_s": 0.029999999329447746,
+      "size": [
+        0.5,
+        0.8999999761581421,
+        0.5
+      ],
+      "temperature_c": 15.0
+    },
+    "id": "factory-water-source",
+    "name": "Water source",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "dirt_limit_mg": 250.0,
+      "kind": "water_pump",
+      "max_flow_l_s": 0.029999999329447746,
+      "shutoff_head_m": 4.0,
+      "size": [
+        0.41999998688697815,
+        0.3199999928474426,
+        0.3199999928474426
+      ]
+    },
+    "id": "factory-water-pump",
+    "name": "Water pump",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "ambient_temperature_c": 20.0,
+      "feed_max_l_s": 0.0,
+      "feed_temperature_c": 0.0,
+      "heat_loss_w_per_k": 8.0,
+      "heater_max_w": 2000.0,
+      "initial_dirt_mg_l": 0.0,
+      "initial_temperature_c": 20.0,
+      "initial_volume_l": 20.0,
+      "kind": "heated_tank",
+      "networked": true,
+      "size": [
+        0.6000000238418579,
+        1.2000000476837158,
+        0.6000000238418579
+      ],
+      "volume_l": 40.0
+    },
+    "id": "factory-heated-tank",
+    "name": "Heated tank",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_valve",
+      "max_flow_l_s": 0.25,
+      "open_resistance": 16.0,
+      "size": [
+        0.30000001192092896,
+        0.25,
+        0.23000000417232513
+      ]
+    },
+    "id": "factory-control-valve",
+    "name": "Control valve",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_drain",
+      "max_flow_l_s": 0.029999999329447746,
+      "size": [
+        0.41999998688697815,
+        0.12999999523162842,
+        0.41999998688697815
+      ]
+    },
+    "id": "factory-water-drain",
+    "name": "Water drain",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_junction",
+      "mixing": false,
+      "size": [
+        0.30000001192092896,
+        0.2199999988079071,
+        0.33000001311302185
+      ]
+    },
+    "id": "factory-water-splitter",
+    "name": "Water splitter",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_junction",
+      "mixing": true,
+      "size": [
+        0.30000001192092896,
+        0.2199999988079071,
+        0.33000001311302185
+      ]
+    },
+    "id": "factory-water-mixer",
+    "name": "Water mixer",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_instrument",
+      "measurement": "flow",
+      "size": [
+        0.25,
+        0.25,
+        0.18000000715255737
+      ]
+    },
+    "id": "factory-water-flow-meter",
+    "name": "Water flow meter",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_instrument",
+      "measurement": "temperature",
+      "size": [
+        0.25,
+        0.25,
+        0.18000000715255737
+      ]
+    },
+    "id": "factory-water-thermometer",
+    "name": "Water thermometer",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_instrument",
+      "measurement": "pressure",
+      "size": [
+        0.25,
+        0.25,
+        0.18000000715255737
+      ]
+    },
+    "id": "factory-water-pressure-gauge",
+    "name": "Water pressure gauge",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "capacity_mg": 4000.0,
+      "clean_resistance": 3.0,
+      "dirty_resistance": 32.0,
+      "efficiency_pct": 98.0,
+      "kind": "water_filter",
+      "size": [
+        0.3499999940395355,
+        0.4000000059604645,
+        0.2800000011920929
+      ]
+    },
+    "id": "factory-water-filter",
+    "name": "Water filter",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "water_heater",
+      "max_power_w": 3000.0,
+      "size": [
+        0.41999998688697815,
+        0.30000001192092896,
+        0.3400000035762787
+      ]
+    },
+    "id": "factory-inline-water-heater",
+    "name": "Inline water heater",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "conductance_w_k": 1000.0,
+      "kind": "water_heat_exchanger",
+      "resistance": 8.0,
+      "size": [
+        0.5,
+        0.41999998688697815,
+        0.47999998927116394
+      ]
+    },
+    "id": "factory-water-heat-exchanger",
+    "name": "Water heat exchanger",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "max_flow_kg_s": 0.03999999910593033,
+        "pressure_kpa_abs": 600.0,
+        "type": "source"
+      },
+      "kind": "steam",
+      "size": [
+        0.5199999809265137,
+        0.75,
+        0.44999998807907104
+      ]
+    },
+    "id": "factory-steam-source",
+    "name": "Steam source",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "max_flow_kg_s": 0.03500000014901161,
+        "type": "valve"
+      },
+      "kind": "steam",
+      "size": [
+        0.3199999928474426,
+        0.3199999928474426,
+        0.23999999463558197
+      ]
+    },
+    "id": "factory-steam-control-valve",
+    "name": "Steam control valve",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "max_flow_kg_s": 0.05999999865889549,
+        "type": "trap"
+      },
+      "kind": "steam",
+      "size": [
+        0.3199999928474426,
+        0.25,
+        0.27000001072883606
+      ]
+    },
+    "id": "factory-steam-trap",
+    "name": "Steam trap",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "pressure_kpa_abs": 120.0,
+        "type": "receiver"
+      },
+      "kind": "steam",
+      "size": [
+        0.550000011920929,
+        0.550000011920929,
+        0.46000000834465027
+      ]
+    },
+    "id": "factory-condensate-receiver",
+    "name": "Condensate receiver",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "conductance_w_k": 1000.0,
+      "kind": "water_heat_exchanger",
+      "resistance": 8.0,
+      "secondary_medium": "steam",
+      "size": [
+        0.5,
+        0.41999998688697815,
+        0.47999998927116394
+      ],
+      "steam": {
+        "condensate_capacity_kg": 0.30000001192092896,
+        "pressure_kpa_abs": 300.0
+      }
+    },
+    "id": "factory-steam-heat-exchanger",
+    "name": "Steam heat exchanger",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "initial_temperature_c": 15.0,
+        "type": "buffer",
+        "volume_l": 5.0
+      },
+      "kind": "glycol",
+      "size": [
+        0.46000000834465027,
+        0.6800000071525574,
+        0.46000000834465027
+      ]
+    },
+    "id": "factory-glycol-buffer",
+    "name": "Glycol buffer",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "max_flow_l_s": 0.3499999940395355,
+        "shutoff_head_m": 3.0,
+        "type": "pump"
+      },
+      "kind": "glycol",
+      "size": [
+        0.41999998688697815,
+        0.3199999928474426,
+        0.3199999928474426
+      ]
+    },
+    "id": "factory-circulation-pump",
+    "name": "Circulation pump",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "ambient_temperature_c": 15.0,
+        "conductance_w_k": 210.0,
+        "max_power_w": 3000.0,
+        "type": "cooler"
+      },
+      "kind": "glycol",
+      "size": [
+        0.5600000023841858,
+        0.4399999976158142,
+        0.4000000059604645
+      ]
+    },
+    "id": "factory-glycol-cooler",
+    "name": "Glycol cooler",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "max_flow_g_s": 6.0,
+        "max_pressure_kpa_abs": 650.0,
+        "type": "source"
+      },
+      "kind": "air",
+      "size": [
+        0.47999998927116394,
+        0.41999998688697815,
+        0.4000000059604645
+      ]
+    },
+    "id": "factory-compressed-air-source",
+    "name": "Compressed air source",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "initial_pressure_kpa_abs": 101.32499694824219,
+        "type": "receiver",
+        "volume_l": 2.0
+      },
+      "kind": "air",
+      "size": [
+        0.4399999976158142,
+        0.699999988079071,
+        0.4399999976158142
+      ]
+    },
+    "id": "factory-air-receiver",
+    "name": "Air receiver",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "exhaust_area_mm2": 1.7999999523162842,
+        "supply_area_mm2": 1.399999976158142,
+        "type": "valve"
+      },
+      "kind": "air",
+      "size": [
+        0.3799999952316284,
+        0.2800000011920929,
+        0.30000001192092896
+      ]
+    },
+    "id": "factory-3-2-air-valve",
+    "name": "3/2 air valve",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "type": "exhaust"
+      },
+      "kind": "air",
+      "size": [
+        0.23999999463558197,
+        0.23999999463558197,
+        0.23999999463558197
+      ]
+    },
+    "id": "factory-air-exhaust",
+    "name": "Air exhaust",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "bore_m": 0.03200000151991844,
+        "damping_n_s_m": 95.0,
+        "dead_volume_l": 0.03500000014901161,
+        "spring_n_m": 150.0,
+        "spring_preload_n": 24.0,
+        "stroke": 0.44999998807907104,
+        "type": "cylinder"
+      },
+      "kind": "air",
+      "size": [
+        0.6399999856948853,
+        0.3199999928474426,
+        0.4399999976158142
+      ]
+    },
+    "id": "factory-pneumatic-cylinder",
+    "name": "Pneumatic cylinder",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "dose_l": 0.44999998807907104,
+      "kind": "water_filler",
+      "max_flow_l_s": 0.15000000596046448,
+      "size": [
+        0.3499999940395355,
+        0.4000000059604645,
+        0.4000000059604645
+      ]
+    },
+    "id": "factory-liquid-filler",
+    "name": "Liquid filler",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "conveyor",
+      "size": [
+        1.0,
+        0.2199999988079071,
+        1.0
+      ],
+      "speed": 1.0
+    },
+    "id": "factory-belt-conveyor-1-m",
+    "name": "Belt conveyor 1 m",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "conveyor",
+      "size": [
+        4.0,
+        0.2199999988079071,
+        1.0
+      ],
+      "speed": 1.0
+    },
+    "id": "factory-belt-conveyor-4-m",
+    "name": "Belt conveyor 4 m",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "conveyor",
+      "size": [
+        6.0,
+        0.2199999988079071,
+        1.0
+      ],
+      "speed": 1.0
+    },
+    "id": "factory-belt-conveyor-6-m",
+    "name": "Belt conveyor 6 m",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "kind": "conveyor",
+      "size": [
+        2.0,
+        0.2199999988079071,
+        0.44999998807907104
+      ],
+      "speed": 1.0
+    },
+    "id": "factory-narrow-belt-conveyor",
+    "name": "Narrow belt conveyor",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "roller",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        4.0,
+        0.2199999988079071,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-roller-conveyor-4-m",
+    "name": "Roller conveyor 4 m",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "roller",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        6.0,
+        0.2199999988079071,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-roller-conveyor-6-m",
+    "name": "Roller conveyor 6 m",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "scale",
+      "kind": "equipment",
+      "scale_capacity": 100,
+      "size": [
+        1.2999999523162842,
+        0.2199999988079071,
+        1.25
+      ]
+    },
+    "id": "factory-conveyor-scale-100-kg",
+    "name": "Conveyor scale 100 kg",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "fence",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        2.4000000953674316,
+        1.7999999523162842,
+        0.07999999821186066
+      ]
+    },
+    "id": "factory-long-fence-panel",
+    "name": "Long fence panel",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "equipment": "stop_blade",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [
+        0.07999999821186066,
+        0.11999999731779099,
+        1.100000023841858
+      ]
+    },
+    "id": "factory-wide-stop-blade",
+    "name": "Wide stop blade",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "height": 0.18000000715255737,
+      "inlet": 0.6600000262260437,
+      "kind": "flow_guide",
+      "length": 2.0,
+      "outlet": 0.6600000262260437
+    },
+    "id": "factory-straight-guide",
+    "name": "Straight guide",
+    "schema_version": 2,
+    "version": "1.0.0"
+  }
+]

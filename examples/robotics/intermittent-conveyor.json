@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "id": "intermittent-conveyor",
+  "version": "1.0.0",
+  "name": "Конвейер с паузами",
+  "behavior": {
+    "kind": "conveyor",
+    "size": [
+      2,
+      0.2,
+      1
+    ],
+    "speed": 1
+  },
+  "controllers": [
+    {
+      "id": "timer",
+      "backend": "state_machine",
+      "period_ticks": 3,
+      "program": "{\"initial_state\":\"move\",\"states\":{\"move\":{\"outputs\":{\"Run\":\"1\"},\"transitions\":[{\"when\":\"age >= 0.25\",\"to\":\"wait\"}]},\"wait\":{\"outputs\":{\"Run\":\"0\"},\"transitions\":[{\"when\":\"age >= 0.15\",\"to\":\"move\"}]}}}",
+      "bindings": [
+        {
+          "signal": "Run",
+          "tag": "enabled",
+          "direction": "actuator",
+          "value_type": "bool"
+        }
+      ]
+    }
+  ]
+}

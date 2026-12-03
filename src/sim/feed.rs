@@ -64,20 +64,10 @@ impl RandomFeed {
             let yaw = ((self.belt_yaw % 360.0) + yaw).rem_euclid(360.0);
             let transform = pose(at, yaw);
             if sim.free(&transform, shape.as_ref(), None)
-                && sim
-                    .world
-                    .queries
-                    .intersection_with_shape(
-                        &sim.world.bodies,
-                        &sim.world.colliders,
-                        &transform,
-                        shape.as_ref(),
-                        QueryFilter::exclude_dynamic(),
-                    )
-                    .is_none()
+                && !sim.world.hits_fixture(&transform, shape.as_ref())
                 && queued.iter().all(|(_, other, angle, size, _, product)| {
                     let other_shape = sim.parcel_shape(product.as_deref(), *size);
-                    !rapier3d::parry::query::intersection_test(
+                    !parry3d::query::intersection_test(
                         &transform,
                         shape.as_ref(),
                         &pose(*other, *angle),
@@ -194,7 +184,7 @@ mod tests {
     use super::*;
 
     fn example() -> Project {
-        serde_json::from_str(include_str!("../../examples/flow-alignment.json")).unwrap()
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/flow-alignment.json"))).unwrap()
     }
 
     #[test]
@@ -226,10 +216,8 @@ mod tests {
             }
             let id = format!("source#{index}");
             let parcel = &sim.parcels[&id];
-            let local = frame.inverse() * sim.world.bodies[parcel.body].position();
-            let bounds = sim.world.colliders[parcel.collider]
-                .shape()
-                .compute_aabb(&local);
+            let local = frame.inverse() * sim.world.body_pose(parcel.body);
+            let bounds = sim.world.shape(parcel.collider).compute_aabb(&local);
             assert!((local.translation.x + 2.7).abs() < 0.001);
             assert!((local.rotation * Vector::y() - Vector::y()).norm() < 0.0001);
             assert!(bounds.mins.z >= -0.372 && bounds.maxs.z <= 0.372);
@@ -244,10 +232,7 @@ mod tests {
         sim.reset()?;
         sim.step();
         let body = sim.parcels["source#1"].body;
-        assert_eq!(
-            frame.inverse() * sim.world.bodies[body].position(),
-            positions[0]
-        );
+        assert_eq!(frame.inverse() * sim.world.body_pose(body), positions[0]);
         Ok(())
     }
 
@@ -349,12 +334,12 @@ mod tests {
             guided.step();
             unguided.step();
         }
-        let p = &guided.world.bodies[guided.parcels["source"].body];
-        assert!(p.translation().x > 1.72, "{:?}", p.position());
-        assert!(p.translation().z.abs() < 0.05, "{:?}", p.position());
-        assert!((p.rotation() * Vector::x()).x.abs() > 0.99);
-        let p = &unguided.world.bodies[unguided.parcels["source"].body];
-        assert!((p.translation().z + 0.30).abs() < 0.03);
+        let p = guided.world.body_pose(guided.parcels["source"].body);
+        assert!(p.translation.vector.x > 1.72, "{:?}", p);
+        assert!(p.translation.vector.z.abs() < 0.05, "{:?}", p);
+        assert!((p.rotation * Vector::x()).x.abs() > 0.99);
+        let p = unguided.world.body_pose(unguided.parcels["source"].body);
+        assert!((p.translation.vector.z + 0.30).abs() < 0.03);
         Ok(())
     }
 }

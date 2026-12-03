@@ -1,0 +1,39 @@
+{
+  "faults": [
+    {
+      "tick": 24,
+      "tag": "tank.level_pct",
+      "fault": {
+        "mode": "always_off"
+      }
+    },
+    {
+      "tick": 60,
+      "tag": "tank.level_pct",
+      "fault": null
+    }
+  ],
+  "checks": [
+    {
+      "name": "Mixer interlock on low level",
+      "when": "always",
+      "expect": {
+        "tag": "tank.mixer_on",
+        "op": "eq",
+        "value": false
+      },
+      "given": [
+        {
+          "tag": "tank.level_pct",
+          "op": "le",
+          "value": 15.0
+        },
+        {
+          "tag": "sim.time",
+          "op": "ge",
+          "value": 0.225
+        }
+      ]
+    }
+  ]
+}

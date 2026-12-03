@@ -8,7 +8,10 @@ use crate::des::{MAX_TIME, identifier};
 
 #[path = "simulation.rs"]
 mod simulation;
+pub(crate) const MAX_ROUTE_RELEASES: usize = 10_000;
 pub(super) use self::simulation::run;
+#[cfg(any(feature = "studio", feature = "web", test))]
+pub(crate) use self::simulation::run_prepared;
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -69,6 +72,234 @@ pub struct Route {
     pub interval_ms: u64,
     pub steps: Vec<Step>,
     pub links: Vec<MaterialLink>,
+}
+
+impl Route {
+    pub fn has_consumer(&self, id: &str) -> bool {
+        self.steps
+            .iter()
+            .any(|s| matches!(&s.target, Target::Sink(sink) if sink == id))
+    }
+
+    pub fn order_for(&self, sink: &super::Node) -> super::ConsumerOrder {
+        // Older files store one schedule per route. Assign it to one consumer only.
+        sink.orders.get(&self.id).copied().unwrap_or_else(|| {
+            let first = self.steps.iter().find_map(|s| match &s.target {
+                Target::Sink(id) => Some(id),
+                _ => None,
+            });
+            super::ConsumerOrder {
+                count: if first == Some(&sink.id) {
+                    self.releases
+                } else {
+                    0
+                },
+                interval_ms: self.interval_ms,
+            }
+        })
+    }
+
+    pub(crate) fn orders<'a>(
+        &'a self,
+        graph: &'a Technology,
+    ) -> impl Iterator<Item = super::ConsumerOrder> + 'a {
+        graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == Kind::Sink && self.has_consumer(&n.id))
+            .map(|n| self.order_for(n))
+            .filter(|o| o.count > 0)
+    }
+
+    pub(crate) fn output_per_cycle(&self) -> (Vec<bool>, u64) {
+        let sink_links: Vec<_> = self
+            .links
+            .iter()
+            .map(|link| {
+                self.steps
+                    .iter()
+                    .any(|s| s.id == link.to.step && matches!(s.target, Target::Sink(_)))
+            })
+            .collect();
+        let batch_units: u64 = self
+            .links
+            .iter()
+            .zip(&sink_links)
+            .filter(|(_, sink)| **sink)
+            .map(|(link, _)| u64::from(link.quantity))
+            .sum();
+        (sink_links, batch_units)
+    }
+
+    pub(crate) fn planned_batch(
+        &self,
+        graph: &Technology,
+        plan: &crate::des::OutputPlan,
+        target: u32,
+    ) -> Result<(Vec<bool>, u64, u64)> {
+        let (sink_links, batch_units) = self.output_per_cycle();
+        ensure!(batch_units > 0, "the planned route needs a consumer");
+        let target = u64::from(target);
+        if let Some(exec) = plan.execution {
+            ensure!(
+                (1..=MAX_ROUTE_RELEASES as u32).contains(&exec.max_cycles)
+                    && u64::from(exec.max_cycles) * batch_units >= target,
+                "Лимит циклов недостаточен для плана или превышает 10 000"
+            );
+            ensure!(plan.reserve.is_none(), "Размер партии уже задан в циклах");
+            if plan.mode == crate::des::OutputMode::Fixed {
+                return Ok((
+                    sink_links,
+                    batch_units,
+                    u64::from(exec.max_cycles) * batch_units,
+                ));
+            }
+        }
+        if plan.mode == crate::des::OutputMode::Good {
+            return Ok((sink_links, batch_units, target));
+        }
+        let mut total = target;
+        if let Some(reserve) = &plan.reserve
+            && reserve.percent > 0
+        {
+            let basis = match reserve.basis {
+                crate::des::ReserveBasis::Plan => target,
+                crate::des::ReserveBasis::Loss => {
+                    let system = graph.system.as_ref().context("missing operation catalog")?;
+                    let yields = self.machine_yields(system, graph)?;
+                    let mut expected = 0.0;
+                    for (end, &sink) in sink_links.iter().enumerate() {
+                        if sink {
+                            expected += f64::from(self.links[end].quantity)
+                                * self.output_probability(end, system, &yields)?;
+                        }
+                    }
+                    let needed = target as f64 * batch_units as f64 / expected;
+                    ensure!(
+                        needed.is_finite() && needed < u64::MAX as f64,
+                        "Невозможно рассчитать конечный резерв по браку для этой техкарты"
+                    );
+                    // Avoid adding a whole part to an integral result due to floating-point noise.
+                    ((needed - needed * 8.0 * f64::EPSILON).ceil() as u64).saturating_sub(target)
+                }
+            };
+            let extra = (u128::from(basis) * u128::from(reserve.percent)).div_ceil(100);
+            total = u64::try_from(u128::from(target) + extra).context("Слишком большой резерв")?;
+        }
+        let cycles = total.div_ceil(batch_units);
+        ensure!(
+            cycles <= MAX_ROUTE_RELEASES as u64,
+            "Размер партии превышает предел числа запусков техкарты"
+        );
+        Ok((sink_links, batch_units, cycles * batch_units))
+    }
+
+    fn machine_yields(
+        &self,
+        system: &System,
+        graph: &Technology,
+    ) -> Result<BTreeMap<PortRef, Vec<f64>>> {
+        let mut yields = BTreeMap::<PortRef, Vec<f64>>::new();
+        if graph.nodes.iter().any(|n| !n.operation_settings.is_empty()) {
+            // Before dispatch, each distinct eligible machine has equal weight.
+            // Intersect all incident links so a machine must serve the whole step.
+            let passages = system.passages(graph, self)?;
+            let mut eligible = BTreeMap::<PortRef, BTreeSet<&str>>::new();
+            for link in &self.links {
+                for (port, first) in [(&link.from, true), (&link.to, false)] {
+                    let ids = passages
+                        .iter()
+                        .filter(|p| !p.excluded && p.path.link == link.id)
+                        .filter_map(|p| {
+                            if first {
+                                p.path.equipment.first()
+                            } else {
+                                p.path.equipment.last()
+                            }
+                        })
+                        .map(String::as_str)
+                        .collect::<BTreeSet<_>>();
+                    eligible
+                        .entry(port.clone())
+                        .and_modify(|old| old.retain(|id| ids.contains(id)))
+                        .or_insert(ids);
+                }
+            }
+            for (port, ids) in eligible {
+                let Some(Target::Operation(op)) = self
+                    .steps
+                    .iter()
+                    .find(|s| s.id == port.step)
+                    .map(|s| &s.target)
+                else {
+                    continue;
+                };
+                let recipe = &system.operation(op).context("unknown operation")?.recipe;
+                let values = graph
+                    .nodes
+                    .iter()
+                    .filter(|n| ids.contains(n.id.as_str()))
+                    .map(|n| {
+                        let scrap = n
+                            .operation_settings
+                            .get(op)
+                            .and_then(|s| s.scrap)
+                            .unwrap_or(recipe.scrap);
+                        f64::from(FULL - scrap) / f64::from(FULL)
+                    })
+                    .collect();
+                yields.insert(port, values);
+            }
+        }
+        Ok(yields)
+    }
+
+    // Probability that one terminal unit survives. Each upstream input must arrive
+    // in full for its operation to start. Shared ancestors are counted only once.
+    fn output_probability(
+        &self,
+        end: usize,
+        system: &System,
+        yields: &BTreeMap<PortRef, Vec<f64>>,
+    ) -> Result<f64> {
+        let mut pending = vec![end];
+        let mut seen_links = BTreeSet::new();
+        let mut seen_cycles = BTreeSet::new();
+        let mut probability = 1.0;
+        while let Some(i) = pending.pop() {
+            if !seen_links.insert(i) {
+                continue;
+            }
+            let link = &self.links[i];
+            let step = self
+                .steps
+                .iter()
+                .find(|s| s.id == link.from.step)
+                .context("unknown route step")?;
+            if let Target::Operation(id) = &step.target {
+                let recipe = &system.operation(id).context("unknown operation")?.recipe;
+                let exponent = match recipe.scrap_mode {
+                    super::ScrapMode::PerCycle => i32::from(seen_cycles.insert(&link.from)),
+                    super::ScrapMode::PerItem if i != end => link.quantity as i32,
+                    super::ScrapMode::PerItem => 1,
+                };
+                probability *= match yields.get(&link.from) {
+                    Some(values) if !values.is_empty() => {
+                        values.iter().map(|p| p.powi(exponent)).sum::<f64>() / values.len() as f64
+                    }
+                    _ => (f64::from(FULL - recipe.scrap) / f64::from(FULL)).powi(exponent),
+                };
+                pending.extend(
+                    self.links
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, input)| input.to == link.from)
+                        .map(|(j, _)| j),
+                );
+            }
+        }
+        Ok(probability)
+    }
 }
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
@@ -473,7 +704,7 @@ impl System {
         Ok(output)
     }
 
-    pub(super) fn compile<'a>(&'a self, graph: &Technology) -> Result<Vec<Compiled<'a>>> {
+    pub(crate) fn compile<'a>(&'a self, graph: &Technology) -> Result<Vec<Compiled<'a>>> {
         ensure!(!self.routes.is_empty(), "create a technological route");
         let mut operation_ids = BTreeSet::new();
         for operation in &self.operations {
@@ -499,8 +730,14 @@ impl System {
         let mut compiled = Vec::new();
         for route in &self.routes {
             ensure!(route_ids.insert(&route.id), "duplicate route {}", route.id);
-            releases += u64::from(route.releases);
-            ensure!(releases <= 10_000, "too many route releases");
+            releases += route
+                .orders(graph)
+                .map(|order| u64::from(order.count))
+                .sum::<u64>();
+            ensure!(
+                releases <= MAX_ROUTE_RELEASES as u64,
+                "too many route releases"
+            );
             self.check_route(route, &graph.nodes, true)?;
             let passages = self.passages(graph, route)?;
             let mut variants = Vec::new();
@@ -519,20 +756,32 @@ impl System {
                 variants.push(options);
             }
             let item = Compiled { route, variants };
-            item.plan(&BTreeMap::new())?;
+            item.plan(|_, _| (0, 0))?;
             compiled.push(item);
         }
         Ok(compiled)
     }
 }
 
-pub(super) struct Compiled<'a> {
+#[derive(Clone)]
+pub(crate) struct Compiled<'a> {
     pub route: &'a Route,
     pub variants: Vec<Vec<Vec<String>>>,
 }
 
 impl Compiled<'_> {
-    pub fn plan(&self, loads: &BTreeMap<String, usize>) -> Result<Vec<Vec<String>>> {
+    pub fn plan(
+        &self,
+        score: impl Fn(&MaterialLink, &[String]) -> (usize, u128),
+    ) -> Result<Vec<Vec<String>>> {
+        self.plan_allowed(|_, _| true, score)
+    }
+
+    pub fn plan_allowed(
+        &self,
+        allowed: impl Fn(usize, &[String]) -> bool,
+        score: impl Fn(&MaterialLink, &[String]) -> (usize, u128),
+    ) -> Result<Vec<Vec<String>>> {
         fn choose(
             compiled: &Compiled<'_>,
             order: &[usize],
@@ -587,17 +836,11 @@ impl Compiled<'_> {
         let sorted: Vec<Vec<_>> = self
             .variants
             .iter()
-            .map(|options| {
-                let mut options: Vec<_> = options.iter().collect();
-                options.sort_by_key(|path| {
-                    (
-                        path.iter()
-                            .map(|id| loads.get(id).copied().unwrap_or(0))
-                            .sum::<usize>(),
-                        path.len(),
-                        *path,
-                    )
-                });
+            .zip(&self.route.links)
+            .enumerate()
+            .map(|(i, (options, link))| {
+                let mut options: Vec<_> = options.iter().filter(|p| allowed(i, p)).collect();
+                options.sort_by_key(|path| (score(link, path), path.len(), *path));
                 options
             })
             .collect();

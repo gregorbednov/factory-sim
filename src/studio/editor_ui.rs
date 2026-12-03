@@ -11,6 +11,44 @@ pub(super) const MUTE: Color32 = Color32::from_rgb(156, 173, 175);
 pub(super) const ACCENT: Color32 = Color32::from_rgb(119, 227, 193);
 pub(super) const WARN: Color32 = Color32::from_rgb(249, 192, 112);
 
+/// Narrow property panels stack controls, wider toolbars keep their compact layout.
+#[cfg(feature = "studio")]
+pub(super) fn form_row(ui: &mut Ui, fields: impl FnOnce(&mut Ui)) {
+    if ui.available_width() < 600.0 {
+        ui.vertical(fields);
+    } else {
+        ui.horizontal_wrapped(fields);
+    }
+}
+
+/// A property occupies its own row. Wrapped labels stay in their column.
+#[cfg(feature = "studio")]
+pub(super) fn numeric_property(
+    ui: &mut Ui,
+    label: &str,
+    value: egui::DragValue<'_>,
+) -> egui::Response {
+    if ui.available_width() < 200.0 {
+        let caption = ui.label(label);
+        return ui.add(value).labelled_by(caption.id);
+    }
+    let label_width = (ui.available_width() * 0.62).min(220.0);
+    ui.horizontal(|ui| {
+        let caption = ui
+            .allocate_ui_with_layout(
+                egui::vec2(label_width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(label_width);
+                    ui.add(egui::Label::new(label).wrap())
+                },
+            )
+            .inner;
+        ui.add(value).labelled_by(caption.id)
+    })
+    .inner
+}
+
 pub(super) fn theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
     let mut visuals = egui::Visuals::dark();

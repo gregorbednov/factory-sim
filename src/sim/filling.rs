@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rapier3d::prelude::{Point, Vector};
+use parry3d::math::{Point, Vector};
 use serde::Serialize;
 
 use super::{
@@ -63,9 +63,10 @@ impl Simulation {
                         return None;
                     }
                     let local =
-                        inverse * Point::from(*self.world.bodies[parcel.body].translation());
+                        inverse * Point::from(self.world.body_pose(parcel.body).translation.vector);
                     let rim = local.y + parcel.size[1] * 0.5;
-                    let upright = (self.world.bodies[parcel.body].rotation() * Vector::y()).y > 0.9;
+                    let upright =
+                        (self.world.body_pose(parcel.body).rotation * Vector::y()).y > 0.9;
                     (upright
                         && local.x.abs() <= size[0] * 0.4
                         && local.z.abs() <= size[2] * 0.4
@@ -116,8 +117,8 @@ impl Simulation {
                 );
                 volume_l = contents.volume_l;
                 if volume_l > previous {
-                    self.world.colliders[parcel.collider]
-                        .set_mass(parcel.dry_mass + volume_l as f32);
+                    self.world
+                        .set_mass(parcel.collider, parcel.dry_mass + volume_l as f32);
                 }
             }
             let present = batch.parcel.is_some();

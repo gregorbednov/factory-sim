@@ -1,3 +1,4 @@
+mod admission_ui;
 mod command_icons;
 mod documents;
 mod editor_ui;
@@ -7,7 +8,10 @@ mod i18n;
 mod inspector;
 mod library;
 mod model_workspace;
+mod robot_editor;
+mod measurement_ui;
 mod network_ui;
+mod optimization_ui;
 mod plc_ui;
 mod process_ui;
 mod production_ui;
@@ -91,6 +95,27 @@ struct Settings {
     graphics_quality: render::GraphicsQuality,
 }
 
+fn studio_fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    // Hack includes the arrows used by route labels; use it after the normal UI faces.
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .push("Hack".into());
+    fonts
+}
+
+#[test]
+fn route_labels_have_direction_glyphs() {
+    let mut fonts = egui::epaint::text::Fonts::new(Default::default(), studio_fonts());
+    assert!(
+        fonts
+            .with_pixels_per_point(1.0)
+            .has_glyphs(&egui::FontId::proportional(14.0), "Источник → Сборка · ×5")
+    );
+}
+
 fn settings_path() -> Option<PathBuf> {
     let dir = if cfg!(target_os = "windows") {
         env::var_os("APPDATA").map(PathBuf::from)
@@ -118,11 +143,13 @@ pub fn open(
         .transpose()?
         .unwrap_or_default();
     let backend = backend.unwrap_or(settings.backend);
-    let project = if let Some(path) = &path {
-        Project::load(path)?
-    } else {
-        Project::demo()
-    };
+    let (project,path,import)=if let Some(path)=path {
+        let data=fs::read(&path)?;
+        let mut file=crate::factory::Reader::new(&data)?;
+        if file.kind()==crate::factory::Kind::Project {
+            let p:Project=serde_json::from_value(file.content()?)?;p.validate()?;(p,Some(path),None)
+        } else {(Project::empty("Новая линия"),None,Some(path))}
+    } else {(Project::demo(),None,None)};
     let session = Session::new(project.clone(), true)?;
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = backend.flags();
@@ -141,6 +168,7 @@ pub fn open(
         "Factory Sim",
         options,
         Box::new(move |cc| {
+            cc.egui_ctx.set_fonts(studio_fonts());
             theme(&cc.egui_ctx);
             let gpu = cc
                 .wgpu_render_state
@@ -162,13 +190,15 @@ pub fn open(
                 gpu,
                 fps_limit,
             };
-            Ok(Box::new(documents::Window::new(
+            let mut window=documents::Window::new(
                 config,
                 project,
                 path,
                 session,
                 &cc.egui_ctx,
-            )?))
+            )?;
+            if let Some(path)=import {window.open_project(path)?;}
+            Ok(Box::new(window))
         }),
     )
     .map_err(|e| anyhow!("starting {} editor: {e}", backend.label()))
@@ -195,6 +225,7 @@ enum Dialog {
 enum StandRibbon {
     #[default]
     Simulation,
+    Experiment,
     Library,
     Plc,
     View,
@@ -581,7 +612,10 @@ struct Studio {
     playback_speed: f64,
     speed_input: String,
     model: model_workspace::ModelWorkspace,
+    robot:Option<robot_editor::RobotEditor>,
+    open_robot_template:Option<PathBuf>,
     history: History<EditSnapshot>,
+    deferred_project: Option<Vec<u8>>,
     history_base: Project,
     scene_changed: bool,
 }
@@ -652,6 +686,7 @@ impl Studio {
                     .production_model
                     .clone_from(&self.project.production_model);
                 project.instructor_view = self.project.instructor_view;
+                project.library_allowlist.clone_from(&self.project.library_allowlist);
                 self.history_base = project.clone();
                 self.project = project;
                 self.scene_changed = false;
@@ -715,7 +750,7 @@ impl Studio {
         kind: PartKind,
         product: Option<&str>,
         custom_name: Option<String>,
-        at: Option<[f32; 2]>,
+        at: Option<snap::Placement>,
     ) {
         let id = loop {
             self.serial += 1;
@@ -738,20 +773,51 @@ impl Studio {
             )
             .to_owned()
         });
-        let y = placement_height(&kind, spec);
-        let [x, z] = at.unwrap_or([(self.serial % 5) as f32 - 2.0, -2.2]);
+        let default_position = [
+            (self.serial % 5) as f32 - 2.0,
+            placement_height(&kind, spec),
+            -2.2,
+        ];
+        let (position, yaw) =
+            at.map_or((default_position, 0.0), |at| (at.position.to_array(), at.yaw));
         self.project.parts.push(Part {
             id: id.clone(),
             name,
-            position: [x, y, z],
+            position,
             product: product.map(str::to_owned),
             accumulator_capacity: None,
-            yaw: 0.0,
+            yaw,
             kind,
         });
         self.selection = Some(id);
         self.show_tags = false;
         self.edit();
+    }
+
+    fn place_library_entry(&mut self, entry: library::Entry, at: Option<snap::Placement>) {
+        let Some(package) = &entry.package else {
+            self.add_part(entry.kind, entry.product.as_deref(), Some(entry.name), at);
+            return;
+        };
+        let id = loop {
+            self.serial += 1;
+            let id = format!("part-{}", self.serial);
+            if !self.project.part_id_reserved(&id) { break id; }
+        };
+        let default_position = [(self.serial % 5) as f32 - 2.0, entry.height(&self.project), -2.2];
+        let (position, yaw) = at.map_or((default_position, 0.0), |at| (at.position.to_array(), at.yaw));
+        match package.place(&mut self.project, id.clone(), position, yaw) {
+            Ok(()) => {
+                if let Some(editor) = &mut self.plc {
+                    editor.equipment_added(&self.project, &id);
+                }
+                self.project.parts.last_mut().unwrap().name = entry.name;
+                self.selection = Some(id);
+                self.show_tags = false;
+                self.edit();
+            }
+            Err(error) => self.set_error(Err(error)),
+        }
     }
 
     fn add_product(&mut self, id: &str) {
@@ -769,14 +835,31 @@ impl Studio {
     }
 
     fn remove_part(&mut self, id: &str) -> bool {
-        if self.session.runtime.handle.snapshot().running || !self.project.remove_part(id) {
+        if self.session.runtime.handle.snapshot().running {
             return false;
         }
+        let Some(mut disabled) = self.project.remove_part_with_report(id) else {
+            return false;
+        };
+        if let Some(editor) = &mut self.plc {
+            disabled.extend(editor.equipment_removed(id));
+        }
+        self.report_disabled_controllers(disabled);
         if self.selection.as_deref() == Some(id) {
             self.selection = None;
         }
         self.edit();
         true
+    }
+
+    fn report_disabled_controllers(&mut self, mut disabled: Vec<String>) {
+        if disabled.is_empty() {
+            return;
+        }
+        disabled.sort();
+        disabled.dedup();
+        let label = self.settings.language.text("Controllers disabled after binding removal");
+        self.notice = Some((format!("{label} · {}", disabled.join(", ")), false));
     }
 
     fn workspace_tools(&mut self, ui: &mut Ui, snapshot: &Snapshot, frame: &eframe::Frame) {
@@ -788,6 +871,7 @@ impl Studio {
                     let tabs = ui.horizontal(|ui| {
                         for (tab, label) in [
                             (StandRibbon::Simulation, "Simulation"),
+                            (StandRibbon::Experiment, "Experiment"),
                             (StandRibbon::Library, "Library"),
                             (StandRibbon::Plc, "PLC"),
                             (StandRibbon::View, "View"),
@@ -799,6 +883,7 @@ impl Studio {
                                 tab != StandRibbon::Library || !snapshot.running,
                             ) {
                                 self.stand_ribbon = tab;
+                                if tab==StandRibbon::Experiment { self.model.open_stand(None); }
                                 if tab == StandRibbon::Library {
                                     self.open_library();
                                 }
@@ -1005,6 +1090,7 @@ impl Studio {
                 });
                 self.edit_tools(ui, snapshot.running);
             }
+            StandRibbon::Experiment => {if ui.button(language.text("Simulation")).clicked(){self.stand_ribbon=StandRibbon::Simulation;}},
             StandRibbon::View => self.panel_tools(ui),
             StandRibbon::Library => {
                 ribbon_group(ui, language.text("Element categories"), |ui| {
@@ -1061,7 +1147,7 @@ impl Studio {
                             language.text("Import equipment…"),
                             self.path.as_deref(),
                         )
-                        .add_filter("JSON", &["json"])
+                        .add_filter("Factory Sim", &["factory"])
                         .pick_file()
                     {
                         self.notice = self
@@ -1100,6 +1186,7 @@ impl Studio {
                     let result = (|| {
                         let mut project = self.project.clone();
                         project.drivers = editor.drivers()?;
+                        project.controllers = editor.controllers.clone();
                         let session = Session::new(project.clone(), true)?;
                         session
                             .runtime
@@ -1235,6 +1322,9 @@ impl Studio {
         let result = match (&self.clipboard, self.workspace) {
             (Some(EquipmentCopy::Stand(copy)), Workspace::Physical) => {
                 self.project.with_pasted_part(copy).map(|(project, id)| {
+                    if let Some(editor) = &mut self.plc {
+                        editor.equipment_added(&project, &id);
+                    }
                     self.project = project;
                     self.selection = Some(id);
                     self.show_tags = false;
@@ -1372,18 +1462,18 @@ impl Studio {
         let path = if !save_as && let Some(path) = &self.path {
             path.clone()
         } else {
-            let current = self.path.as_deref().unwrap_or(Path::new("line.json"));
+            let current = self.path.as_deref().unwrap_or(Path::new("line.factory"));
             let dialog = file_dialog(
                 frame,
                 self.settings.language.text("Save project as"),
                 Some(current),
             )
-            .add_filter("JSON", &["json"])
+            .add_filter("Factory Sim", &["factory"])
             .set_file_name(current.file_name().unwrap_or_default().to_string_lossy());
             let Some(path) = dialog.save_file() else {
                 return false;
             };
-            path
+            path.with_extension("factory")
         };
         match self.save_project(&path) {
             Ok(()) => true,
@@ -1395,6 +1485,8 @@ impl Studio {
     }
 
     fn save_project(&mut self, path: &Path) -> Result<()> {
+        if let Some(robot)=&mut self.robot {robot.save(path)?;self.path=Some(path.to_owned());self.unsaved=false;return Ok(());}
+        self.hydrate_project()?;
         let include_model =
             self.workspace == Workspace::Production || self.model.has_unsaved_draft();
         let mut document = self.project.clone();
@@ -1500,8 +1592,16 @@ impl Studio {
                 })
                 .inner
             {
-                self.project.replace_part(index, part);
-                self.edit();
+                match self.project.replace_part(index, part) {
+                    Ok((removed, mut disabled)) => {
+                        if !removed.is_empty() && let Some(editor) = &mut self.plc {
+                            disabled.extend(editor.remove_bindings(|tag| removed.contains(tag)));
+                        }
+                        self.report_disabled_controllers(disabled);
+                        self.edit();
+                    }
+                    Err(error) => self.set_error(Err(error)),
+                }
             }
             ui.separator();
             if self.workspace == Workspace::Physical
@@ -1669,9 +1769,12 @@ impl Studio {
 
     fn import_equipment(&mut self, path: &Path) -> Result<()> {
         let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
-        let package = crate::project::equipment_package::EquipmentPackage::parse(&bytes)
+        let package = crate::project::equipment_package::EquipmentPackage::from_factory(&bytes)
             .with_context(|| format!("parse {}", path.display()))?;
         let (project, id) = package.place_in_scene(&self.project)?;
+        if let Some(editor) = &mut self.plc {
+            editor.equipment_added(&project, &id);
+        }
         self.project = project;
         self.selection = Some(id);
         self.show_tags = false;
@@ -1699,8 +1802,9 @@ impl Studio {
                         .default_width(610.0)
                         .show(ctx, |ui| catalog.ui(ui, &self.project, snapshot, language))
                         .and_then(|response| response.inner.flatten());
+                    if let Some(path)=catalog.open_model.take(){self.open_robot_template=Some(path);done=true;}
                     if let Some(entry) = choice {
-                        self.add_part(entry.kind, entry.product.as_deref(), Some(entry.name), None);
+                        self.place_library_entry(entry, None);
                     }
                 }
             }
@@ -1730,7 +1834,29 @@ impl Studio {
 }
 
 impl Studio {
+    fn hydrate_project(&mut self) -> Result<()> {
+        let Some(bytes) = &self.deferred_project else {
+            return Ok(());
+        };
+        let mut reader = crate::factory::Reader::new(bytes)?;
+        let mut project: Project = serde_json::from_value(reader.content()?)?;
+        project.instructor_view = self.project.instructor_view;
+        project.library_allowlist.clone_from(&self.project.library_allowlist);
+        project.validate()?;
+        let session = Session::new(project.clone(), true)?;
+        self.history_base = project.clone();
+        self.project = project;
+        self.session = session;
+        self.deferred_project = None;
+        Ok(())
+    }
     fn ui(&mut self, ui: &mut Ui, shortcuts_enabled: bool, frame: &eframe::Frame) {
+        if let Some(robot)=&mut self.robot {
+            let changed=egui::CentralPanel::default().show(ui,|ui|robot.ui(ui,self.settings.language)).inner;
+            self.unsaved |= changed;
+            if let Some((message,_))=&self.notice {ui.label(message);}
+            return;
+        }
         let shortcuts_enabled = shortcuts_enabled && self.tag_rename.is_none();
         let language = self.settings.language;
         let snapshot = self.session.runtime.handle.snapshot();
@@ -1810,18 +1936,31 @@ impl Studio {
         if self.workspace != Workspace::ProcessDiagram {
             self.process.cancel_drag();
         }
-        if self.workspace == Workspace::Production {
+        let on_stand = self.workspace==Workspace::Physical && self.stand_ribbon==StandRibbon::Experiment;
+        if self.deferred_project.is_some() && (self.workspace!=Workspace::Production || !self.model.calculation_only()) && let Err(e)=self.hydrate_project(){
+            self.workspace=Workspace::Production;self.model.open_calculation();self.notice=Some((format!("{e:#}"),true));return;
+        }
+        if self.workspace == Workspace::Production || on_stand {
             let paused = !snapshot.running;
             let before =
                 model_before_ribbon.unwrap_or_else(|| self.model.scenario_text().to_owned());
             let change = egui::CentralPanel::default()
                 .show(ui, |ui| {
                     self.model
-                        .ui(ui, language, &mut self.project, paused, frame)
+                        .ui(ui, language, &mut self.project, paused, frame, on_stand)
                 })
                 .inner;
+            if self.model.stand_requested {
+                self.model.stand_requested=false;
+                self.workspace=Workspace::Physical;
+                self.stand_ribbon=StandRibbon::Experiment;
+            } else if on_stand && self.model.left_stand() {
+                self.workspace=Workspace::Production;
+                self.stand_ribbon=StandRibbon::Simulation;
+            }
             match change {
                 route_editor_ui::SceneChange::None => {}
+                route_editor_ui::SceneChange::Document => self.note_scene_change(),
                 route_editor_ui::SceneChange::Physical => {
                     self.edit();
                     self.record_scene_history();
@@ -1928,12 +2067,7 @@ impl Studio {
                     &mut self.object_drag,
                 );
                 if let Some((entry, at)) = interaction.library_drop {
-                    self.add_part(
-                        entry.kind,
-                        entry.product.as_deref(),
-                        Some(entry.name),
-                        Some(at),
-                    );
+                    self.place_library_entry(entry, Some(at));
                 }
                 if let Some(selection) = interaction.selection {
                     self.selection = selection;

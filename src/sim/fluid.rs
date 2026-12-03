@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rapier3d::na::{DMatrix, DVector};
+use parry3d::na::{DMatrix, DVector};
 
 use crate::project::{Part, PartKind, Project, media::Medium, water_distance, water_pipe_points};
 

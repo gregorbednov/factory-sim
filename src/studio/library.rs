@@ -9,178 +9,10 @@ use super::{i18n::Language, viewport};
 use crate::{
     des::technology::{Kind, Technology},
     product::{BOXES, ProductSpec},
-    production::{AssemblyMode, Equipment, Machine, Robot, RobotStep, Staff, StaffRole},
-    project::{
-        HeatedTank, Part, PartKind, Project, default_drain_flow, default_open_valve_resistance,
-        default_pump_head,
-        media::{ATMOSPHERE_KPA, AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger},
-    },
+    production::Equipment,
+    project::{Part, PartKind, Project, equipment_package::EquipmentPackage, media::AirDevice},
     sim::Snapshot,
 };
-
-pub(super) fn presets() -> impl Iterator<Item = PartKind> {
-    palette()
-        .into_iter()
-        .chain(equipment_palette())
-        .chain(station_palette())
-        .chain([
-            PartKind::WaterSource {
-                size: [0.5, 0.9, 0.5],
-                temperature_c: 15.0,
-                max_flow_l_s: 0.03,
-                dirt_mg_l: 0.0,
-            },
-            PartKind::WaterPump {
-                size: [0.42, 0.32, 0.32],
-                max_flow_l_s: 0.03,
-                shutoff_head_m: default_pump_head(),
-                dirt_limit_mg: crate::project::default_pump_dirt_limit(),
-            },
-            PartKind::HeatedTank(HeatedTank::default()),
-            PartKind::WaterValve {
-                size: [0.3, 0.25, 0.23],
-                max_flow_l_s: 0.25,
-                open_resistance: default_open_valve_resistance(),
-            },
-            PartKind::WaterDrain {
-                size: [0.42, 0.13, 0.42],
-                max_flow_l_s: default_drain_flow(),
-            },
-            PartKind::WaterJunction {
-                size: [0.3, 0.22, 0.33],
-                mixing: false,
-            },
-            PartKind::WaterJunction {
-                size: [0.3, 0.22, 0.33],
-                mixing: true,
-            },
-            PartKind::WaterInstrument {
-                size: [0.25, 0.25, 0.18],
-                measurement: crate::project::WaterMeasurement::Flow,
-            },
-            PartKind::WaterInstrument {
-                size: [0.25, 0.25, 0.18],
-                measurement: crate::project::WaterMeasurement::Temperature,
-            },
-            PartKind::WaterInstrument {
-                size: [0.25, 0.25, 0.18],
-                measurement: crate::project::WaterMeasurement::Pressure,
-            },
-            PartKind::WaterFilter {
-                size: [0.35, 0.40, 0.28],
-                clean_resistance: 3.0,
-                dirty_resistance: 32.0,
-                capacity_mg: 4000.0,
-                efficiency_pct: 98.0,
-            },
-            PartKind::WaterHeater {
-                size: [0.42, 0.30, 0.34],
-                max_power_w: 3000.0,
-            },
-            PartKind::WaterHeatExchanger {
-                size: [0.50, 0.42, 0.48],
-                conductance_w_k: 1000.0,
-                resistance: 8.0,
-                secondary_medium: Medium::Water,
-                steam: None,
-            },
-            PartKind::Steam {
-                size: [0.52, 0.75, 0.45],
-                device: SteamDevice::Source {
-                    pressure_kpa_abs: 600.0,
-                    max_flow_kg_s: 0.040,
-                },
-            },
-            PartKind::Steam {
-                size: [0.32, 0.32, 0.24],
-                device: SteamDevice::Valve {
-                    max_flow_kg_s: 0.035,
-                },
-            },
-            PartKind::Steam {
-                size: [0.32, 0.25, 0.27],
-                device: SteamDevice::Trap {
-                    max_flow_kg_s: 0.060,
-                },
-            },
-            PartKind::Steam {
-                size: [0.55, 0.55, 0.46],
-                device: SteamDevice::Receiver {
-                    pressure_kpa_abs: 120.0,
-                },
-            },
-            PartKind::WaterHeatExchanger {
-                size: [0.50, 0.42, 0.48],
-                conductance_w_k: 1000.0,
-                resistance: 8.0,
-                secondary_medium: Medium::Steam,
-                steam: Some(SteamExchanger::default()),
-            },
-            PartKind::Glycol {
-                size: [0.46, 0.68, 0.46],
-                device: GlycolDevice::Buffer {
-                    volume_l: 5.0,
-                    initial_temperature_c: 15.0,
-                },
-            },
-            PartKind::Glycol {
-                size: [0.42, 0.32, 0.32],
-                device: GlycolDevice::Pump {
-                    shutoff_head_m: 3.0,
-                    max_flow_l_s: 0.35,
-                },
-            },
-            PartKind::Glycol {
-                size: [0.56, 0.44, 0.40],
-                device: GlycolDevice::Cooler {
-                    ambient_temperature_c: 15.0,
-                    conductance_w_k: 210.0,
-                    max_power_w: 3000.0,
-                },
-            },
-            PartKind::Air {
-                size: [0.48, 0.42, 0.40],
-                device: AirDevice::Source {
-                    max_pressure_kpa_abs: 650.0,
-                    max_flow_g_s: 6.0,
-                },
-            },
-            PartKind::Air {
-                size: [0.44, 0.70, 0.44],
-                device: AirDevice::Receiver {
-                    volume_l: 2.0,
-                    initial_pressure_kpa_abs: ATMOSPHERE_KPA,
-                },
-            },
-            PartKind::Air {
-                size: [0.38, 0.28, 0.30],
-                device: AirDevice::Valve {
-                    supply_area_mm2: 1.4,
-                    exhaust_area_mm2: 1.8,
-                },
-            },
-            PartKind::Air {
-                size: [0.24, 0.24, 0.24],
-                device: AirDevice::Exhaust,
-            },
-            PartKind::Air {
-                size: [0.64, 0.32, 0.44],
-                device: AirDevice::Cylinder {
-                    stroke: 0.45,
-                    bore_m: 0.032,
-                    dead_volume_l: 0.035,
-                    spring_preload_n: 24.0,
-                    spring_n_m: 150.0,
-                    damping_n_s_m: 95.0,
-                },
-            },
-            PartKind::WaterFiller {
-                size: [0.35, 0.40, 0.40],
-                max_flow_l_s: 0.15,
-                dose_l: 0.45,
-            },
-        ])
-}
 
 pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -> f32 {
     spec.map_or_else(
@@ -202,102 +34,12 @@ pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -
                 ..
             } => 0.6,
             _ if kind.water_size().is_some() => kind.water_size().unwrap()[1] * 0.5,
+            PartKind::Emitter { size, .. } => 0.71 + size[1] * 0.5 + 0.02,
             PartKind::FlowGuide { height, .. } => 0.71 + height * 0.5,
             _ => 0.6,
         },
         |spec| 0.02 + spec.size[1] * 0.5,
     )
-}
-
-fn palette() -> [PartKind; 7] {
-    [
-        PartKind::Conveyor {
-            size: [2.0, 0.22, 1.0],
-            speed: 1.0,
-        },
-        PartKind::Pusher {
-            stroke: 0.9,
-            speed: 1.0,
-        },
-        PartKind::Sensor { range: 1.2 },
-        PartKind::Emitter {
-            interval: 2.0,
-            emission: None,
-            random_spawn_belt: None,
-            size: [0.42, 0.38, 0.46],
-            mass: 2.0,
-        },
-        PartKind::Remover {
-            size: [0.3, 1.0, 1.2],
-        },
-        PartKind::Barrier {
-            size: [2.0, 0.25, 0.07],
-        },
-        PartKind::Crate {
-            size: [0.42, 0.38, 0.46],
-            mass: 2.0,
-        },
-    ]
-}
-
-fn equipment_palette() -> impl Iterator<Item = PartKind> {
-    Equipment::ALL
-        .into_iter()
-        .map(|equipment| PartKind::Equipment {
-            size: equipment.size(),
-            equipment,
-            scale_capacity: 20,
-        })
-        .chain(std::iter::once(PartKind::FlowGuide {
-            length: 2.0,
-            height: 0.18,
-            inlet: 0.95,
-            outlet: 0.64,
-        }))
-}
-
-fn station_palette() -> [PartKind; 7] {
-    let mut two_axis = Robot {
-        two_axis: true,
-        speed: 2.0,
-        ..Robot::default()
-    };
-    for step in &mut two_axis.program {
-        if let RobotStep::Move { at } = step {
-            at[0] *= 0.5;
-            at[1] *= 0.65;
-            at[2] = 0.0;
-        }
-    }
-    [
-        PartKind::Machine {
-            machine: Machine::default(),
-        },
-        PartKind::Machine {
-            machine: Machine::assembly_table(AssemblyMode::Manual),
-        },
-        PartKind::Machine {
-            machine: Machine::assembly_table(AssemblyMode::Automatic),
-        },
-        PartKind::Robot {
-            robot: Robot::default(),
-        },
-        PartKind::Robot { robot: two_axis },
-        PartKind::Staff {
-            staff: Staff {
-                role: StaffRole::Operator,
-                area: "shop".into(),
-                calendar: None,
-            },
-        },
-        PartKind::Staff {
-            staff: Staff {
-                role: StaffRole::Technician,
-                area: "shop".into(),
-                calendar: None,
-            },
-        },
-    ]
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -402,18 +144,28 @@ pub(super) struct Entry {
     pub kind: PartKind,
     pub product: Option<String>,
     category: Category,
-    catalog_label: Option<&'static str>,
+    pub package: Option<std::sync::Arc<EquipmentPackage>>,
+    pub builtin: bool,
 }
 
 impl Entry {
-    fn equipment(language: Language, kind: PartKind, label: &'static str) -> Self {
-        let category = Category::for_part(&kind);
+    fn equipment(
+        language: Language,
+        package: std::sync::Arc<EquipmentPackage>,
+        builtin: bool,
+    ) -> Self {
+        let name = if builtin {
+            language.text(&package.name).to_owned()
+        } else {
+            package.name.clone()
+        };
         Self {
-            name: language.text(label).into(),
-            kind,
-            product: None,
-            category,
-            catalog_label: Some(label),
+            name,
+            kind: package.behavior.clone(),
+            product: package.product.clone(),
+            category: Category::for_part(&package.behavior),
+            package: Some(package),
+            builtin,
         }
     }
 
@@ -423,7 +175,8 @@ impl Entry {
             kind: PartKind::Crate { size, mass },
             product: Some(id),
             category: Category::Products,
-            catalog_label: None,
+            package: None,
+            builtin: false,
         }
     }
 
@@ -434,8 +187,8 @@ impl Entry {
         )
     }
 
-    fn preview(&self, project: &Project, snapshot: &Snapshot) -> egui::ColorImage {
-        let part = Part {
+    pub fn preview_part(&self, project: &Project) -> Part {
+        Part {
             id: String::new(),
             name: self.name.clone(),
             position: [0.0, self.height(project), 0.0],
@@ -443,75 +196,26 @@ impl Entry {
             product: self.product.clone(),
             accumulator_capacity: None,
             kind: self.kind.clone(),
-        };
-        viewport::part_thumbnail(project, &part, snapshot)
+        }
+    }
+
+    fn preview(&self, project: &Project, snapshot: &Snapshot) -> egui::ColorImage {
+        viewport::part_thumbnail(project, &self.preview_part(project), snapshot)
     }
 }
 
 fn built_in_entries(language: Language) -> Vec<Entry> {
-    let mut entries: Vec<_> = presets()
-        .map(|kind| {
-            let label = kind.label();
-            Entry::equipment(language, kind, label)
-        })
-        .collect();
-    let mut add = |name, kind| entries.push(Entry::equipment(language, kind, name));
+    crate::project::equipment_package::builtins()
+        .iter()
+        .map(|package| Entry::equipment(language, package.clone(), true))
+        .collect()
+}
 
-    for (name, size) in [
-        ("Belt conveyor 1 m", [1.0, 0.22, 1.0]),
-        ("Belt conveyor 4 m", [4.0, 0.22, 1.0]),
-        ("Belt conveyor 6 m", [6.0, 0.22, 1.0]),
-        ("Narrow belt conveyor", [2.0, 0.22, 0.45]),
-    ] {
-        add(name, PartKind::Conveyor { size, speed: 1.0 });
-    }
-    for (name, equipment, size, scale_capacity) in [
-        (
-            "Roller conveyor 4 m",
-            Equipment::Roller,
-            [4.0, 0.22, 1.1],
-            20,
-        ),
-        (
-            "Roller conveyor 6 m",
-            Equipment::Roller,
-            [6.0, 0.22, 1.1],
-            20,
-        ),
-        (
-            "Conveyor scale 100 kg",
-            Equipment::Scale,
-            [1.3, 0.22, 1.25],
-            100,
-        ),
-        ("Long fence panel", Equipment::Fence, [2.4, 1.8, 0.08], 20),
-        (
-            "Wide stop blade",
-            Equipment::StopBlade,
-            [0.08, 0.12, 1.1],
-            20,
-        ),
-    ] {
-        add(
-            name,
-            PartKind::Equipment {
-                equipment,
-                size,
-                scale_capacity,
-            },
-        );
-    }
-    add(
-        "Straight guide",
-        PartKind::FlowGuide {
-            length: 2.0,
-            height: 0.18,
-            inlet: 0.66,
-            outlet: 0.66,
-        },
-    );
-
-    entries
+#[cfg(test)]
+pub(super) fn presets() -> impl Iterator<Item = PartKind> {
+    crate::project::equipment_package::builtins()
+        .iter()
+        .map(|package| package.behavior.clone())
 }
 
 #[derive(Serialize)]
@@ -523,7 +227,7 @@ pub(super) struct StandPreset {
 
 fn stand_equipment(language: Language) -> impl Iterator<Item = (StandPreset, Entry)> {
     built_in_entries(language).into_iter().filter_map(|entry| {
-        let (id, kind) = match entry.catalog_label? {
+        let (id, kind) = match entry.package.as_ref()?.name.as_str() {
             "Emitter" => ("emitter", Kind::Source),
             "Machining center" => ("machining_center", Kind::Machine),
             "Manual assembly table" => ("manual_assembly", Kind::Assembly),
@@ -558,6 +262,7 @@ pub(super) fn stand_presets(language: Language) -> Vec<StandPreset> {
 pub(super) fn materialize_technology(project: &mut Project, graph: &Technology) -> Result<usize> {
     let catalog: Vec<_> = stand_equipment(Language::English).collect();
     let mut added = Vec::new();
+    let mut sources = Vec::new();
     // Every new object gets its own strip beyond the footprint of the current scene.
     let mut edge = project
         .parts
@@ -624,6 +329,7 @@ pub(super) fn materialize_technology(project: &mut Project, graph: &Technology) 
             "no free equipment position within the scene bounds"
         );
         edge = z - radius;
+        sources.push((node.id.clone(), entry.package.as_ref().unwrap().clone()));
         added.push(Part {
             id: node.id.clone(),
             name: node.name.clone(),
@@ -645,6 +351,9 @@ pub(super) fn materialize_technology(project: &mut Project, graph: &Technology) 
         let mut candidate = project.clone();
         candidate.version = crate::project::SCHEMA_VERSION;
         candidate.parts.extend(added);
+        for (id, source) in sources {
+            source.lock(&mut candidate, &id)?;
+        }
         candidate.validate()?;
         *project = candidate;
     }
@@ -652,7 +361,12 @@ pub(super) fn materialize_technology(project: &mut Project, graph: &Technology) 
 }
 
 pub(super) struct Library {
+    #[cfg(not(target_arch="wasm32"))]
+    physical:Vec<crate::project::equipment_repository::Physical>,
+    #[cfg(not(target_arch="wasm32"))]
+    pub open_model:Option<std::path::PathBuf>,
     entries: Vec<Entry>,
+    errors: Vec<String>,
     textures: HashMap<usize, TextureHandle>,
     filter: Option<Category>,
     query: String,
@@ -672,6 +386,37 @@ impl Library {
 
     pub fn new(project: &Project, language: Language) -> Self {
         let mut entries = built_in_entries(language);
+        #[cfg(not(target_arch = "wasm32"))]
+        let repository = crate::project::equipment_repository::Repository::load();
+        #[cfg(not(target_arch = "wasm32"))]
+        let (external, mut errors) = (repository.packages, repository.errors);
+        #[cfg(target_arch = "wasm32")]
+        let (external, mut errors) = (Vec::new(), Vec::new());
+        let mut seen = std::collections::BTreeMap::new();
+        for entry in &entries {
+            let p = entry.package.as_ref().unwrap();
+            seen.insert((p.id.clone(), p.revision().to_owned()), p.digest().unwrap());
+        }
+        for package in project.equipment_library.values().cloned().chain(external) {
+            let key = (package.id.clone(), package.revision().to_owned());
+            let digest = package.digest().expect("serializable equipment");
+            if let Some(previous) = seen.get(&key) {
+                if previous != &digest {
+                    errors.push(format!(
+                        "{} {}: {}",
+                        key.0,
+                        key.1,
+                        language.text("Conflicting equipment definitions")
+                    ));
+                }
+                continue;
+            }
+            seen.insert(key, digest);
+            entries.push(Entry::equipment(language, package, false));
+        }
+        if let Some(allowed)=&project.library_allowlist {
+            entries.retain(|entry| entry.package.as_ref().is_some_and(|p| allowed.contains(&p.id)));
+        }
         entries.extend(
             BOXES
                 .iter()
@@ -693,7 +438,12 @@ impl Library {
                 .map(|(id, name, size, mass)| Entry::product(id, name, size, mass)),
         );
         Self {
+            #[cfg(not(target_arch="wasm32"))]
+            physical:repository.physical.into_iter().filter(|p|project.library_allowlist.as_ref().is_none_or(|s|s.contains(&p.id))).collect(),
+            #[cfg(not(target_arch="wasm32"))]
+            open_model:None,
             entries,
+            errors,
             textures: HashMap::new(),
             filter: None,
             query: String::new(),
@@ -714,7 +464,18 @@ impl Library {
             egui::RichText::new(language.text("Click to add or drag to the scene"))
                 .color(ui.visuals().weak_text_color()),
         );
+        for error in &self.errors {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
         let query = self.query.trim().to_lowercase();
+        #[cfg(not(target_arch="wasm32"))]
+        if !self.physical.is_empty() && self.filter.is_none_or(|category|category==Category::Stations) {
+            ui.collapsing(if language==Language::Russian {"Промышленные модели и ячейки"}else{"Industrial models and cells"},|ui|{
+                for p in &self.physical {
+                    if p.name.to_lowercase().contains(&query) && ui.button(format!("{} · {}",p.name,p.version)).clicked(){self.open_model=Some(p.path.clone());}
+                }
+            });
+        }
         let visible: Vec<_> = self
             .entries
             .iter()
@@ -802,7 +563,25 @@ impl Library {
                             if response.clicked() {
                                 chosen = Some(entry.clone());
                             }
-                            response.on_hover_text(&entry.name);
+                            if let Some(package) = &entry.package {
+                                let mut details = format!(
+                                    "{} · {} {}",
+                                    entry.name,
+                                    package.id,
+                                    package.revision()
+                                );
+                                if let Some(maker) = package
+                                    .manufacturer
+                                    .as_deref()
+                                    .or(entry.builtin.then_some("Factory-Sim"))
+                                {
+                                    details.push('\n');
+                                    details.push_str(maker);
+                                }
+                                response.on_hover_text(details);
+                            } else {
+                                response.on_hover_text(&entry.name);
+                            }
                         }
                     });
                 }
@@ -898,6 +677,83 @@ mod tests {
 
     use super::*;
     use crate::sim::Simulation;
+
+    #[test]
+    fn dropping_a_catalog_belt_on_the_stand_uses_the_snap_unless_ctrl_is_held() {
+        use super::super::render::GraphicsQuality;
+        use glam::{Quat, Vec3};
+
+        let mut project = Project::empty("New line");
+        let entries = built_in_entries(Language::English);
+        let belt = entries
+            .iter()
+            .find(|entry| matches!(entry.kind, PartKind::Conveyor { .. }))
+            .unwrap();
+        let drop = |project: &Project, modifiers| {
+            let ctx = egui::Context::default();
+            let snapshot = Simulation::new(project.clone()).unwrap().snapshot();
+            let pointer = Pos2::new(280.0, 240.0);
+            let mut placement = None;
+            for pressed in [true, false] {
+                if !pressed {
+                    egui::DragAndDrop::set_payload(&ctx, belt.clone());
+                }
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 480.0))),
+                        events: vec![
+                            egui::Event::ModifiersChanged(modifiers),
+                            egui::Event::PointerMoved(pointer),
+                            egui::Event::PointerButton {
+                                pos: pointer,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers,
+                            },
+                        ],
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let result = viewport::draw(
+                            ui,
+                            Language::English,
+                            &mut viewport::Camera::default(),
+                            GraphicsQuality::Performance,
+                            project,
+                            &snapshot,
+                            None,
+                            true,
+                            true,
+                            &mut None,
+                        );
+                        if let Some((_, at)) = result.library_drop {
+                            placement = Some(at);
+                        }
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            placement.unwrap()
+        };
+        let raw = drop(&project, egui::Modifiers::NONE);
+        let mut station = entries
+            .iter()
+            .find(|entry| matches!(entry.kind, PartKind::Machine { .. }))
+            .unwrap()
+            .preview_part(&project);
+        station.id = "mill".into();
+        station.yaw = 6.0;
+        let axis = Quat::from_rotation_y(station.yaw.to_radians()) * Vec3::X;
+        let expected = raw.position - Vec3::new(0.08, 0.11, 0.04);
+        station.position = (expected + 2.085 * axis + 0.11 * Vec3::Y).to_array();
+        project.parts.push(station);
+        let snapped = drop(&project, egui::Modifiers::NONE);
+        assert!(snapped.position.distance(expected) < 0.001);
+        assert!((snapped.yaw - 6.0).abs() < 0.001);
+        let free = drop(&project, egui::Modifiers::CTRL);
+        assert!(free.position.distance(raw.position) < 0.001);
+        assert_eq!(free.yaw, raw.yaw);
+    }
 
     #[test]
     fn catalog_presets_have_renderable_models_and_valid_projects() -> anyhow::Result<()> {

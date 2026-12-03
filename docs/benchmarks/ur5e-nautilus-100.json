@@ -1,0 +1,30 @@
+{
+  "completed": 100,
+  "elapsed_ns": 168703404723,
+  "errors": 0,
+  "jobs": 4,
+  "runs": 100,
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "first_seed": 3000,
+  "last_seed": 3099,
+  "verified_replays": [
+    0,
+    49,
+    99
+  ],
+  "cell": "UR5e, Gazebo Harmonic, Nautilus",
+  "host_arch": "x86_64",
+  "completed_ticks": 4190,
+  "previous_series": {
+    "runs": 100,
+    "completed": 100,
+    "errors": 0,
+    "jobs": 4,
+    "elapsed_ns": 170767662524,
+    "verified_replays": [
+      0,
+      49,
+      99
+    ]
+  }
+}

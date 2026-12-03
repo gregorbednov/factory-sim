@@ -11,6 +11,10 @@ pub struct ObservationFile {
     pub version: u32,
     pub engine_version: String,
     pub scene: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub equipment_names: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<ControllerMetadata>,
     pub scene_sha256: String,
     pub commands_sha256: Option<String>,
     pub ticks_per_second: u32,
@@ -20,9 +24,46 @@ pub struct ObservationFile {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct ControllerMetadata {
+    pub id: String,
+    pub backend: String,
+    pub backend_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
+    pub period_ticks: u32,
+    pub program_sha256: String,
+    pub config_sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Replication {
     pub seed: String,
+    /// Present when a commissioning run ended with an error or cancellation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<ReplicationFailure>,
     pub samples: Vec<Sample>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<super::conditions::Conditions>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplicationFailure {
+    pub status: FailureStatus,
+    pub end_tick: u64,
+    pub error: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureStatus {
+    ControllerError,
+    ModelError,
+    Invariant,
+    Cancelled,
+    MemoryLimit,
+    HorizonReached,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -86,7 +127,14 @@ impl ObservationFile {
         (completed, unfinished)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub fn failed_runs(&self) -> usize {
+        self.replications
+            .iter()
+            .filter(|r| r.failure.is_some())
+            .count()
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.version == VERSION
                 && self.ticks_per_second > 0
@@ -103,18 +151,44 @@ impl ObservationFile {
                 && self.commands_sha256.as_deref().is_none_or(valid_hash),
             "invalid experiment input fingerprint"
         );
+        let mut ids = std::collections::BTreeSet::new();
+        for c in &self.controllers {
+            ensure!(
+                !c.id.is_empty()
+                    && ids.insert(&c.id)
+                    && !c.backend.is_empty()
+                    && c.period_ticks > 0
+                    && valid_hash(&c.program_sha256)
+                    && valid_hash(&c.config_sha256),
+                "invalid controller metadata for {}",
+                c.id
+            );
+        }
         for replication in &self.replications {
             replication
                 .seed
                 .parse::<u64>()
                 .context("invalid observation seed")?;
+            let end_tick = if let Some(failure) = &replication.failure {
+                ensure!(
+                    failure.end_tick <= self.horizon_ticks && !failure.error.trim().is_empty(),
+                    "invalid failure metadata for seed {}",
+                    replication.seed
+                );
+                failure.end_tick
+            } else {
+                self.horizon_ticks
+            };
+            if let Some(conditions) = &replication.conditions {
+                conditions.validate(end_tick)?;
+            }
             for sample in &replication.samples {
                 ensure!(
-                    sample.start_tick <= self.horizon_ticks
+                    sample.start_tick <= end_tick
                         && sample.end_tick.is_some() == sample.scrap.is_some()
                         && sample
                             .end_tick
-                            .is_none_or(|end| sample.start_tick < end && end <= self.horizon_ticks)
+                            .is_none_or(|end| sample.start_tick < end && end <= end_tick)
                         && !sample.node.is_empty()
                         && !sample.instance.is_empty()
                         && !sample.product.is_empty(),
@@ -157,12 +231,26 @@ impl Binding {
 
 pub fn apply_observations(
     scenario: &Scenario,
-    mut source: ObservationFile,
+    source: ObservationFile,
     physical_node: String,
     node: &str,
     operation: &str,
     mode: SampleMode,
 ) -> Result<Scenario> {
+    let mut updated = scenario.clone();
+    bind(&mut updated, source, physical_node, node, operation, mode)?;
+    updated.validate()?;
+    Ok(updated)
+}
+
+pub(super) fn bind(
+    updated: &mut Scenario,
+    mut source: ObservationFile,
+    physical_node: String,
+    node: &str,
+    operation: &str,
+    mode: SampleMode,
+) -> Result<()> {
     source.validate()?;
     for replication in &mut source.replications {
         replication
@@ -174,8 +262,35 @@ pub fn apply_observations(
         mode,
         source,
     };
-    binding.values()?;
-    let mut updated = scenario.clone();
+    let values = binding.values()?;
+    if let Some(graph) = &mut updated.technology
+        && let Some(system) = &graph.system
+    {
+        ensure!(
+            system
+                .assignments
+                .iter()
+                .any(|a| a.equipment == node && a.operation == operation),
+            "Операция {operation} не назначена станку {node}"
+        );
+        let mean = values.iter().flatten().sum::<f64>() / values.len() as f64;
+        let machine = graph
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == node)
+            .context("Станок отсутствует в модели")?;
+        machine
+            .operation_settings
+            .entry(operation.into())
+            .or_default()
+            .duration_ms = Some(mean.round() as u64);
+        graph
+            .observations
+            .entry(node.into())
+            .or_default()
+            .insert(operation.into(), binding);
+        return Ok(());
+    }
     let target = updated
         .stages
         .iter_mut()
@@ -192,6 +307,36 @@ pub fn apply_observations(
         target.duration_ms = None;
     }
     target.observation = Some(binding);
-    updated.validate()?;
-    Ok(updated)
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_replication_bounds_its_samples() -> Result<()> {
+        let mut file = serde_json::json!({
+            "version": VERSION, "scene":"cell", "engine_version":"1",
+            "scene_sha256":"a".repeat(64), "ticks_per_second":120, "horizon_ticks":120,
+            "replications":[{"seed":"42", "samples":[{"node":"cnc","product":"part",
+                "instance":"1","start_tick":10,"end_tick":20,"scrap":false}]}]
+        });
+        let legacy = ObservationFile::parse(&file.to_string())?;
+        assert_eq!(legacy.failed_runs(), 0);
+        assert!(
+            serde_json::to_value(legacy)?["replications"][0]
+                .get("failure")
+                .is_none()
+        );
+        file["replications"][0]["failure"] = serde_json::json!({
+            "status":"controller_error", "end_tick":20, "error":"fault at scan"
+        });
+        assert_eq!(ObservationFile::parse(&file.to_string())?.failed_runs(), 1);
+        for invalid in [9, 19, 121] {
+            file["replications"][0]["failure"]["end_tick"] = invalid.into();
+            assert!(ObservationFile::parse(&file.to_string()).is_err());
+        }
+        Ok(())
+    }
 }

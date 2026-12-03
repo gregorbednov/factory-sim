@@ -2,9 +2,9 @@ mod catalog;
 
 use super::*;
 use crate::production::{self, Equipment, Machine, Robot, RobotStep, StaffRole};
+use parry3d::bounding_volume::BoundingVolume;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
-use rapier3d::parry::bounding_volume::BoundingVolume;
 
 const MACHINE_HALF_WIDTH: f32 = 0.55;
 const TRANSFER_SPEED: f32 = 1.6;
@@ -20,8 +20,8 @@ pub(super) struct Cells {
 }
 
 struct Mechanism {
-    body: Option<RigidBodyHandle>,
-    transport: Option<ColliderHandle>,
+    moving: Option<MovingSurface>,
+    transport: Option<SurfaceId>,
     position: f32,
 }
 
@@ -30,6 +30,7 @@ struct Center {
     frame: Isometry<Real>,
     failure_rng: ChaCha8Rng,
     quality_rng: ChaCha8Rng,
+    duration_rng:ChaCha8Rng,
     job: Option<Job>,
     assembly: Option<AssemblyBuffer>,
     fault_tick: Option<u64>,
@@ -117,9 +118,9 @@ impl Transfer {
         None
     }
 
-    fn advance(&mut self, body: &mut RigidBody) -> bool {
-        if let Some(next) = self.next_pose(*body.position(), TRANSFER_SPEED) {
-            body.set_next_kinematic_position(next);
+    fn advance(&mut self, world: &mut dyn ScenePhysics, body: BodyId) -> bool {
+        if let Some(next) = self.next_pose(world.body_pose(body), TRANSFER_SPEED) {
+            world.move_kinematic(body, next);
             return false;
         }
         true
@@ -188,22 +189,25 @@ impl Simulation {
             PartKind::Machine { machine } => {
                 let width = 2.0 * MACHINE_HALF_WIDTH;
                 if machine.assembly.is_some() {
-                    self.world.colliders.insert(
-                        cuboid([width, 0.09, width])
-                            .position(base * Isometry::translation(0.0, -0.045, 0.0)),
+                    self.world.fixed_box(
+                        [width, 0.09, width],
+                        base * Isometry::translation(0.0, -0.045, 0.0),
+                        ContactMaterial::Default,
                     );
                     for x in [-0.47, 0.47] {
                         for z in [-0.47, 0.47] {
-                            self.world.colliders.insert(
-                                cuboid([0.09, 0.51, 0.09])
-                                    .position(base * Isometry::translation(x, -0.345, z)),
+                            self.world.fixed_box(
+                                [0.09, 0.51, 0.09],
+                                base * Isometry::translation(x, -0.345, z),
+                                ContactMaterial::Default,
                             );
                         }
                     }
                 } else {
-                    self.world.colliders.insert(
-                        cuboid([width, 0.6, width])
-                            .position(base * Isometry::translation(0.0, -0.3, 0.0)),
+                    self.world.fixed_box(
+                        [width, 0.6, width],
+                        base * Isometry::translation(0.0, -0.3, 0.0),
+                        ContactMaterial::Default,
                     );
                 }
                 let ports = [machine.intake, machine.outlet, machine.reject];
@@ -213,10 +217,10 @@ impl Simulation {
                     &ports[..]
                 };
                 for &[x, y, z] in supports {
-                    self.world.colliders.insert(
-                        cuboid([0.45, 0.038, 0.45])
-                            .position(base * Isometry::translation(x, y - 0.024, z))
-                            .friction(0.20),
+                    self.world.fixed_box(
+                        [0.45, 0.038, 0.45],
+                        base * Isometry::translation(x, y - 0.024, z),
+                        ContactMaterial::Friction(0.20),
                     );
                 }
                 self.cells.machines.insert(
@@ -236,6 +240,7 @@ impl Simulation {
                         technician: None,
                         failure_rng: production::stream(self.project.production.seed, &part.id, 1),
                         quality_rng: production::stream(self.project.production.seed, &part.id, 2),
+                        duration_rng:production::stream(self.project.production.seed,&part.id,13),
                         running: false,
                         emergency: false,
                         last_start: false,
@@ -262,64 +267,46 @@ impl Simulation {
                 }
                 use Equipment::*;
                 let mut mechanism = Mechanism {
-                    body: None,
+                    moving: None,
                     transport: None,
                     position: 0.0,
                 };
                 match equipment {
                     Roller | Scale | Turntable | ChainTransfer => {
-                        let plate = cuboid(*size)
-                            .friction(1.2)
-                            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
-                        let collider = if *equipment == Turntable {
-                            let body = self.world.bodies.insert(
-                                RigidBodyBuilder::kinematic_position_based().position(base),
-                            );
-                            mechanism.body = Some(body);
-                            self.world.colliders.insert_with_parent(
-                                plate,
-                                body,
-                                &mut self.world.bodies,
-                            )
+                        let material = ContactMaterial::Moving(1.2);
+                        let surface = if *equipment == Turntable {
+                            let moving = self.world.moving_box(*size, base, material);
+                            mechanism.moving = Some(moving);
+                            moving.surface
                         } else {
-                            self.world.colliders.insert(plate.position(base))
+                            self.world.fixed_box(*size, base, material)
                         };
-                        mechanism.transport = Some(collider);
+                        mechanism.transport = Some(surface);
                         if *equipment == ChainTransfer {
-                            let body = self.world.bodies.insert(
-                                RigidBodyBuilder::kinematic_position_based().position(
-                                    base * Isometry::translation(0.0, size[1] * 0.5 - 0.024, 0.0),
-                                ),
-                            );
-                            self.world.colliders.insert_with_parent(
-                                cuboid([size[0] * 0.96, 0.04, size[2] * 0.96])
-                                    .friction(1.2)
-                                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
-                                body,
-                                &mut self.world.bodies,
-                            );
-                            mechanism.body = Some(body);
+                            mechanism.moving = Some(self.world.moving_box(
+                                [size[0] * 0.96, 0.04, size[2] * 0.96],
+                                base * Isometry::translation(0.0, size[1] * 0.5 - 0.024, 0.0),
+                                material,
+                            ));
                         }
                     }
                     Fence => {
-                        self.world.colliders.insert(cuboid(*size).position(base));
+                        self.world.fixed_box(*size, base, ContactMaterial::Default);
                     }
                     FreeRoller | Chute => {
                         let mut deck = base;
                         if *equipment == Chute {
                             deck *= Isometry::rotation(vector![0.0, 0.0, -production::CHUTE_SLOPE]);
                             for ([x, y, z], rail) in production::chute_rails(*size) {
-                                self.world.colliders.insert(
-                                    cuboid(rail).position(deck * Isometry::translation(x, y, z)),
+                                self.world.fixed_box(
+                                    rail,
+                                    deck * Isometry::translation(x, y, z),
+                                    ContactMaterial::Default,
                                 );
                             }
                         }
-                        self.world.colliders.insert(
-                            cuboid(*size)
-                                .position(deck)
-                                .friction(0.04)
-                                .friction_combine_rule(CoefficientCombineRule::Min),
-                        );
+                        self.world
+                            .fixed_box(*size, deck, ContactMaterial::MinimumFriction(0.04));
                     }
                     StopBlade | SafetyDoor => {
                         let offset = if *equipment == StopBlade {
@@ -327,16 +314,11 @@ impl Simulation {
                         } else {
                             0.0
                         };
-                        let body = self.world.bodies.insert(
-                            RigidBodyBuilder::kinematic_position_based()
-                                .position(base * Isometry::translation(0.0, offset, 0.0)),
-                        );
-                        self.world.colliders.insert_with_parent(
-                            cuboid(*size),
-                            body,
-                            &mut self.world.bodies,
-                        );
-                        mechanism.body = Some(body);
+                        mechanism.moving = Some(self.world.moving_box(
+                            *size,
+                            base * Isometry::translation(0.0, offset, 0.0),
+                            ContactMaterial::Default,
+                        ));
                     }
                     _ => {}
                 }
@@ -494,8 +476,8 @@ impl Simulation {
                 device.position = approach(device.position, target, 0.7_f32.to_degrees() * DT);
                 let relative = pose([0.0; 3], device.position);
                 rotation *= relative.rotation;
-                self.world.bodies[device.body.unwrap()]
-                    .set_next_kinematic_position(base * relative);
+                self.world
+                    .move_kinematic(device.moving.unwrap().body, base * relative);
                 self.publish(id, "angle", Value::Float(device.position));
                 self.publish(id, "limit_0", Value::Bool(device.position == 0.0));
                 self.publish(id, "limit_90", Value::Bool(device.position == 90.0));
@@ -509,12 +491,12 @@ impl Simulation {
                     if lateral == 0.0 { 0.0 } else { 0.04 },
                     0.15 * DT,
                 );
-                let chain = device.body.unwrap();
-                self.world.bodies[chain].set_next_kinematic_position(
+                let chain = device.moving.unwrap();
+                self.world.move_kinematic(
+                    chain.body,
                     base * Isometry::translation(0.0, size[1] * 0.5 - 0.024 + device.position, 0.0),
                 );
-                let chain_collider = self.world.bodies[chain].colliders()[0];
-                self.set_surface(chain_collider, rotation * Vector::z() * lateral * speed);
+                self.set_surface(chain.surface, rotation * Vector::z() * lateral * speed);
                 if device.position > 0.004 {
                     travel = 0.0;
                 }
@@ -529,7 +511,8 @@ impl Simulation {
                 0.0
             };
             device.position = approach(device.position, target, 0.8 * DT);
-            self.world.bodies[device.body.unwrap()].set_next_kinematic_position(
+            self.world.move_kinematic(
+                device.moving.unwrap().body,
                 base * Isometry::translation(0.0, device.position - size[1], 0.0),
             );
             self.publish(id, "position", Value::Float(device.position));
@@ -547,26 +530,24 @@ impl Simulation {
             if !obstructed {
                 device.position = next_angle;
             }
-            self.world.bodies[device.body.unwrap()]
-                .set_next_kinematic_position(base * door_transform(size[0], device.position));
+            self.world.move_kinematic(
+                device.moving.unwrap().body,
+                base * door_transform(size[0], device.position),
+            );
             self.publish(id, "obstructed", Value::Bool(obstructed));
             self.publish(id, "closed", Value::Bool(device.position == 0.0));
             self.publish(id, "angle", Value::Float(device.position));
         }
     }
 
-    fn set_surface(&mut self, collider: ColliderHandle, velocity: Vector<Real>) {
-        let previous = self
-            .surfaces
-            .velocities
-            .insert(collider, velocity)
-            .unwrap_or_default();
+    fn set_surface(&mut self, collider: SurfaceId, velocity: Vector<Real>) {
+        let previous = self.world.set_surface_velocity(collider, velocity);
         if (previous.norm_squared() == 0.0) != (velocity.norm_squared() == 0.0)
             || previous.dot(&velocity) < 0.0
         {
             for parcel in self.parcels.values() {
                 if parcel.owner.is_none() {
-                    self.world.bodies[parcel.body].wake_up(true);
+                    self.world.wake(parcel.body);
                 }
             }
         }
@@ -622,13 +603,8 @@ impl Simulation {
                         .values()
                         .filter(|parcel| {
                             parcel.owner.is_none()
-                                && self
-                                    .world
-                                    .narrow
-                                    .contact_pair(surface, parcel.collider)
-                                    .is_some_and(|pair| pair.has_any_active_contact)
                         })
-                        .map(|parcel| self.world.colliders[parcel.collider].mass())
+                        .filter_map(|parcel| self.world.mass_in_contact(surface, parcel.collider))
                         .sum::<f32>()
                         .min(scale_capacity as f32);
                     self.publish(id, "weight_kg", Value::Float(weight));
@@ -660,20 +636,12 @@ impl Simulation {
     }
 
     fn beam(&self, base: &Isometry<Real>, range: f32) -> Option<f32> {
-        let ray = Ray::new(
-            Point::from(base.translation.vector),
-            base.rotation * Vector::x(),
-        );
         self.world
-            .queries
-            .cast_ray(
-                &self.world.bodies,
-                &self.world.colliders,
-                &ray,
+            .ray_hit(
+                base.translation.vector.into(),
+                base.rotation * Vector::x(),
                 range,
-                true,
-                QueryFilter::default()
-                    .predicate(&|collider, _| self.parcel_colliders.contains(&collider)),
+                &|surface| self.parcel_colliders.contains(&surface),
             )
             .map(|(_, distance)| distance)
     }
@@ -704,7 +672,7 @@ impl Simulation {
             .filter(|(_, parcel)| parcel.owner.is_none())
             .filter_map(|(id, parcel)| {
                 let delta = at.inverse_transform_point(&Point::from(
-                    *self.world.bodies[parcel.body].translation(),
+                    self.world.body_pose(parcel.body).translation.vector,
                 ));
                 ((0..3).all(|axis| delta[axis].abs() <= within[axis]) && accepts(id, parcel))
                     .then_some((id, delta.coords.norm_squared()))
@@ -724,10 +692,10 @@ impl Simulation {
             if Some(id.as_str()) == except {
                 return true;
             }
-            let collider = &self.world.colliders[parcel.collider];
-            let other = self.world.bodies[parcel.body].position();
-            !bounds.intersects(&collider.shape().compute_aabb(other))
-                || !rapier3d::parry::query::intersection_test(at, shape, other, collider.shape())
+            let other_shape = self.world.shape(parcel.collider);
+            let other = self.world.body_pose(parcel.body);
+            !bounds.intersects(&other_shape.compute_aabb(&other))
+                || !parry3d::query::intersection_test(at, shape, &other, other_shape)
                     .unwrap_or(true)
         })
     }
@@ -736,30 +704,21 @@ impl Simulation {
         let parcel = self.parcels.get_mut(parcel).unwrap();
         parcel.owner = Some(owner.to_owned());
         self.parcel_colliders.remove(&parcel.collider);
-        self.world.colliders[parcel.collider].set_enabled(false);
-        let body = &mut self.world.bodies[parcel.body];
-        body.set_body_type(RigidBodyType::KinematicPositionBased, true);
-        body.set_linvel(Vector::zeros(), true);
-        body.set_angvel(Vector::zeros(), true);
-        body.set_next_kinematic_position(*body.position());
+        self.world.set_carried(parcel.body, parcel.collider, true);
     }
 
     fn release(&mut self, id: &str) {
         let parcel = self.parcels.get_mut(id).unwrap();
         parcel.owner = None;
         self.parcel_colliders.insert(parcel.collider);
-        self.world.colliders[parcel.collider].set_enabled(true);
-        let body = &mut self.world.bodies[parcel.body];
-        body.set_body_type(RigidBodyType::Dynamic, true);
-        body.set_linvel(Vector::zeros(), true);
-        body.set_angvel(Vector::zeros(), true);
+        self.world.set_carried(parcel.body, parcel.collider, false);
     }
 
     fn tick_assembly_intake(&mut self, id: &str, center: &mut Center) -> bool {
         let buffer = center.assembly.as_mut().unwrap();
         if let Some((parcel, transfer)) = &mut buffer.loading {
             let item = &self.parcels[parcel.as_str()];
-            if transfer.advance(&mut self.world.bodies[item.body]) {
+            if transfer.advance(self.world.as_mut(), item.body) {
                 buffer.stack_height += item.size[1] + 0.004;
                 buffer.staged.push(buffer.loading.take().unwrap().0);
                 if buffer.staged.len() == buffer.required {
@@ -801,7 +760,7 @@ impl Simulation {
             return self.nearest(at, within).is_some();
         };
         let item = &self.parcels[&parcel];
-        let current = *self.world.bodies[item.body].position();
+        let current = self.world.body_pose(item.body);
         let destination = center.frame
             * Isometry::translation(0.0, buffer.stack_height + item.size[1] * 0.5 + 0.004, 0.0);
         self.hold(&parcel, id);
@@ -853,7 +812,7 @@ impl Simulation {
                 let item = &self.parcels[&job.parcel];
                 match &mut job.phase {
                     JobPhase::Loading(travel) => {
-                        if travel.advance(&mut self.world.bodies[item.body]) {
+                        if travel.advance(self.world.as_mut(), item.body) {
                             job.phase = JobPhase::Machining;
                             job.machining_since = Some(self.tick + 1);
                         }
@@ -911,11 +870,11 @@ impl Simulation {
                                     product,
                                 );
                             }
-                            let mut current = *self.world.bodies[body].position();
+                            let mut current = self.world.body_pose(body);
                             if configuration.assembly.is_some() {
                                 // Keep the bottom of the new shape at the same work surface.
                                 current.translation.y += (size[1] - input_height) * 0.5;
-                                self.world.bodies[body].set_position(current, true);
+                                self.world.set_pose(body, current);
                             }
                             for component in job.components.drain(..) {
                                 self.remove_parcel(&component);
@@ -934,12 +893,12 @@ impl Simulation {
                         }
                     }
                     JobPhase::Unloading { scrap, transfer } => {
-                        let shape = self.world.colliders[item.collider].shape();
+                        let shape = self.world.shape(item.collider);
                         blocked = !self.free(transfer.destination(), shape, Some(&job.parcel));
                         if let Some(recorder) = &mut self.transfer_trace {
                             recorder.output_space(&job.parcel, self.tick + 1, !blocked);
                         }
-                        if !blocked && transfer.advance(&mut self.world.bodies[item.body]) {
+                        if !blocked && transfer.advance(self.world.as_mut(), item.body) {
                             self.release(&job.parcel);
                             if let Some(recorder) = &mut self.transfer_trace {
                                 recorder.movement(
@@ -976,7 +935,7 @@ impl Simulation {
                     input_error =
                         item.product.as_deref() != Some(configuration.input.as_str()) || item.scrap;
                     if !input_error {
-                        let current = *self.world.bodies[item.body].position();
+                        let current = self.world.body_pose(item.body);
                         let workholding =
                             base * Isometry::translation(0.0, item.size[1] * 0.5 + 0.05, 0.0);
                         self.hold(&parcel, id);
@@ -1004,7 +963,7 @@ impl Simulation {
                 let item = &self.parcels[&job.parcel];
                 blocked = !self.free(
                     destination,
-                    self.world.colliders[item.collider].shape(),
+                    self.world.shape(item.collider),
                     Some(&job.parcel),
                 );
             }
@@ -1059,13 +1018,15 @@ impl Simulation {
         let size = spec.size;
         let shape = self.parcel_shape(Some(product), size);
         let item = self.parcels.get_mut(id).unwrap();
-        let collider = &mut self.world.colliders[item.collider];
-        collider.set_shape(shape);
+        self.world.set_shape(item.collider, shape);
         if item.product.as_deref() != Some(product) {
             item.liquid = spec.liquid_capacity_l.map(super::filling::Contents::new);
         }
         item.dry_mass = spec.mass;
-        collider.set_mass(spec.mass + item.liquid.map_or(0.0, |liquid| liquid.volume_l as f32));
+        self.world.set_mass(
+            item.collider,
+            spec.mass + item.liquid.map_or(0.0, |liquid| liquid.volume_l as f32),
+        );
         item.size = size;
         item.product = Some(product.to_owned());
         item.scrap = scrap;
@@ -1087,8 +1048,8 @@ impl Simulation {
                     &center.assembly.as_ref()?.loading.as_ref()?.0
                 };
                 let item = &self.parcels[parcel];
-                let at = self.world.bodies[item.body].position();
-                let bounds = self.world.colliders[item.collider].shape().compute_aabb(at);
+                let at = self.world.body_pose(item.body);
+                let bounds = self.world.shape(item.collider).compute_aabb(&at);
                 Some((
                     id.clone(),
                     [at.translation.x, bounds.maxs.y, at.translation.z],
@@ -1132,8 +1093,8 @@ impl Simulation {
                     };
 
                     let item = &self.parcels[&job.parcel];
-                    let current = *self.world.bodies[item.body].position();
-                    let shape = self.world.colliders[item.collider].shape();
+                    let current = self.world.body_pose(item.body);
+                    let shape = self.world.shape(item.collider);
                     let bounds = shape.compute_aabb(&current);
                     let grip_height = bounds.maxs.y - current.translation.y;
                     let mut pickup = pose(arm.at, arm.angle);
@@ -1193,8 +1154,8 @@ impl Simulation {
                         }
                         RobotUnloadPhase::Carry(travel) => {
                             let item = &self.parcels[&task.parcel];
-                            let current = *self.world.bodies[item.body].position();
-                            let shape = self.world.colliders[item.collider].shape();
+                            let current = self.world.body_pose(item.body);
+                            let shape = self.world.shape(item.collider);
                             let next = travel.next_pose(current, robot.speed);
                             if in_machine && outside_work_zone(shape, center.frame, current) {
                                 center.job = None;
@@ -1219,7 +1180,7 @@ impl Simulation {
                                         next.translation.vector + Vector::y() * task.grip_height,
                                     );
                                     arm.at = base.inverse_transform_point(&tool).coords.into();
-                                    self.world.bodies[item.body].set_next_kinematic_position(next);
+                                    self.world.move_kinematic(item.body, next);
                                     moving = true;
                                 } else {
                                     let scrap = item.scrap;
@@ -1329,10 +1290,9 @@ impl Simulation {
                                 if parcel.owner.is_some() {
                                     return None;
                                 }
-                                let body = &self.world.bodies[parcel.body];
-                                let bounds = self.world.colliders[parcel.collider]
-                                    .shape()
-                                    .compute_aabb(body.position());
+                                let current = self.world.body_pose(parcel.body);
+                                let bounds =
+                                    self.world.shape(parcel.collider).compute_aabb(&current);
                                 let p = tool.translation.vector;
                                 ((bounds.maxs.y - p.y).abs() <= 0.10
                                     && (bounds.mins.x..=bounds.maxs.x).contains(&p.x)
@@ -1343,7 +1303,7 @@ impl Simulation {
                             .cloned();
                         if let Some(parcel) = candidate {
                             let item = &self.parcels[&parcel];
-                            let offset = tool.inverse() * self.world.bodies[item.body].position();
+                            let offset = tool.inverse() * self.world.body_pose(item.body);
                             self.hold(&parcel, id);
                             arm.holding = Some(Grip { parcel, offset });
                         }
@@ -1371,7 +1331,7 @@ impl Simulation {
         if let Some(grip) = &arm.holding {
             let body = self.parcels[&grip.parcel].body;
             let tool = base * pose(arm.at, arm.angle);
-            self.world.bodies[body].set_next_kinematic_position(tool * grip.offset);
+            self.world.move_kinematic(body, tool * grip.offset);
         }
         self.publish_arm(
             id,
@@ -1416,8 +1376,8 @@ impl Simulation {
             let id = &grip.parcel;
             let parcel = &self.parcels[id];
             if !self.free(
-                self.world.bodies[parcel.body].position(),
-                self.world.colliders[parcel.collider].shape(),
+                &self.world.body_pose(parcel.body),
+                self.world.shape(parcel.collider),
                 Some(id),
             ) {
                 return false;
@@ -1431,6 +1391,11 @@ impl Simulation {
 
 impl Center {
     fn start_job(&mut self, parcel: String, components: Vec<String>, phase: JobPhase) {
+        if let Some([min,max])=self.config.duration_range_s {
+            let first=production::ticks(min).expect("validated machine duration");
+            let last=production::ticks(max).expect("validated machine duration");
+            self.cycle_ticks=self.duration_rng.gen_range(first..=last);
+        }
         let fail_at = (self.failure_rng.gen_range(0.0..100.0) < self.config.failure_percent)
             .then(|| self.failure_rng.gen_range(0..self.cycle_ticks));
         self.job = Some(Job {
@@ -1505,6 +1470,25 @@ mod tests {
             "machine":{"seconds":0.25,"repair_seconds":0.2,"failure_percent":100,"scrap_percent":100}})
     }
 
+    #[test]
+    fn stochastic_cycle_durations_replay_with_independent_instances()->Result<()> {
+        let sample=||->Result<Vec<Vec<u64>>> {
+            let mut parts=vec![center("west",0.),center("east",4.)];
+            for part in &mut parts {part["machine"]["duration_range_s"]=json!([0.25,0.75]);}
+            let mut sim=Simulation::new(project(parts))?;
+            Ok(sim.cells.machines.values_mut().map(|machine|(0..20).map(|_| {
+                machine.start_job("piece".into(),vec![],JobPhase::Machining);
+                assert!(matches!(machine.job.as_ref().and_then(|j|j.fail_at),Some(t) if t<machine.cycle_ticks));
+                machine.cycle_ticks
+            }).collect()).collect())
+        };
+        let result=sample()?;
+        assert_eq!(result,sample()?);
+        assert_ne!(result[0],result[1]);
+        assert!(result.iter().flatten().all(|t|(30..=90).contains(t)));
+        Ok(())
+    }
+
     fn blank(id: &str, x: f32) -> Json {
         json!({"id":id,"name":id,"position":[x - 0.85,0.665,0.0],"kind":"crate",
             "product":"raw-blank","size":[0.25,0.12,0.34],"mass":1.25})
@@ -1577,7 +1561,7 @@ mod tests {
         assert_eq!(result.body, body);
         assert_eq!(result.product.as_deref(), Some("assembled-product"));
         assert!(result.owner.is_none());
-        assert!((sim.world.bodies[body].translation().x - 0.85).abs() < 0.05);
+        assert!((sim.world.body_pose(body).translation.vector.x - 0.85).abs() < 0.05);
         let samples = sim.finish_observations();
         assert_eq!(samples.len(), 1);
         assert_eq!(samples[0].node, "table");
@@ -1618,7 +1602,11 @@ mod tests {
         assert_eq!(sim.tags["table.scrap_count"].value, Value::Int(1));
         assert_eq!(sim.parcels.len(), 1);
         assert!(sim.parcels["a"].scrap);
-        let at = sim.world.bodies[sim.parcels["a"].body].translation();
+        let at = sim
+            .world
+            .body_pose(sim.parcels["a"].body)
+            .translation
+            .vector;
         assert!((at.z - 0.85).abs() < 0.05);
         Ok(())
     }
@@ -1755,14 +1743,14 @@ mod tests {
         sim.command("cnc.start", Value::Bool(true))?;
         let body = sim.parcels["blank"].body;
         let collider = sim.parcels["blank"].collider;
-        let mut previous = *sim.world.bodies[body].translation();
+        let mut previous = sim.world.body_pose(body).translation.vector;
         let mut saw_loading = false;
         for _ in 0..280 {
             sim.step();
             let item = &sim.parcels["blank"];
             assert_eq!(item.body, body);
             assert_eq!(item.collider, collider);
-            let position = *sim.world.bodies[body].translation();
+            let position = sim.world.body_pose(body).translation.vector;
             assert!((position - previous).norm() <= TRANSFER_SPEED * DT + 0.001);
             previous = position;
             saw_loading |= position.x > -0.7 && position.x < -0.2;
@@ -1775,8 +1763,8 @@ mod tests {
             sim.parcels["blank"].product.as_deref(),
             Some("machined-base")
         );
-        assert!(sim.world.bodies[body].translation().x.abs() < 0.001);
-        assert!((sim.world.colliders[collider].mass() - 0.83).abs() < 0.001);
+        assert!(sim.world.body_pose(body).translation.vector.x.abs() < 0.001);
+        assert!((sim.world.mass(collider) - 0.83).abs() < 0.001);
 
         use super::super::transfers::TransferOutcome;
         use TransferEventKind::*;
@@ -1791,23 +1779,23 @@ mod tests {
         for _ in 0..24 {
             sim.step();
         }
-        assert!(sim.world.bodies[body].translation().y > 0.8);
+        assert!(sim.world.body_pose(body).translation.vector.y > 0.8);
         sim.command("cnc.stop", Value::Bool(true))?;
-        let paused = *sim.world.bodies[body].position();
+        let paused = sim.world.body_pose(body);
         for _ in 0..8 {
             sim.step();
         }
-        assert_eq!(sim.world.bodies[body].position(), &paused);
+        assert_eq!(sim.world.body_pose(body), paused);
         sim.command("cnc.stop", Value::Bool(false))?;
         sim.command("cnc.start", Value::Bool(false))?;
         sim.step();
         sim.command("cnc.start", Value::Bool(true))?;
 
         let mut saw_unloading = false;
-        previous = *sim.world.bodies[body].translation();
+        previous = sim.world.body_pose(body).translation.vector;
         for _ in 0..240 {
             sim.step();
-            let position = *sim.world.bodies[body].translation();
+            let position = sim.world.body_pose(body).translation.vector;
             assert!((position - previous).norm() <= TRANSFER_SPEED * DT + 0.001);
             previous = position;
             saw_unloading |= position.x > 0.2 && position.x < 0.7;
@@ -1818,7 +1806,7 @@ mod tests {
         assert_eq!(item.collider, collider);
         assert!(item.owner.is_none());
         assert_eq!(sim.tags["cnc.good_count"].value, Value::Int(1));
-        assert!((sim.world.bodies[body].translation().x - 0.85).abs() < 0.02);
+        assert!((sim.world.body_pose(body).translation.vector.x - 0.85).abs() < 0.02);
         let trace = &sim.transfer_trace.as_ref().unwrap().trace;
         assert_eq!(trace.transfers[0].outcome, TransferOutcome::Incomplete);
         assert_eq!(
@@ -1894,11 +1882,11 @@ mod tests {
                 spec.mass,
                 Some("raw-blank".into()),
             );
-            let work_pose = *sim.world.bodies[body].position();
+            let work_pose = sim.world.body_pose(body);
             for _ in 0..100 {
                 sim.step();
             }
-            assert_eq!(sim.world.bodies[body].position(), &work_pose);
+            assert_eq!(sim.world.body_pose(body), work_pose);
             assert!(flag(&sim.tags, "cnc", "waiting_unload"));
             assert_eq!(sim.parcels["first"].owner.as_deref(), Some("cnc"));
             assert!(sim.parcels["next"].owner.is_none());
@@ -1911,26 +1899,26 @@ mod tests {
                 }
             }
             assert!(flag(&sim.tags, "arm", "holding"));
-            assert_eq!(sim.world.bodies[body].position(), &work_pose);
+            assert_eq!(sim.world.body_pose(body), work_pose);
             assert!(sim.parcels["next"].owner.is_none());
             sim.command("arm.stop", Value::Bool(true))?;
             for _ in 0..12 {
                 sim.step();
             }
-            assert_eq!(sim.world.bodies[body].position(), &work_pose);
+            assert_eq!(sim.world.body_pose(body), work_pose);
             assert!(sim.parcels["next"].owner.is_none());
             sim.command("arm.stop", Value::Bool(false))?;
             sim.command("arm.start", Value::Bool(false))?;
             sim.step();
             sim.command("arm.start", Value::Bool(true))?;
 
-            let mut previous = *sim.world.bodies[body].translation();
+            let mut previous = sim.world.body_pose(body).translation.vector;
             for _ in 0..150 {
                 sim.step();
-                let current = *sim.world.bodies[body].position();
+                let current = sim.world.body_pose(body);
                 assert!((current.translation.vector - previous).norm() <= 1.5 * DT + 0.001);
                 if !outside_work_zone(
-                    sim.world.colliders[collider].shape(),
+                    sim.world.shape(collider),
                     sim.cells.machines["cnc"].frame,
                     current,
                 ) {
@@ -1967,7 +1955,7 @@ mod tests {
             assert!(first.owner.is_none());
             assert_eq!(first.scrap, scrap);
             assert_eq!(sim.tags[count].value, Value::Int(1));
-            assert!((sim.world.bodies[body].translation().z - outlet_z).abs() < 0.001);
+            assert!((sim.world.body_pose(body).translation.vector.z - outlet_z).abs() < 0.001);
             sim.command("sink.enabled", Value::Bool(true))?;
             sim.step();
             let trace = sim.finish_transfer_trace();
@@ -2060,11 +2048,11 @@ mod tests {
         let mut saw_grip = false;
         for _ in 0..360 {
             let was_holding = flag(&sim.tags, "arm", "holding");
-            let before = *sim.world.bodies[body].position();
+            let before = sim.world.body_pose(body);
             sim.step();
             if !was_holding && flag(&sim.tags, "arm", "holding") {
                 saw_grip = true;
-                let after = sim.world.bodies[body].position();
+                let after = sim.world.body_pose(body);
                 assert!((after.translation.vector - before.translation.vector).norm() < 0.00001);
                 assert!(after.rotation.angle_to(&before.rotation) < 0.001);
             }
@@ -2121,7 +2109,7 @@ mod tests {
         assert!(flag(&sim.tags, "chain", "raised"));
         assert!(flag(&sim.tags, "blade", "raised"));
         assert!(!flag(&sim.tags, "door", "closed"));
-        let pos = |id: &str| *sim.world.bodies[sim.parcels[id].body].translation();
+        let pos = |id: &str| sim.world.body_pose(sim.parcels[id].body).translation.vector;
         assert!(pos("rolling").x > 2.12);
         assert!(pos("side").z > 0.10);
         for _ in 0..240 {

@@ -11,9 +11,25 @@ OutputDir={#DistDir}
 OutputBaseFilename=Factory-Sim-{#AppVersion}-Windows-x64
 Compression=lzma2
 DisableProgramGroupPage=yes
+ChangesAssociations=yes
 
 [Files]
 Source: "{#BinaryPath}"; DestDir: "{app}"; Flags: ignoreversion
+
+Source: "..\equipment\industrial\*"; DestDir: "{app}\industrial"; Flags: recursesubdirs
+Source: "..\examples\robotics\*"; DestDir: "{app}\robotics"; Flags: recursesubdirs
+
+#ifdef AdapterDir
+Source: "{#AdapterDir}\factory_nautilus.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AdapterDir}\factory-nautilus-licenses\*"; DestDir: "{app}\factory-nautilus-licenses"; Flags: recursesubdirs
+Source: "..\examples\commissioning\*"; DestDir: "{app}\commissioning"; Flags: recursesubdirs
+#endif
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\.factory\OpenWithProgids"; ValueType: string; ValueName: "FactorySim.Document"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\FactorySim.Document"; ValueType: string; ValueData: "Factory Sim document"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\FactorySim.Document\DefaultIcon"; ValueType: string; ValueData: "{app}\factory-sim.exe,0"
+Root: HKCU; Subkey: "Software\Classes\FactorySim.Document\shell\open\command"; ValueType: string; ValueData: """{app}\factory-sim.exe"" studio ""%1"""
 
 [Icons]
 Name: "{autoprograms}\Factory Sim"; Filename: "{app}\factory-sim.exe"

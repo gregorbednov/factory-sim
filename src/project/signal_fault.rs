@@ -137,12 +137,56 @@ mod tests {
             .unwrap();
         let mut part = project.parts[index].clone();
         part.kind = crate::project::PartKind::Barrier { size: [1.0; 3] };
-        project.replace_part(index, part);
+        project.replace_part(index, part).unwrap();
         assert!(!project.signal_faults.contains_key("scanner.detected"));
         assert_eq!(
             project.signal_faults["diverter.extend"],
             SignalFault::AlwaysOff
         );
+    }
+
+    #[test]
+    fn range_edit_preserves_faults_and_replay_on_conflict() -> Result<()> {
+        use crate::project::{PartKind, replay::{Event, Replay}};
+        let mut project = Project::demo();
+        let index = project.parts.iter().position(|part| part.id == "scanner").unwrap();
+        let id = "scanner.distance";
+        let mut part = project.parts[index].clone();
+        let PartKind::Sensor { range } = &mut part.kind else { unreachable!() };
+        let original = *range;
+        *range = original / 2.0;
+        let value = Value::Float(original);
+        project.signal_faults.insert(id.into(), SignalFault::Fixed { value });
+        project.replay = Some(Replay {
+            stop_tick: 4,
+            events: [(2, vec![Event::Fault {
+                tag: id.into(),
+                fault: Some(SignalFault::Intermittent { value, period_ticks: 2, active_ticks: 1 }),
+            }])].into(),
+        });
+        project.validate()?;
+        let initial = project.to_json()?;
+        let error = project.replace_part(index, part.clone()).unwrap_err();
+        assert!(error.to_string().contains("Configured fault"));
+        assert_eq!(initial, project.to_json()?);
+        project.signal_faults.remove(id);
+        let before = project.to_json()?;
+        let error = project.replace_part(index, part.clone()).unwrap_err();
+        assert!(error.to_string().contains("scanner.distance: Tick: 2"));
+        assert_eq!(before, project.to_json()?);
+
+        // A value exactly on the new upper limit remains valid.
+        let fitting = Value::Float(original / 2.0);
+        let replay = project.replay.as_mut().unwrap();
+        if let Event::Fault { fault, .. } = &mut replay.events.get_mut(&2).unwrap()[0] {
+            *fault = Some(SignalFault::Fixed { value: fitting });
+        }
+        let (removed, disabled) = project.replace_part(index, part)?;
+        assert!(removed.is_empty() && disabled.is_empty());
+        let mut sim = crate::sim::Simulation::new(serde_json::from_str(&project.to_json()?)?)?;
+        for _ in 0..3 { sim.controlled_step()?; }
+        assert_eq!(sim.snapshot().tags[id].value, fitting);
+        Ok(())
     }
 
     #[test]

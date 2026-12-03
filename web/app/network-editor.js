@@ -314,8 +314,6 @@ export function renderNetwork({block,graph,state,apply,refresh,openOperation,ele
   settings.append(element("summary","Параметры карты"));
   inspector.append(settings);
   settings.append(form(row(text("Название карты",schedule.name,value=>{schedule.name=value;}),
-    number("Число выпусков",schedule.releases,value=>{schedule.releases=value;},1,10000),
-    number("Интервал выпуска, мс",schedule.interval_ms,value=>{schedule.interval_ms=value;}),
     button("Сохранить параметры карты",()=>save(schedule)))));
   const available=[
     ...graph.nodes.filter(node=>node.kind==="source"||node.kind==="sink").map(node=>[node.kind+":"+node.id,node.name]),

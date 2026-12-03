@@ -206,7 +206,7 @@ impl Server {
         encode(self.project.as_ref().ok_or_else(no_scene)?)
     }
 
-    #[tool(description = "List built-in DES scenarios, physical scenes and command scripts")]
+    #[tool(description = "List built-in production models, physical scenes, equipment and command scripts")]
     fn list_examples(&self) -> Reply {
         let examples: Vec<_> = examples::catalog()
             .map(

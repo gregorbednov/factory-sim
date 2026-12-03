@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::factory::{self, Kind};
 use anyhow::{Context, Result};
 use clap::Subcommand;
 
@@ -93,7 +94,7 @@ pub enum DesCommands {
 pub fn execute(command: DesCommands) -> Result<()> {
     match command {
         DesCommands::Validate { scenario } => {
-            let scenario = Scenario::parse(&read(&scenario)?)?;
+            let scenario = Scenario::parse(&plan(&scenario)?)?;
             println!(
                 "{}: {} stages, {} orders",
                 scenario.name,
@@ -102,7 +103,7 @@ pub fn execute(command: DesCommands) -> Result<()> {
             );
         }
         DesCommands::Route { scenario, product } => {
-            let editor = des::Editor::parse(&read(&scenario)?)?;
+            let editor = des::Editor::parse(&plan(&scenario)?)?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&editor.graph(&product)?)?
@@ -113,13 +114,13 @@ pub fn execute(command: DesCommands) -> Result<()> {
             actions,
             output,
         } => {
-            let mut editor = des::Editor::parse(&read(&scenario)?)?;
+            let mut editor = des::Editor::parse(&plan(&scenario)?)?;
             let actions: Vec<des::Edit> =
                 serde_json::from_str(&read(&actions)?).context("parse editor actions")?;
             for action in actions {
                 editor.apply(action)?;
             }
-            write_new(&output, &editor.json()?)?;
+            write_plan(&output, &scenario, serde_json::from_str(&editor.json()?)?)?;
         }
         DesCommands::EditStand {
             scene,
@@ -128,17 +129,17 @@ pub fn execute(command: DesCommands) -> Result<()> {
             output,
         } => {
             let mut scene = Project::load(&scene)?;
-            let editor = des::Editor::parse(&read(&scenario)?)?;
+            let editor = des::Editor::parse(&plan(&scenario)?)?;
             let actions: Vec<des::StandEdit> =
                 serde_json::from_str(&read(&actions)?).context("parse testbed actions")?;
             for action in actions {
                 action.apply(&mut scene, &editor)?;
             }
             scene.validate()?;
-            write_new(&output, &serde_json::to_string_pretty(&scene)?)?;
+            write_document(&output, Kind::Project, &scene)?;
         }
         DesCommands::Run { scenario, output } => {
-            let scenario = Scenario::parse(&read(&scenario)?)?;
+            let scenario = Scenario::parse(&plan(&scenario)?)?;
             let report = des::run(&scenario)?;
             let files = report.files()?;
             fs::create_dir(&output).with_context(|| format!("create {}", output.display()))?;
@@ -160,7 +161,7 @@ pub fn execute(command: DesCommands) -> Result<()> {
             within_ms,
             output,
         } => {
-            let scenario = Scenario::parse(&read(&scenario)?)?;
+            let scenario = Scenario::parse(&plan(&scenario)?)?;
             let report = des::run(&scenario)?;
             let assignment = exchange::export_assignment(
                 &report,
@@ -173,7 +174,7 @@ pub fn execute(command: DesCommands) -> Result<()> {
                     within_ms,
                 },
             )?;
-            write_new(&output, &serde_json::to_string_pretty(&assignment)?)?;
+            write_document(&output, Kind::Assignment, &assignment)?;
             println!("{}", assignment.id);
         }
         DesCommands::ApplyTransfer {
@@ -182,13 +183,18 @@ pub fn execute(command: DesCommands) -> Result<()> {
             replication,
             output,
         } => {
-            let scenario = Scenario::parse(&read(&scenario)?)?;
-            let feedback = exchange::Feedback::parse(&read(&feedback)?)?;
+            let source = scenario;
+            let scenario = Scenario::parse(&plan(&source)?)?;
+            let feedback = exchange::Feedback::parse(&factory::read(&feedback, Kind::Feedback)?)?;
             let updated = exchange::apply_feedback(&scenario, &feedback, replication)?;
             let scenario = serde_json::to_string_pretty(&updated.scenario)?;
             let comparison = serde_json::to_string_pretty(&updated.comparison)?;
             fs::create_dir(&output).with_context(|| format!("create {}", output.display()))?;
-            write_new(&output.join("scenario.json"), &scenario)?;
+            write_plan(
+                &output.join("scenario.factory"),
+                &source,
+                serde_json::from_str(&scenario)?,
+            )?;
             write_new(&output.join("comparison.json"), &comparison)?;
         }
         DesCommands::ApplyObservations {
@@ -200,9 +206,12 @@ pub fn execute(command: DesCommands) -> Result<()> {
             mode,
             output,
         } => {
-            let scenario = Scenario::parse(&read(&scenario)?)?;
-            let observations = ObservationFile::parse(&read(&observations)?)?;
+            let source = scenario;
+            let scenario = Scenario::parse(&plan(&source)?)?;
+            let observations =
+                ObservationFile::parse(&factory::read(&observations, Kind::Observations)?)?;
             let replications = observations.replications.len();
+            let failed = observations.failed_runs();
             let (completed, unfinished) = observations.counts(Some(&physical_node));
             let updated = des::apply_observations(
                 &scenario,
@@ -212,9 +221,9 @@ pub fn execute(command: DesCommands) -> Result<()> {
                 &operation,
                 mode,
             )?;
-            write_new(&output, &serde_json::to_string_pretty(&updated)?)?;
+            write_plan(&output, &source, serde_json::to_value(&updated)?)?;
             println!(
-                "{replications} replications, {completed} completed and {unfinished} unfinished observations"
+                "{replications} replications ({failed} reported unsuccessful), {completed} completed and {unfinished} unfinished observations"
             );
         }
     }
@@ -228,10 +237,12 @@ pub fn observe(
     seeds: &[u64],
     output: &Path,
 ) -> Result<()> {
-    let scene = read(project)?;
-    let script = script.map(read).transpose()?;
+    let scene = factory::read(project, Kind::Project)?;
+    let script = script
+        .map(|p| factory::read(p, Kind::Commands))
+        .transpose()?;
     let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, |_| {})?;
-    write_new(output, &serde_json::to_string_pretty(&observations)?)?;
+    write_document(output, Kind::Observations, &observations)?;
     let (completed, unfinished) = observations.counts(None);
     println!(
         "{} replications, {completed} completed and {unfinished} unfinished observations",
@@ -248,15 +259,17 @@ pub fn trace_transfers(
     output: &Path,
     events: Option<&Path>,
 ) -> Result<()> {
-    let scene = read(project)?;
-    let script = script.map(read).transpose()?;
+    let scene = factory::read(project, Kind::Project)?;
+    let script = script
+        .map(|p| factory::read(p, Kind::Commands))
+        .transpose()?;
     let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, |_| {})?;
     anyhow::ensure!(
         events != Some(output),
         "transfer report and event log need different output paths"
     );
     let csv = events.map(|_| report.events_csv()).transpose()?;
-    write_new(output, &serde_json::to_string_pretty(&report)?)?;
+    write_document(output, Kind::Transfers, &report)?;
     if let Some((path, csv)) = events.zip(csv) {
         write_new(path, &csv)?;
     }
@@ -280,12 +293,14 @@ pub fn replay_assignment(
     seeds: &[u64],
     output: &Path,
 ) -> Result<()> {
-    let assignment = exchange::Assignment::parse(&read(assignment)?)?;
-    let scene = read(project)?;
-    let script = script.map(read).transpose()?;
+    let assignment = exchange::Assignment::parse(&factory::read(assignment, Kind::Assignment)?)?;
+    let scene = factory::read(project, Kind::Project)?;
+    let script = script
+        .map(|p| factory::read(p, Kind::Commands))
+        .transpose()?;
     let result =
         experiment::replay_assignment(assignment, &scene, script.as_deref(), ticks, seeds, |_| {})?;
-    write_new(output, &serde_json::to_string_pretty(&result)?)?;
+    write_document(output, Kind::Feedback, &result)?;
     for (index, run) in result.replications.iter().enumerate() {
         println!(
             "#{} seed {}: {:?}, deadline {:?}",
@@ -298,8 +313,58 @@ pub fn replay_assignment(
     Ok(())
 }
 
+fn plan(path: &Path) -> Result<String> {
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    Ok(serde_json::to_string(
+        &factory::Reader::new(&bytes)?.plan()?,
+    )?)
+}
+fn write_plan(path: &Path, source: &Path, value: serde_json::Value) -> Result<()> {
+    let bytes = fs::read(source).with_context(|| format!("read {}", source.display()))?;
+    let updated = factory::Reader::new(&bytes)?.replace_plan(&value)?;
+    write_new_bytes(path, &updated)
+}
+fn write_document(path: &Path, kind: Kind, value: &impl serde::Serialize) -> Result<()> {
+    write_new_bytes(path, &factory::encode_typed(kind, value)?)
+}
+
+fn write_new_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file = tempfile::NamedTempFile::new_in(
+        path.parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new(".")),
+    )?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist_noclobber(path)?;
+    Ok(())
+}
 fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("read {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_a_plan_preserves_the_stand_coordinates() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("before.factory");
+        let destination = dir.path().join("after.factory");
+        let mut project =
+            factory::Reader::new(include_bytes!("../examples/handoff-scene.factory"))?.content()?;
+        let mut plan =
+            factory::Reader::new(include_bytes!("../examples/handoff-des.factory"))?.plan()?;
+        project["production_model"] = plan.clone();
+        write_document(&source, Kind::Project, &project)?;
+        plan["name"] = "Обновлённый план".into();
+        write_plan(&destination, &source, plan.clone())?;
+        project["production_model"] = plan;
+        let data = fs::read(destination)?;
+        assert_eq!(factory::Reader::new(&data)?.content()?, project);
+        Ok(())
+    }
 }
 
 fn write_new(path: &Path, content: &str) -> Result<()> {

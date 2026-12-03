@@ -38,7 +38,7 @@
       <button id="undo" class="icon-command" type="button" aria-label="Отменить" title="Отменить · Ctrl+Z" aria-keyshortcuts="Control+Z Meta+Z" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 3-5 5 5 5M2 8h11a5 5 0 0 1 5 5v3"/></svg></button>
       <button id="redo" class="icon-command" type="button" aria-label="Повторить" title="Повторить · Ctrl+Shift+Z" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 3 5 5-5 5M18 8H7a5 5 0 0 0-5 5v3"/></svg></button>
     </div>
-    <input id="file" type="file" accept=".json,application/json" hidden>
+    <input id="file" type="file" accept=".factory" hidden>
     <div id="project-tabs" class="project-tabs" aria-label="Открытые проекты"></div>
     <button id="settings" class="icon-command" type="button" title="Настройки" aria-label="Настройки">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 2h4l.6 2.3 1.7.9 2.3-.6 1.9 3.3-1.6 1.7v1.8l1.6 1.7-1.9 3.3-2.3-.6-1.7.9L12 19H8l-.6-2.3-1.7-.9-2.3.6-1.9-3.3 1.6-1.7V9.6L1.5 7.9l1.9-3.3 2.3.6 1.7-.9z"/><circle cx="10" cy="10.5" r="3"/></svg>
@@ -62,6 +62,7 @@
       <div class="ribbon-tabs" aria-label="Разделы инструментов">
         <button id="simulation-tools" type="button" aria-pressed="true">Симуляция</button>
         <button id="library" type="button" aria-pressed="false" disabled>Библиотека</button>
+        <button id="stand-experiment-tab" type="button" aria-pressed="false">Эксперимент</button>
         <button id="stand-view-tab" type="button" aria-pressed="false">Вид</button>
       </div>
       <div class="ribbon-groups" id="stand-simulation-tools">
@@ -97,6 +98,7 @@
       </div>
         <span class="ribbon-caption" aria-hidden="true">Симуляция</span>
       </div>
+
       <div class="ribbon-group" role="group" aria-label="Правка">
         <div class="ribbon-buttons">
           <button class="icon-command" type="button" id="cut-part" disabled aria-label="Вырезать" aria-keyshortcuts="Control+X Meta+X" title="Вырезать · Ctrl+X">
@@ -138,7 +140,7 @@
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 12v5h14v-5M10 2v11m-4-4 4 4 4-4"/></svg>
             </button>
             <button id="import-equipment" type="button" disabled>Оборудование…</button>
-            <input id="equipment-file" type="file" accept=".json,application/json" hidden>
+            <input id="equipment-file" type="file" accept=".factory" hidden>
           </div>
           <span class="ribbon-caption" aria-hidden="true">Импорт</span>
         </div>
@@ -193,8 +195,8 @@
         </div>
         <div class="ribbon-group" role="group" aria-label="Просмотр">
           <div class="ribbon-buttons">
-            <button data-production-tab="calculation">Результаты</button>
-            <button data-production-tab="measurements">Эксперимент на стенде</button>
+            <button id="orders-view" data-production-tab="orders" hidden>Заказы</button><button data-production-tab="calculation">Результаты DES</button>
+            <button data-production-tab="measurements">Замеры со стенда</button>
           </div>
           <span class="ribbon-caption" aria-hidden="true">Просмотр</span>
         </div>
@@ -248,6 +250,64 @@
   <p id="project-feedback" role="status" hidden></p>
   <main id="empty-workspace" hidden><p>Нет открытых проектов</p></main>
   <main id="physical-workspace" class="workbench">
+    <section id="stand-experiment-page" class="experiments" hidden>
+      <button id="back-to-scene" type="button">Вернуться к оборудованию</button>
+      <section id="physics-panel" aria-labelledby="physics-title">
+        <h2 id="physics-title">Эксперимент на стенде</h2>
+        <p id="experiment-target" hidden></p>
+        <form id="physics-form">
+          <div class="field-row">
+            <label>Что измерить <select id="capture">
+              <option value="durations">Длительность обработки</option>
+              <option value="transfers">Перемещения между устройствами</option>
+              <option value="assignment">Воспроизведение задания DES</option>
+            </select></label>
+            <label>Источник сцены <select id="experiment-source">
+              <option value="current" id="current-scene-option" disabled>Открытая сцена</option>
+              <option value="file">Файл .factory</option>
+              <option value="handoff-scene.factory">Пример передачи</option>
+              <option value="production-cell.factory">Производственная ячейка</option>
+            </select></label>
+          </div>
+          <label id="experiment-scene-field">Файл сцены <input id="experiment-scene" type="file" accept=".factory" required></label>
+          <label id="assignment-field" hidden>Файл задания DES <input id="assignment-file" type="file" accept=".factory" disabled></label>
+          <div class="field-row">
+            <label>Горизонт, такты <input id="ticks" type="number" min="1" step="1" value="7200" required></label>
+            <label>Seed через запятую <input id="seeds" type="text" placeholder="1, 2, 3" aria-describedby="seed-hint"></label>
+          </div>
+          <details><summary>Команды эксперимента</summary>
+            <label>Команды <select id="experiment-script">
+              <option value="file">Файл .factory или без команд</option>
+              <option value="handoff-late-script.factory">Задержать принимающий станок</option>
+            </select></label>
+            <label id="experiment-command-field">Файл команд <input id="commands" type="file" accept=".factory"></label>
+          </details>
+          <p id="seed-hint">Каждый seed запускает сцену с начала. Пустое поле использует seed сцены.</p>
+          <small id="timing-definition">Замер обработки включает остановки внутри цикла.</small>
+          <div class="actions">
+            <button class="primary" id="observe" type="submit">Запустить эксперимент</button>
+            <button id="cancel" type="button" disabled>Отменить</button>
+            <button id="save-observations" type="button" disabled>Скачать наблюдения</button>
+            <button id="save-transfers" type="button" hidden>Скачать журнал .factory</button>
+            <button id="save-transfer-events" type="button" hidden>События CSV</button>
+            <button id="save-feedback" type="button" hidden>Скачать ответ .factory</button>
+          </div>
+          <fieldset>
+            <legend>Эксперименты проекта</legend>
+            <label>Сохранённый эксперимент <select id="saved-experiment"><option value="">Выберите эксперимент</option></select></label>
+            <label>Название <input id="experiment-name" type="text"></label>
+            <button type="button" id="keep-experiment" disabled>Сохранить эксперимент в проекте</button>
+            <button type="button" id="export-experiment" disabled>Экспорт эксперимента…</button>
+            <label><input type="checkbox" id="repeat-experiment" disabled> Повторить на сохранённой сцене с командами эксперимента</label>
+          </fieldset>
+          <p id="physics-status" class="notice" role="status"></p>
+          <div id="stand-observed-times"></div>
+          <div id="travel-results"></div>
+          <button id="review-travel" type="button" hidden>Сверить нормативы перемещений</button>
+          <button id="review-observations" type="button" hidden>Перенести длительности в план</button>
+        </form>
+      </section>
+    </section>
     <section id="physical-stage" class="stage" aria-label="Трёхмерная сцена">
       <canvas id="scene" aria-label="Производственная линия. Перетаскивайте оборудование на паузе."></canvas>
       <div id="splash" class="splash">
@@ -276,12 +336,91 @@
       <div id="route-editor"></div>
     </section>
 
+    <section tabindex="-1" data-production-content="orders" aria-label="Заказы" hidden>
+      <section id="admission" hidden aria-labelledby="admission-title">
+        <h2 id="admission-title">Проверка добавления заказа</h2>
+        <details><summary id="commitments-title">Действующие заказы</summary><div id="commitments"></div></details>
+        <form id="admission-form">
+          <div class="planning-fields">
+            <label>Техкарта и выход<select id="admission-output" required></select></label>
+            <label>Количество, шт.<input id="admission-quantity" type="number" min="1" max="4294967295" required></label>
+            <label>Обещанный срок<input id="admission-deadline" type="datetime-local" step="0.001" required></label>
+            <label>Момент решения<input id="admission-at" type="datetime-local" step="0.001" required></label>
+            <label>Требуемая надёжность, %<input id="admission-threshold" type="number" value="90" min="0.01" max="100" step="any" required></label>
+          </div>
+          <details><summary>Параметры проверки и мощности</summary><div class="planning-fields">
+            <label>Испытаний в проверочной серии<input id="admission-trials" type="number" value="200" min="1" max="10000" required></label>
+            <label>Бюджет поиска, вариантов<input id="admission-budget" type="number" value="64" min="1" max="10000" required></label>
+            <label>Искать дополнительный выпуск до, шт. (0 — только заказ)<input id="admission-limit" type="number" value="0" min="0" max="10000" required></label>
+          </div></details>
+          <div class="actions"><button type="submit" class="primary" id="admission-check">Проверить добавление заказа</button><button type="button" id="admission-cancel" hidden>Отменить</button></div>
+        </form>
+        <p class="notice" id="admission-status" role="status"></p><div id="admission-results"></div>
+        <details><summary id="line-title">Варианты линии</summary><div class="actions">
+          <label>Название копии<input id="line-name"></label><button id="line-copy" type="button">Создать копию для изменений</button>
+          <label>Сохранённая линия<select id="line-selection"></select></label><button type="button" id="line-open">Открыть вариант</button>
+        </div></details>
+        <details id="planning-calendar"><summary>Производственный календарь и график ТО</summary>
+          <div id="calendar-editor"></div>
+        </details>
+      </section>
+    </section>
     <section id="results-dock" tabindex="-1" data-production-content="calculation" aria-label="Результаты DES" hidden>
+      <h2>Параметры DES-эксперимента</h2>
+      <div id="applied-portfolio" hidden>Применено расписание портфеля заказов. <button type="button" id="clear-portfolio">Снять расписание</button></div>
+      <div class="field-row" id="plan-settings">
+        <label id="output-mode-field" hidden>Режим выпуска <select id="output-mode" form="scenario-form">
+          <option value="fixed">Партия с резервом</option>
+          <option value="good">До заданного числа годных</option>
+        </select></label>
+        <label id="reserve-basis-field" hidden>Расчёт резерва <select id="reserve-basis" form="scenario-form"><option value="loss">От расчётного излишка</option><option value="plan">От плана</option></select></label>
+        <label id="reserve-percent-field" hidden>Резерв, % <input id="reserve-percent" type="number" min="0" max="4294967295" value="100" form="scenario-form"></label>
+        <label id="output-route-field" hidden>Плановая техкарта <select id="output-route" form="scenario-form"></select></label>
+        <label>Длительность DES-эксперимента, мс <input id="plan-horizon" type="number" min="0" max="9007199254740991" placeholder="До завершения" form="scenario-form"></label>
+        <label>Испытания Монте-Карло <input id="plan-trials" type="number" min="1" max="10000" value="1" required form="scenario-form"></label>
+        <label><span id="plan-target-label">План годных изделий, шт.</span><input id="plan-target" type="number" min="1" max="4294967295" placeholder="Без плана" form="scenario-form"></label>
+      </div>
+      <p id="output-guidance" hidden></p>
+      <button type="button" id="reset-optimization" hidden>Сбросить параметры оптимизации</button>
+      <div class="actions"><button id="run-next" class="primary" type="submit" form="scenario-form" disabled>Запустить новый расчёт</button></div>
+      <div id="des-jobs"></div>
+      <details id="optimization-panel" hidden>
+        <summary>Оптимизация производственного плана</summary>
+        <form id="optimization-form">
+          <fieldset id="optimization-inputs" class="field-row">
+            <label>Плановая техкарта <select id="opt-route" required></select></label>
+            <label>План годных изделий, шт. <input id="opt-target" type="number" min="1" max="4294967295" value="100" required></label>
+            <input id="opt-horizon" type="hidden" value="60000"><label>Обещанный срок <input id="opt-due" type="datetime-local" step="0.001" required></label>
+            <label>Цель <select id="opt-objective"><option value="portfolio">Совместный подбор резерва и расписания</option><option value="minimum_reserve">Подобрать минимальный резерв</option><option value="material" selected>Минимум заготовок при заданной надёжности</option><option value="reliability">Максимальная вероятность выполнения плана</option></select></label>
+            <div id="opt-portfolio" hidden>
+              <label>Выход техкарты <select id="opt-output"></select></label>
+              <button type="button" id="opt-add-order">Добавить заказ</button>
+              <div id="opt-orders"></div>
+              <label>Бюджет поиска, вариантов <input id="opt-budget-count" type="number" min="1" max="10000" value="128"></label>
+            </div>
+            <label id="opt-limit-field">Лимит циклов <input id="opt-limit" type="number" min="1" max="10000" value="120" required></label>
+            <label>Требуемая вероятность, % <input id="opt-threshold" type="number" min="0" max="100" step="any" value="95" required></label>
+            <label>Испытаний на вариант <input id="opt-training" type="number" min="1" max="10000" value="100" required></label>
+            <label>Испытаний для независимой проверки <input id="opt-validation" type="number" min="1" max="10000" value="1000" required></label>
+            <label id="opt-search-field">Поиск <select id="opt-search"><option value="quick">Быстрый с уточнением</option><option value="full">Все размеры партии</option></select></label>
+          </fieldset>
+          <p>Один цикл запрашивает полный комплект заготовок по техкарте. <span id="opt-budget"></span></p>
+          <div class="actions"><button type="submit" id="opt-run">Сравнить варианты</button><button type="button" id="opt-cancel" hidden>Отменить</button></div>
+        </form>
+        <p id="opt-status" role="status"></p>
+        <div id="opt-results" hidden>
+          <div id="opt-summary"></div>
+          <details><summary>Расход материалов и загрузка оборудования</summary><div id="opt-resources"></div></details>
+          <details><summary>Сравнение вариантов</summary><div id="opt-candidates" class="opt-candidates"></div></details>
+          <div class="actions"><button type="button" id="opt-apply">Применить к обычному расчёту</button><button type="button" id="opt-save">Сохранить сравнение</button></div>
+        </div>
+      </details>
       <h2>Результаты DES</h2><p id="run-version" hidden>Модель изменилась после этого прогона.</p>
       <p id="no-des-results">Запустите DES, чтобы увидеть результаты и журнал событий.</p>
         <div id="results" hidden>
           <label for="runs">Прогон</label>
           <select id="runs"></select>
+          <section id="trial-results" hidden><h3>Монте-Карло</h3><dl class="metrics" id="trial-metrics"></dl><h3>Первое испытание и журнал событий</h3></section>
           <dl class="metrics" id="metrics"></dl>
           <div class="actions">
             <button type="button" data-export="summary">Сводка JSON</button>
@@ -323,68 +462,42 @@
     </section>
 
     <div id="experiment-dock" tabindex="-1" data-production-content="measurements" class="experiments" hidden>
-      <div class="actions"><button data-measurement-page="physics-panel" type="button" hidden>Эксперимент</button><button data-measurement-page="binding-panel" type="button" hidden>Применить замеры</button></div>
-      <section id="physics-panel" aria-labelledby="physics-title">
-        <h2 id="physics-title">Эксперимент на стенде</h2>
-        <p id="experiment-target" hidden></p>
-        <form id="physics-form">
-          <label>Источник сцены <select id="experiment-source">
-            <option value="file">Файл JSON</option>
-            <option value="current" id="current-scene-option" disabled>Открытая сцена</option>
-            <option value="handoff-scene.json">Пример передачи</option>
-            <option value="production-cell.json">Производственная ячейка</option>
-          </select></label>
-          <label id="experiment-scene-field">Файл сцены <input id="experiment-scene" type="file" accept=".json,application/json" required></label>
-          <label>Команды <select id="experiment-script">
-            <option value="file">Файл JSON или без команд</option>
-            <option value="handoff-late-script.json">Задержать принимающий станок</option>
-          </select></label>
-          <label id="experiment-command-field">Файл команд <input id="commands" type="file" accept=".json,application/json"></label>
-          <div class="field-row">
-            <label>Горизонт, такты <input id="ticks" type="number" min="1" step="1" value="7200" required></label>
-            <label>Seed через запятую <input id="seeds" type="text" placeholder="1, 2, 3" aria-describedby="seed-hint"></label>
-          </div>
-          <label>Что записать
-            <select id="capture">
-              <option value="durations">Длительности операций</option>
-              <option value="transfers">Журнал материальных передач</option>
-              <option value="assignment">Воспроизведение задания DES</option>
-            </select>
-          </label>
-          <label id="assignment-field" hidden>Файл задания DES <input id="assignment-file" type="file" accept=".json,application/json" disabled></label>
-          <p id="seed-hint">Пустое поле использует seed сцены. Каждый seed запускает отдельную репликацию.</p>
-          <div class="actions">
-            <button class="primary" id="observe" type="submit">Запустить эксперимент</button>
-            <button id="cancel" type="button" disabled>Отменить</button>
-            <button id="save-observations" type="button" disabled>Скачать наблюдения</button>
-            <button id="save-transfers" type="button" hidden>Журнал JSON</button>
-            <button id="save-transfer-events" type="button" hidden>События CSV</button>
-            <button id="save-feedback" type="button" hidden>Ответ стенда JSON</button>
-          </div>
-          <p id="physics-status" class="notice" role="status"></p>
-        </form>
-      </section>
-      <section id="binding-panel" aria-labelledby="binding-title" hidden>
-        <h2 id="binding-title">Применить длительности</h2>
+      <section id="binding-panel" aria-labelledby="binding-title">
+        <h2 id="binding-title">Перенос длительностей в план</h2>
+        <button id="launch-stand-experiment" type="button">Открыть эксперимент на стенде</button>
         <form id="binding-form">
-          <label>Файл наблюдений <input id="observations" type="file" accept=".json,application/json"></label>
-          <label>Станок из наблюдений <select id="physical-node" required><option value="">Загрузите наблюдения</option></select></label>
-          <p class="notice" id="sample-count" role="status"></p>
-          <div class="field-row">
-            <label>ID узла DES <input id="node" required></label>
-            <label>ID операции DES <input id="operation" required></label>
+          <details><summary>Открыть наблюдения из файла</summary><label>Замеры .factory <input id="observations" type="file" accept=".factory"></label></details>
+          <div id="measurement-rows"></div>
+          <div class="planning-fields" id="measurement-destination" hidden>
+            <label>Куда перенести <select id="measurement-line"><option value="current">Текущая линия</option><option value="variant">Новый вариант линии</option></select></label>
+            <label>Название варианта <input id="measurement-name" value="Вариант по замерам"></label>
           </div>
-          <label>Режим длительности <select id="sample-mode"><option value="mean">Среднее завершённых замеров</option><option value="sample">Случайный замер при каждом старте</option></select></label>
+          <span id="measurement-count" role="status"></span>
           <div class="actions">
-            <button class="primary" id="apply" type="submit">Создать вариант сценария</button>
-            <button id="undo-binding" type="button" disabled>Вернуть исходный</button>
+            <button class="primary" id="apply" type="submit" disabled>Принять выбранные нормативы обработки</button>
+            <button id="undo-binding" type="button" disabled>Отменить перенос</button>
+            <button id="review-project" type="button" hidden>Открыть технологическую систему</button>
+            <button id="review-orders" type="button" hidden>Проверить заказ</button>
           </div>
           <p id="binding-status" class="notice" role="status"></p>
         </form>
+        <details id="planned-transfers">
+          <summary>Нормативы перемещений</summary>
+          <form id="travel-form">
+            <div class="planning-fields">
+              <label>Передача в плане <select id="travel-target"></select></label>
+              <label>Замер на стенде <select id="travel-source"></select></label>
+            </div>
+            <p id="travel-compare"></p>
+            <label>Новый норматив от готовности до приёма, мс <input id="travel-norm" type="number" required min="0" step="1"></label>
+            <div class="actions"><button type="button" id="travel-use" disabled>Подставить измеренное среднее</button><button id="travel-save" type="submit">Принять норматив перемещения</button></div>
+            <p id="travel-status" role="status"></p>
+          </form>
+        </details>
         <details id="transfer-recalculation">
           <summary>Пересчёт по фактической передаче</summary>
           <form id="recalculation-form">
-            <label>Ответ имитационного стенда <input id="transfer-feedback-file" type="file" accept=".json,application/json" required></label>
+            <label>Ответ имитационного стенда <input id="transfer-feedback-file" type="file" accept=".factory" required></label>
             <label>Номер репликации <input id="feedback-replication" type="number" min="1" step="1" value="1" required></label>
             <div class="actions">
               <button id="apply-transfer" type="submit">Пересчитать открытый сценарий</button>
@@ -447,6 +560,13 @@
         <button value="discard">Закрыть без сохранения</button>
         <button value="cancel" autofocus>Отмена</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="add-equipment-dialog" aria-labelledby="add-equipment-title">
+    <form method="dialog">
+      <h2 id="add-equipment-title">Добавить оборудование в проект?</h2>
+      <p id="equipment-destination"></p>
+      <div class="actions"><button value="cancel">Отмена</button><button class="primary" value="add">Добавить оборудование</button></div>
     </form>
   </dialog>
   <dialog id="model-dialog" aria-labelledby="model-title">

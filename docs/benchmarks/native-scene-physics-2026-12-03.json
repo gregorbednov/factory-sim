@@ -1,0 +1,46 @@
+{
+  "trace_every": 5,
+  "snapshots": 1920,
+  "scenes": {
+    "sorting": {
+      "ticks": 1200,
+      "snapshots": 240,
+      "sha256": "6367168b44f335f9153311963677a39f2a5aa7c190131f7e924d58158f92b7a7"
+    },
+    "flow-alignment": {
+      "ticks": 1200,
+      "snapshots": 240,
+      "sha256": "9e34389bd8938f3e08ce3fe8b8adb9ae1c07922e48d25662f1e057220acd3ddc"
+    },
+    "catalog-devices": {
+      "ticks": 720,
+      "snapshots": 144,
+      "sha256": "9f375eca3572c01df9957d258b5d29c1ecf7dceaf93fed6f5c32d11bd1cf8651"
+    },
+    "pneumatic-pusher": {
+      "ticks": 720,
+      "snapshots": 144,
+      "sha256": "dd7580a762c57f94e45f80f87201fd43327cd232fa97044e86ff5b73770be1b3"
+    },
+    "production-cell": {
+      "ticks": 1200,
+      "snapshots": 240,
+      "sha256": "dc61bd80d1614cf84a3296416db057ad0ecbe062573cdc53bcc1095b714d23fd"
+    },
+    "water-treatment-filling": {
+      "ticks": 960,
+      "snapshots": 192,
+      "sha256": "86a54acceeea53fbf213616e7ab81b74a7e08f49b44d84cef88b8dffe81c4a5d"
+    },
+    "handoff-scene": {
+      "ticks": 1200,
+      "snapshots": 240,
+      "sha256": "1e180540fb93eceb356cf43cd5043aeae1138030e136dd753cdad74d1d4dcc98"
+    },
+    "commissioning/sorting": {
+      "ticks": 2400,
+      "snapshots": 480,
+      "sha256": "69b43c9d3f6ab27c54bb68b2d090e892eff95d2f0ac649b72e30de5bd8a268a2"
+    }
+  }
+}

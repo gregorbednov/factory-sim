@@ -1,0 +1,351 @@
+{
+  "schema_version": 1,
+  "period_ticks": 5,
+  "horizon_ticks": 14000,
+  "signals": {
+    "infeed.present": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "machine.present": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "robot.machining": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "outfeed.present": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "cell.permit": {
+      "direction": "actuator",
+      "initial": false
+    },
+    "machine.done": {
+      "direction": "actuator",
+      "initial": false
+    },
+    "robot.done": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "buffer.present": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "buffer.overflow": {
+      "direction": "sensor",
+      "initial": false
+    }
+  },
+  "controllers": [
+    {
+      "id": "cell",
+      "backend": "nautilus",
+      "period_ticks": 10,
+      "program": "PROGRAM Main\nVAR_EXTERNAL Overflow, Infeed, AtMachine, Released, AtOutput, Permit, Processed : BOOL; END_VAR\nVAR Dwell : TON; END_VAR\nPermit := Infeed AND NOT AtOutput AND NOT Overflow;\nDwell(IN := AtMachine AND Released, PT := T#150ms);\nProcessed := Dwell.Q;\nEND_PROGRAM",
+      "bindings": [
+        {
+          "signal": "Infeed",
+          "tag": "infeed.present",
+          "direction": "sensor",
+          "value_type": "bool"
+        },
+        {
+          "signal": "AtMachine",
+          "tag": "machine.present",
+          "direction": "sensor",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Released",
+          "tag": "robot.machining",
+          "direction": "sensor",
+          "value_type": "bool"
+        },
+        {
+          "signal": "AtOutput",
+          "tag": "outfeed.present",
+          "direction": "sensor",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Permit",
+          "tag": "cell.permit",
+          "direction": "actuator",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Processed",
+          "tag": "machine.done",
+          "direction": "actuator",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Overflow",
+          "tag": "buffer.overflow",
+          "direction": "sensor",
+          "value_type": "bool"
+        }
+      ]
+    }
+  ],
+  "cell": {
+    "tool": {
+      "mount_link": "wrist_3_link",
+      "length_m": 0.075,
+      "radius_m": 0.007,
+      "mass_kg": 0.12,
+      "grasp_offset_m": 0.1,
+      "capture_radius_m": 0.031,
+      "stiffness_n_m": 700,
+      "max_force_n": 20
+    },
+    "workpieces": {
+      "blank": {
+        "center_m": [
+          0.8172,
+          0.3329,
+          0.0628
+        ],
+        "size_m": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "mass_kg": 0.1
+      }
+    },
+    "stations": {
+      "infeed": {
+        "center_m": [
+          0.8172,
+          0.3329,
+          0.0253
+        ],
+        "size_m": [
+          0.11,
+          0.1,
+          0.045
+        ],
+        "belt_velocity_m_s": [
+          0.008,
+          0
+        ]
+      },
+      "machine": {
+        "center_m": [
+          0.6652319,
+          0.5797455,
+          0.0253
+        ],
+        "size_m": [
+          0.055,
+          0.055,
+          0.045
+        ]
+      },
+      "outfeed": {
+        "center_m": [
+          0.4414751,
+          0.7640275,
+          0.0253
+        ],
+        "size_m": [
+          0.055,
+          0.055,
+          0.045
+        ],
+        "belt_velocity_m_s": [
+          0.015,
+          0
+        ]
+      },
+      "buffer": {
+        "center_m": [
+          0.1700763,
+          0.8658593,
+          0.0253
+        ],
+        "size_m": [
+          0.11,
+          0.1,
+          0.045
+        ]
+      }
+    },
+    "sensors": {
+      "infeed.present": {
+        "center_m": [
+          0.8172,
+          0.3329,
+          0.0628
+        ],
+        "size_m": [
+          0.088,
+          0.088,
+          0.065
+        ]
+      },
+      "machine.present": {
+        "center_m": [
+          0.6652319,
+          0.5797455,
+          0.0628
+        ],
+        "size_m": [
+          0.088,
+          0.088,
+          0.065
+        ]
+      },
+      "outfeed.present": {
+        "center_m": [
+          0.4414751,
+          0.7640275,
+          0.0628
+        ],
+        "size_m": [
+          0.088,
+          0.088,
+          0.065
+        ]
+      },
+      "buffer.present": {
+        "center_m": [
+          0.1700763,
+          0.8658593,
+          0.0628
+        ],
+        "size_m": [
+          0.088,
+          0.088,
+          0.065
+        ],
+        "overflow": {
+          "capacity": 1,
+          "tag": "buffer.overflow"
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "wait_signal",
+      "tag": "cell.permit",
+      "value": true
+    },
+    {
+      "op": "gripper",
+      "closed": true,
+      "workpiece": "blank"
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_lift_joint": -0.16
+      },
+      "speed": 0.65,
+      "acceleration": 2,
+      "tolerance": 0.0015
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_pan_joint": 0.33
+      },
+      "speed": 0.65,
+      "acceleration": 2,
+      "tolerance": 0.0015
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_lift_joint": -0.025
+      },
+      "speed": 0.65,
+      "acceleration": 2,
+      "tolerance": 0.0015
+    },
+    {
+      "op": "gripper",
+      "closed": false
+    },
+    {
+      "op": "set_signal",
+      "tag": "robot.machining",
+      "value": true
+    },
+    {
+      "op": "wait_signal",
+      "tag": "machine.done",
+      "value": true
+    },
+    {
+      "op": "gripper",
+      "closed": true,
+      "workpiece": "blank"
+    },
+    {
+      "op": "set_signal",
+      "tag": "robot.machining",
+      "value": false
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_lift_joint": -0.16
+      },
+      "speed": 0.65,
+      "acceleration": 2,
+      "tolerance": 0.0015
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_pan_joint": 0.66
+      },
+      "speed": 0.65,
+      "acceleration": 2,
+      "tolerance": 0.0015
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_lift_joint": -0.025
+      },
+      "speed": 0.65,
+      "acceleration": 2,
+      "tolerance": 0.0015
+    },
+    {
+      "op": "gripper",
+      "closed": false
+    },
+    {
+      "op": "wait_signal",
+      "tag": "outfeed.present",
+      "value": true
+    },
+    {
+      "op": "wait_ticks",
+      "ticks": 100
+    },
+    {
+      "op": "set_signal",
+      "tag": "robot.done",
+      "value": true
+    }
+  ],
+  "operations": [
+    {
+      "node": "machine",
+      "workpiece": "blank",
+      "product": "machined_blank",
+      "start_signal": "robot.machining",
+      "finish_signal": "machine.done"
+    }
+  ]
+}

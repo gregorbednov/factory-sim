@@ -1,0 +1,18 @@
+{
+  "id": "universal-robots-ur5e",
+  "version": "1.0.0",
+  "manufacturer": "Universal Robots",
+  "model": "UR5e",
+  "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+  "revision": "3852128295499b52f38f82171f5ff3f21ecdfa22",
+  "license": "BSD-3-Clause",
+  "fidelity": {
+    "geometry": "14 upstream visual and collision meshes",
+    "kinematics": "Nominal six-axis serial arm and fixed tool frames from the source URDF",
+    "dynamics": "Link masses, inertias, effort and velocity bounds from the source description",
+    "drives": "Ideal commanded joint velocity in the Gazebo test",
+    "controller": "Factory-Sim joint controller. The reference cell uses a separate Nautilus PLC.",
+    "calibration": "Nominal model. Individual calibration data absent.",
+    "validation": "Simulated joint motion, FK/IK and transport of a 0.1 kg workpiece on Gazebo Harmonic. Hardware measurements unavailable."
+  }
+}

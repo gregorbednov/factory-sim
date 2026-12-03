@@ -1,8 +1,15 @@
 mod cell;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod backend;
 mod feed;
 mod filling;
 mod fluid;
 mod media;
+mod native_world;
+mod scene_physics;
+use scene_physics::{
+    BodyId, ContactMaterial, JointId, MovingSurface, PositionMotor, ScenePhysics, SurfaceId,
+};
 #[cfg(test)]
 mod media_tests;
 #[cfg(test)]
@@ -12,17 +19,21 @@ mod thermal;
 mod transfers;
 
 pub use transfers::{
-    ReplayFailure, ReplayFailureCause, TransferEvent, TransferEventKind, TransferTrace,
-    material_port_positions,
+    ReplayFailure, ReplayFailureCause, TransferEvent, TransferEventKind, TransferOutcome,
+    TransferTrace, material_port_positions,
 };
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     sync::Arc,
 };
 
 use anyhow::{Context, Result, ensure};
-use rapier3d::prelude::*;
+use parry3d::{
+    math::{Isometry, Point, Real, Vector},
+    na::{self as nalgebra, vector},
+    shape::{Cuboid, Shape, SharedShape},
+};
 use serde::Serialize;
 
 use crate::{
@@ -33,7 +44,6 @@ use crate::{
     },
 };
 
-#[cfg(any(feature = "studio", feature = "web", test))]
 use crate::project::signal_fault::SignalFault;
 
 // Current fixed simulation tick rate. Display refresh and PLC polling are independent.
@@ -43,6 +53,7 @@ pub const PLAYBACK_SPEEDS: [f64; 7] = [1.0, 0.25, 0.5, 2.0, 4.0, 8.0, 16.0];
 #[cfg(any(feature = "studio", feature = "web"))]
 pub const PLAYBACK_SPEED_RANGE: std::ops::RangeInclusive<f64> = 0.01..=16.0;
 pub const DT: f32 = 1.0 / HZ as f32;
+pub(crate) const DEFAULT_SURFACE_FRICTION: f32 = 0.5;
 const MAX_PARCELS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -92,6 +103,8 @@ pub struct ParcelPose {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Snapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub controller_error: Option<String>,
     pub project: String,
     pub running: bool,
     pub tick: u64,
@@ -118,24 +131,38 @@ pub struct Snapshot {
 }
 
 struct Belt {
-    collider: ColliderHandle,
+    collider: SurfaceId,
     axis: Vector<Real>,
     speed: f32,
     #[cfg(any(feature = "studio", feature = "web"))]
     travel: f32,
 }
 
+const PUSHER_MOTOR: PositionMotor = PositionMotor {
+    stiffness: 2200.0,
+    damping: 125.0,
+    max_force: 8000.0,
+};
+
 struct Pusher {
-    joint: ImpulseJointHandle,
-    carriage: RigidBodyHandle,
+    joint: JointId,
+    carriage: BodyId,
     commanded: f32,
     origin: Vector<Real>,
     axis: Vector<Real>,
 }
 
+impl Pusher {
+    fn travel(&self, world: &dyn ScenePhysics, stroke: f32) -> f32 {
+        (world.body_pose(self.carriage).translation.vector - self.origin)
+            .dot(&self.axis)
+            .clamp(0., stroke)
+    }
+}
+
 struct Parcel {
-    body: RigidBodyHandle,
-    collider: ColliderHandle,
+    body: BodyId,
+    collider: SurfaceId,
     size: [f32; 3],
     product: Option<String>,
     liquid: Option<filling::Contents>,
@@ -153,43 +180,31 @@ struct RecipeRuntime {
     envelope: [f32; 3],
 }
 
-#[derive(Default)]
-struct Surfaces {
-    velocities: HashMap<ColliderHandle, Vector<Real>>,
-}
-
-impl PhysicsHooks for Surfaces {
-    fn modify_solver_contacts(&self, ctx: &mut ContactModificationContext<'_>) {
-        let first = self
-            .velocities
-            .get(&ctx.collider1)
-            .copied()
-            .unwrap_or_default();
-        let second = self
-            .velocities
-            .get(&ctx.collider2)
-            .copied()
-            .unwrap_or_default();
-        let relative_velocity = first - second;
-        for contact in &mut *ctx.solver_contacts {
-            contact.tangent_velocity = relative_velocity;
-        }
-    }
+/// Parcel identities observed on the current physical tick for a routing scenario.
+pub struct RouteObservation {
+    pub scanner: String,
+    pub detected: Option<String>,
+    pub exits: Vec<(String, String)>,
 }
 
 pub struct Simulation {
+    pub route_observation: Option<RouteObservation>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub commissioning_times: Option<[std::time::Duration; 2]>,
+    controllers: Option<crate::softplc::Controllers>,
+    controller_error: Option<String>,
+    replay_initial_faults: Option<BTreeMap<String, SignalFault>>,
     pub project: Project,
     pub running: bool,
     pub tick: u64,
     tags: BTreeMap<String, TagState>,
     pub drivers: BTreeMap<String, String>,
-    world: World,
-    surfaces: Surfaces,
+    world: Box<dyn ScenePhysics>,
     belts: BTreeMap<String, Belt>,
     pushers: BTreeMap<String, Pusher>,
     parcels: BTreeMap<String, Parcel>,
     product_colliders: BTreeMap<String, SharedShape>,
-    parcel_colliders: HashSet<ColliderHandle>,
+    parcel_colliders: HashSet<SurfaceId>,
     emissions: BTreeMap<String, f32>,
     recipes: BTreeMap<String, RecipeRuntime>,
     random_feeds: BTreeMap<String, feed::RandomFeed>,
@@ -213,65 +228,12 @@ pub struct Simulation {
     initial: BTreeMap<String, Value>,
 }
 
-struct World {
-    pipeline: PhysicsPipeline,
-    parameters: IntegrationParameters,
-    islands: IslandManager,
-    broad: BroadPhaseMultiSap,
-    narrow: NarrowPhase,
-    bodies: RigidBodySet,
-    colliders: ColliderSet,
-    joints: ImpulseJointSet,
-    multibody: MultibodyJointSet,
-    ccd: CCDSolver,
-    queries: QueryPipeline,
-}
-
-impl World {
-    fn new() -> Self {
-        let mut world = Self {
-            pipeline: PhysicsPipeline::new(),
-            parameters: IntegrationParameters {
-                dt: DT,
-                ..Default::default()
-            },
-            islands: IslandManager::new(),
-            broad: BroadPhaseMultiSap::new(),
-            narrow: NarrowPhase::new(),
-            bodies: RigidBodySet::new(),
-            colliders: ColliderSet::new(),
-            joints: ImpulseJointSet::new(),
-            multibody: MultibodyJointSet::new(),
-            ccd: CCDSolver::new(),
-            queries: QueryPipeline::new(),
-        };
-        world.colliders.insert(
-            ColliderBuilder::cuboid(1000.0, 0.15, 1000.0).translation(vector![0.0, -0.15, 0.0]),
-        );
-        world
-    }
-
-    fn step(&mut self, hooks: &Surfaces) {
-        self.pipeline.step(
-            &vector![0.0, -10.0, 0.0],
-            &self.parameters,
-            &mut self.islands,
-            &mut self.broad,
-            &mut self.narrow,
-            &mut self.bodies,
-            &mut self.colliders,
-            &mut self.joints,
-            &mut self.multibody,
-            &mut self.ccd,
-            Some(&mut self.queries),
-            hooks,
-            &(),
-        );
-    }
-}
-
 impl Simulation {
     pub fn new(project: Project) -> Result<Self> {
+        Self::with_world(project, Box::new(native_world::World::new()))
+    }
+
+    fn with_world(project: Project, world: Box<dyn ScenePhysics>) -> Result<Self> {
         project.validate()?;
         let mut initial = BTreeMap::new();
         let mut tags = BTreeMap::new();
@@ -349,6 +311,14 @@ impl Simulation {
             .collect();
         cell_parts.sort_by(|a, b| a.id.cmp(&b.id));
         let mut simulation = Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            commissioning_times: None,
+            controllers: None,
+            controller_error: None,
+            replay_initial_faults: project
+                .replay
+                .as_ref()
+                .map(|_| project.signal_faults.clone()),
             water: fluid::Network::new(&project),
             media: media::Media::new(&project),
             steam: steam::Steam::default(),
@@ -363,11 +333,11 @@ impl Simulation {
             tick: 0,
             observations: None,
             transfer_trace: None,
+            route_observation: None,
             assigned_handoff: None,
             tags,
             drivers: BTreeMap::new(),
-            world: World::new(),
-            surfaces: Surfaces::default(),
+            world,
             belts: BTreeMap::new(),
             pushers: BTreeMap::new(),
             parcels: BTreeMap::new(),
@@ -388,7 +358,7 @@ impl Simulation {
         }
         simulation.refresh_water_sensors();
         if !simulation.random_feeds.is_empty() {
-            simulation.world.queries.update(&simulation.world.colliders);
+            simulation.world.refresh_queries();
         }
         Ok(simulation)
     }
@@ -397,12 +367,9 @@ impl Simulation {
         let isometry = pose(part.position, part.yaw);
         match part.kind {
             PartKind::Conveyor { size, .. } => {
-                let collider = self.world.colliders.insert(
-                    cuboid(size)
-                        .position(isometry)
-                        .friction(1.2)
-                        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
-                );
+                let collider = self
+                    .world
+                    .fixed_box(size, isometry, ContactMaterial::Moving(1.2));
                 self.belts.insert(
                     part.id.clone(),
                     Belt {
@@ -416,8 +383,7 @@ impl Simulation {
             }
             PartKind::HeatedTank(config) => {
                 self.world
-                    .colliders
-                    .insert(cuboid(config.size).position(isometry));
+                    .fixed_box(config.size, isometry, ContactMaterial::Default);
                 self.heated_tanks
                     .insert(part.id.clone(), thermal::Tank::new(config));
             }
@@ -441,7 +407,8 @@ impl Simulation {
                     | AirDevice::Valve { .. }
                     | AirDevice::Exhaust,
             } => {
-                self.world.colliders.insert(cuboid(size).position(isometry));
+                self.world
+                    .fixed_box(size, isometry, ContactMaterial::Default);
             }
             PartKind::FlowGuide {
                 length,
@@ -450,11 +417,10 @@ impl Simulation {
                 outlet,
             } => {
                 for rail in production::guide_rails(length, height, inlet, outlet) {
-                    self.world.colliders.insert(
-                        cuboid(rail.size)
-                            .position(isometry * pose(rail.position, rail.yaw))
-                            .friction(0.07)
-                            .friction_combine_rule(CoefficientCombineRule::Min),
+                    self.world.fixed_box(
+                        rail.size,
+                        isometry * pose(rail.position, rail.yaw),
+                        ContactMaterial::MinimumFriction(0.07),
                     );
                 }
             }
@@ -471,27 +437,13 @@ impl Simulation {
                 device: AirDevice::Cylinder { stroke, .. },
                 ..
             } => {
-                let base = self
-                    .world
-                    .bodies
-                    .insert(RigidBodyBuilder::fixed().position(isometry));
-                let carriage = self.world.bodies.insert(
-                    RigidBodyBuilder::dynamic()
-                        .position(isometry)
-                        .ccd_enabled(true),
-                );
-                self.world.colliders.insert_with_parent(
-                    cuboid([0.65, 0.32, 0.10]).mass(4.0).friction(0.25),
-                    carriage,
-                    &mut self.world.bodies,
-                );
-                let mut slider = PrismaticJointBuilder::new(Vector::z_axis()).limits([0.0, stroke]);
-                if matches!(part.kind, PartKind::Pusher { .. }) {
-                    slider = slider
-                        .motor_position(0.0, 2200.0, 125.0)
-                        .motor_max_force(8000.0);
-                }
-                let joint = self.world.joints.insert(base, carriage, slider, true);
+                let base = self.world.fixed_body(isometry);
+                let shoe = SharedShape::cuboid(0.65 * 0.5, 0.32 * 0.5, 0.10 * 0.5);
+                let (carriage, _) = self.world.dynamic_body(isometry, shoe, 4.0, 0.25);
+                let motor = matches!(part.kind, PartKind::Pusher { .. }).then_some(PUSHER_MOTOR);
+                let joint =
+                    self.world
+                        .linear_joint(base, carriage, Vector::z(), [0.0, stroke], motor);
                 self.pushers.insert(
                     part.id.clone(),
                     Pusher {
@@ -576,17 +528,10 @@ impl Simulation {
         let liquid = spec
             .and_then(|spec| spec.liquid_capacity_l)
             .map(filling::Contents::new);
-        let collider = ColliderBuilder::new(self.parcel_shape(product.as_deref(), size));
-        let body = self.world.bodies.insert(
-            RigidBodyBuilder::dynamic()
-                .position(pose(position, yaw))
-                .ccd_enabled(true),
-        );
-        let collider = self.world.colliders.insert_with_parent(
-            collider.mass(mass).friction(0.85),
-            body,
-            &mut self.world.bodies,
-        );
+        let shape = self.parcel_shape(product.as_deref(), size);
+        let (body, collider) = self
+            .world
+            .dynamic_body(pose(position, yaw), shape, mass, 0.85);
         self.parcels.insert(
             id,
             Parcel {
@@ -613,7 +558,6 @@ impl Simulation {
             .unwrap_or_else(|| SharedShape::cuboid(x * 0.5, y * 0.5, z * 0.5))
     }
 
-    #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn set_signal_fault(&mut self, id: &str, fault: Option<SignalFault>) -> Result<()> {
         let state = self
             .tags
@@ -660,7 +604,23 @@ impl Simulation {
         state.tag.check(value)
     }
 
+    fn check_external_owner(&self, tag: &str) -> Result<()> {
+        ensure!(
+            !self
+                .project
+                .controllers
+                .iter()
+                .filter(|c| c.active)
+                .any(|c| c
+                    .bindings
+                    .iter()
+                    .any(|b| b.direction == Direction::Actuator && b.tag == tag)),
+            "actuator {tag} is owned by an embedded controller"
+        );
+        Ok(())
+    }
     pub fn command(&mut self, id: &str, value: Value) -> Result<()> {
+        self.check_external_owner(id)?;
         let value = self.checked_command(id, value)?;
         let state = self.tags.get_mut(id).unwrap();
         state.value = value;
@@ -668,7 +628,17 @@ impl Simulation {
         Ok(())
     }
 
-    pub fn command_batch(&mut self, mut values: Vec<(String, Value)>) -> Result<()> {
+    pub fn command_batch(&mut self, values: Vec<(String, Value)>) -> Result<()> {
+        for (tag, _) in &values {
+            self.check_external_owner(tag)?
+        }
+        self.commit_controller_outputs(values)
+    }
+
+    pub(crate) fn commit_controller_outputs(
+        &mut self,
+        mut values: Vec<(String, Value)>,
+    ) -> Result<()> {
         for (id, value) in &mut values {
             *value = self.checked_command(id, *value)?;
         }
@@ -691,17 +661,135 @@ impl Simulation {
 
     #[cfg(any(feature = "mcp", feature = "studio", test))]
     pub fn reset(&mut self) -> Result<()> {
-        let drivers = self.drivers.clone();
+        let mut drivers = self.drivers.clone();
+        drivers.retain(|id, _| id != "SoftPLC" && !id.starts_with("SoftPLC/"));
         let stale: Vec<_> = self
             .tags
             .values()
             .filter(|state| state.quality == Quality::Stale)
             .map(|state| state.tag.id.clone())
             .collect();
-        *self = Self::new(self.project.clone())?;
+        let mut project = self.project.clone();
+        if let Some(faults) = &self.replay_initial_faults {
+            project.signal_faults.clone_from(faults);
+        }
+        *self = Self::with_world(project, self.world.fresh())?;
         self.drivers = drivers;
         for id in stale {
             self.stale(&id, false);
+        }
+        Ok(())
+    }
+
+    pub fn signal(&self, tag: &str) -> Result<Value> {
+        self.effective_signal(tag, self.running)
+    }
+
+    pub(crate) fn controller_input(&self, tag: &str) -> Result<Value> {
+        // A single requested step and a continuously paced tick have identical PLC inputs.
+        self.effective_signal(tag, true)
+    }
+
+    fn effective_signal(&self, tag: &str, running: bool) -> Result<Value> {
+        let state = self
+            .tags
+            .get(tag)
+            .with_context(|| format!("unknown signal {tag}"))?;
+        let raw = match tag {
+            "sim.running" => Value::Bool(running),
+            "sim.time" => Value::Float((self.tick as f64 / f64::from(HZ)) as f32),
+            _ => state.value,
+        };
+        Ok(self
+            .project
+            .signal_faults
+            .get(tag)
+            .map_or(raw, |f| f.apply(&state.tag, raw, self.tick)))
+    }
+
+    pub fn disabled_controllers(&self) -> Vec<crate::softplc::DisabledController> {
+        self.controllers.iter().flat_map(|c| c.disabled_controllers()).cloned().collect()
+    }
+
+    pub fn prepare_controllers(&mut self) -> Result<()> {
+        if let Some(error) = &self.controller_error {
+            anyhow::bail!("{error}");
+        }
+        if self.controllers.is_none() && self.project.controllers.iter().any(|c| c.active) {
+            self.controllers = Some(crate::softplc::Controllers::create(
+                &self.project.controllers,
+                &crate::softplc::Registry::builtin()?,
+            )?);
+        }
+        Ok(())
+    }
+
+    pub fn steps_available(&self, requested: u64) -> u64 {
+        self.project.replay.as_ref().map_or(requested, |replay| {
+            requested.min(replay.stop_tick.saturating_sub(self.tick))
+        })
+    }
+
+    pub fn start_playback(&mut self) -> Result<()> {
+        self.prepare_controllers()?;
+        self.running = self.steps_available(1) != 0;
+        Ok(())
+    }
+
+    pub fn controlled_step(&mut self) -> Result<()> {
+        ensure!(self.steps_available(1) != 0, "replay ended at tick {}", self.tick);
+        self.prepare_controllers()
+            .context(crate::softplc::ControllerFailure)?;
+        if let Some(events) = self
+            .project
+            .replay
+            .as_ref()
+            .and_then(|r| r.events.get(&self.tick))
+            .cloned()
+        {
+            for event in events {
+                match event {
+                    crate::project::replay::Event::Fault { tag, fault } => {
+                        self.set_signal_fault(&tag, fault)?
+                    }
+                    crate::project::replay::Event::Command { tag, value } => {
+                        self.command(&tag, value)?
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let start = self.commissioning_times.map(|_| std::time::Instant::now());
+        self.step();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(times), Some(start)) = (&mut self.commissioning_times, start) {
+            times[0] += start.elapsed()
+        }
+
+        if let Some(mut controllers) = self.controllers.take() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let start = self.commissioning_times.map(|_| std::time::Instant::now());
+            let result = controllers
+                .exchange(self)
+                .context(crate::softplc::ControllerFailure);
+            #[cfg(not(target_arch = "wasm32"))]
+            if let (Some(times), Some(start)) = (&mut self.commissioning_times, start) {
+                times[1] += start.elapsed()
+            }
+            self.controllers = Some(controllers);
+            if let Err(error) = result {
+                self.running = false;
+                self.controller_error = Some(format!("{error:#}"));
+                return Err(error);
+            }
+        }
+        if self
+            .project
+            .replay
+            .as_ref()
+            .is_some_and(|r| r.stop_tick == self.tick)
+        {
+            self.running = false;
         }
         Ok(())
     }
@@ -733,9 +821,8 @@ impl Simulation {
                     }
                     moving_changed |= (previous == 0.0) != (belt.speed == 0.0)
                         || previous.signum() != belt.speed.signum();
-                    self.surfaces
-                        .velocities
-                        .insert(belt.collider, belt.axis * belt.speed);
+                    self.world
+                        .set_surface_velocity(belt.collider, belt.axis * belt.speed);
                     sensors.push((tag_id(id, "speed"), Value::Float(belt.speed)));
                 }
                 PartKind::Pusher { stroke, speed } => {
@@ -748,13 +835,8 @@ impl Simulation {
                     let requested = approach(pusher.commanded, target, speed * DT);
                     if requested != pusher.commanded {
                         pusher.commanded = requested;
-                        self.world.bodies[pusher.carriage].wake_up(true);
-                        self.world
-                            .joints
-                            .get_mut(pusher.joint, true)
-                            .unwrap()
-                            .data
-                            .set_motor_position(JointAxis::LinX, requested, 2200.0, 125.0);
+                        self.world.wake(pusher.carriage);
+                        self.world.set_motor_target(pusher.joint, requested);
                     }
                 }
                 PartKind::Emitter {
@@ -781,7 +863,7 @@ impl Simulation {
                         let shape = Cuboid::new(Vector::from(state.envelope) * 0.55);
                         if !self.free(&at, &shape, None)
                             || to_spawn.iter().any(|(_, p, y, s, _, _)| {
-                                rapier3d::parry::query::intersection_test(
+                                parry3d::query::intersection_test(
                                     &at,
                                     &shape,
                                     &pose(*p, *y),
@@ -850,7 +932,7 @@ impl Simulation {
                             if parcel.owner.is_some() {
                                 return false;
                             }
-                            let offset = self.world.bodies[parcel.body].translation()
+                            let offset = self.world.body_pose(parcel.body).translation.vector
                                 - Vector::from(part.position);
                             offset.norm_squared() < effective_size[0].max(effective_size[2]).powi(2)
                         });
@@ -880,7 +962,7 @@ impl Simulation {
         }
         if moving_changed {
             for parcel in self.parcels.values() {
-                self.world.bodies[parcel.body].wake_up(true);
+                self.world.wake(parcel.body);
             }
         }
         self.step_random_feeds(&mut to_spawn);
@@ -889,12 +971,16 @@ impl Simulation {
         }
 
         self.step_air(f64::from(DT), &mut sensors);
-        self.world.step(&self.surfaces);
+        self.world.step();
         self.tick += 1;
         if !self.cell_parts.is_empty() {
             self.cell_sensors();
         }
 
+        if let Some(observation) = &mut self.route_observation {
+            observation.detected = None;
+            observation.exits.clear();
+        }
         let mut removed = BTreeMap::new();
         for part in &self.project.parts {
             let id = &part.id;
@@ -905,9 +991,7 @@ impl Simulation {
                     ..
                 } => {
                     let pusher = &self.pushers[id];
-                    let travel = (self.world.bodies[pusher.carriage].translation() - pusher.origin)
-                        .dot(&pusher.axis)
-                        .clamp(0.0, stroke);
+                    let travel = pusher.travel(self.world.as_ref(), stroke);
                     sensors.push((tag_id(id, "position"), Value::Float(travel)));
                     if let PartKind::Air {
                         device:
@@ -936,17 +1020,22 @@ impl Simulation {
                     ));
                 }
                 PartKind::Sensor { range } => {
-                    let isometry = pose(part.position, part.yaw);
-                    let ray = Ray::new(Point::from(part.position), isometry.rotation * Vector::x());
-                    let hit = self.world.queries.cast_ray(
-                        &self.world.bodies,
-                        &self.world.colliders,
-                        &ray,
-                        range,
-                        true,
-                        QueryFilter::default()
-                            .predicate(&|collider, _| self.parcel_colliders.contains(&collider)),
-                    );
+                    let axis = pose(part.position, part.yaw).rotation * Vector::x();
+                    let hit = self
+                        .world
+                        .ray_hit(part.position.into(), axis, range, &|surface| {
+                            self.parcel_colliders.contains(&surface)
+                        });
+                    if let Some(observation) = &mut self.route_observation
+                        && observation.scanner == *id
+                        && let Some((handle, _)) = hit
+                    {
+                        observation.detected = self
+                            .parcels
+                            .iter()
+                            .find(|(_, parcel)| parcel.collider == handle)
+                            .map(|(name, _)| name.clone());
+                    }
                     sensors.push((tag_id(id, "detected"), Value::Bool(hit.is_some())));
                     sensors.push((
                         tag_id(id, "distance"),
@@ -960,9 +1049,12 @@ impl Simulation {
                         if parcel.owner.is_some() || removed.contains_key(name) {
                             continue;
                         }
-                        let local =
-                            inverse * Point::from(*self.world.bodies[parcel.body].translation());
+                        let local = inverse
+                            * Point::from(self.world.body_pose(parcel.body).translation.vector);
                         if (0..3).all(|axis| local[axis].abs() <= size[axis] * 0.5) {
+                            if let Some(observation) = &mut self.route_observation {
+                                observation.exits.push((name.clone(), id.clone()));
+                            }
                             removed.insert(
                                 name.clone(),
                                 self.transfer_trace.as_ref().map(|_| id.clone()),
@@ -1011,11 +1103,7 @@ impl Simulation {
     fn step_air(&mut self, dt: f64, sensors: &mut Vec<(String, Value)>) {
         let position = |id: &str, stroke: f32| {
             let pusher = &self.pushers[id];
-            f64::from(
-                (self.world.bodies[pusher.carriage].translation() - pusher.origin)
-                    .dot(&pusher.axis)
-                    .clamp(0.0, stroke),
-            )
+            f64::from(pusher.travel(self.world.as_ref(), stroke))
         };
         let flows = self.media.advance_air(
             &self.project,
@@ -1061,11 +1149,7 @@ impl Simulation {
                     damping_n_s_m,
                 } => {
                     let pusher = &self.pushers[id];
-                    let travel = f64::from(
-                        (self.world.bodies[pusher.carriage].translation() - pusher.origin)
-                            .dot(&pusher.axis)
-                            .clamp(0.0, stroke),
-                    );
+                    let travel = f64::from(pusher.travel(self.world.as_ref(), stroke));
                     let pressure = self
                         .media
                         .pressure(id, media::chamber_volume(bore_m, dead_volume_l, travel));
@@ -1076,13 +1160,14 @@ impl Simulation {
                         ));
                         continue;
                     }
-                    let body = &mut self.world.bodies[pusher.carriage];
-                    let velocity = f64::from(body.linvel().dot(&pusher.axis));
+                    let velocity =
+                        f64::from(self.world.body_velocity(pusher.carriage).dot(&pusher.axis));
                     let force = (pressure - media::ATMOSPHERE_PA) * media::area(bore_m)
                         - f64::from(spring_preload_n)
                         - f64::from(spring_n_m) * travel
                         - f64::from(damping_n_s_m) * velocity;
-                    body.apply_impulse(pusher.axis * (force * dt) as f32, true);
+                    self.world
+                        .apply_impulse(pusher.carriage, pusher.axis * (force * dt) as f32);
                 }
                 _ => {}
             }
@@ -1350,13 +1435,19 @@ impl Simulation {
                 ]);
                 (ports.inlet, ports.outlet.rate_l_s)
             } else {
-                let rate_l_s = f64::from(number(&self.tags, id, "feed_l_s"));
+                let feed = f64::from(number(&self.tags, id, "feed_l_s"));
+                let (rate_l_s, drain) = if tank.config.drain_max_l_s.is_some() && dt>0. {
+                    let stored=tank.storage();
+                    let drain=f64::from(number(&self.tags,id,"drain_l_s")).min(stored.volume_l/dt+feed);
+                    let feed=feed.min((stored.capacity_l-stored.volume_l)/dt+drain);
+                    (feed,drain)
+                } else {(feed,feed)};
                 #[cfg(any(feature = "studio", feature = "web"))]
-                if dt > 0.0 && rate_l_s > 0.0 {
+                if dt > 0.0 && drain > 0.0 {
                     *self
                         .water_outlet_volume_l
                         .entry((id.clone(), 0))
-                        .or_default() += rate_l_s * dt;
+                        .or_default() += drain * dt;
                 }
                 (
                     fluid::Flow {
@@ -1364,7 +1455,7 @@ impl Simulation {
                         temperature_c: f64::from(tank.config.feed_temperature_c),
                         dirt_mg_l: 0.0,
                     },
-                    rate_l_s,
+                    drain,
                 )
             };
             let output = tank.step(
@@ -1392,14 +1483,12 @@ impl Simulation {
     fn remove_parcel(&mut self, id: &str) {
         let parcel = self.parcels.remove(id).unwrap();
         self.parcel_colliders.remove(&parcel.collider);
-        self.world.bodies.remove(
-            parcel.body,
-            &mut self.world.islands,
-            &mut self.world.colliders,
-            &mut self.world.joints,
-            &mut self.world.multibody,
-            true,
-        );
+        self.world.remove_body(parcel.body);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn parcel_load(&self) -> (usize, usize) {
+        (self.parcels.len(), MAX_PARCELS)
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -1426,11 +1515,11 @@ impl Simulation {
                 .parcels
                 .iter()
                 .map(|(id, parcel)| {
-                    let body = &self.world.bodies[parcel.body];
-                    let q = body.rotation().quaternion();
+                    let body = self.world.body_pose(parcel.body);
+                    let q = body.rotation.quaternion();
                     ParcelPose {
                         id: id.clone(),
-                        position: (*body.translation()).into(),
+                        position: body.translation.vector.into(),
                         rotation: [q.i, q.j, q.k, q.w],
                         size: parcel.size,
                         product: parcel.product.clone(),
@@ -1439,6 +1528,7 @@ impl Simulation {
                     }
                 })
                 .collect(),
+            controller_error: self.controller_error.clone(),
             drivers: self.drivers.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]
             water_outlet_volume_l: self.water_outlet_volume_l.clone(),
@@ -1460,10 +1550,6 @@ impl Simulation {
 
 fn pose(position: [f32; 3], yaw: f32) -> Isometry<Real> {
     Isometry::new(Vector::from(position), vector![0.0, yaw.to_radians(), 0.0])
-}
-
-fn cuboid([x, y, z]: [f32; 3]) -> ColliderBuilder {
-    ColliderBuilder::cuboid(x * 0.5, y * 0.5, z * 0.5)
 }
 
 fn approach(value: f32, target: f32, max_change: f32) -> f32 {

@@ -14,9 +14,32 @@ use super::{
     identifier,
 };
 
+mod availability;
+pub mod workforce;
+mod supplies;
+use availability::Availability;
+pub use availability::{Maintenance, Reliability};
 pub mod network;
 
 pub const FULL: u32 = 10_000;
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct ConsumerOrder {
+    pub count: u32,
+    pub interval_ms: u64,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct Supply {
+    pub quantity: u32,
+    pub period_ms: u64,
+    #[serde(default)]
+    pub delay_probability: u32,
+    #[serde(default)]
+    pub mean_delay_ms: u64,
+}
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -104,6 +127,15 @@ impl Recipe {
 }
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MachineOperation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scrap: Option<u32>,
+}
+
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Node {
     pub id: String,
@@ -114,6 +146,18 @@ pub struct Node {
     pub equipment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stand_preset: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub operation_settings: BTreeMap<String, MachineOperation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<workforce::MachineWork>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maintenance: Vec<Maintenance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reliability: Option<Reliability>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supply: Option<Supply>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub orders: BTreeMap<String, ConsumerOrder>,
     pub ports: Vec<Port>,
     #[serde(default)]
     pub recipes: Vec<Recipe>,
@@ -148,6 +192,12 @@ pub struct Link {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Technology {
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    pub observations:BTreeMap<String,BTreeMap<String,super::observations::Binding>>,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub handoff_delays: Vec<super::HandoffDelay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workplace: Option<workforce::Workplace>,
     pub nodes: Vec<Node>,
     pub links: Vec<Link>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -217,9 +267,22 @@ impl Technology {
                 }
             }
             Change::Network { edit } => {
-                self.system
-                    .get_or_insert_with(Default::default)
-                    .edit(edit, &self.nodes)?;
+                let system = self.system.get_or_insert_with(Default::default);
+                system.edit(edit, &self.nodes)?;
+                for node in &mut self.nodes {
+                    node.operation_settings.retain(|op, _| {
+                        system
+                            .assignments
+                            .iter()
+                            .any(|a| a.equipment == node.id && a.operation == *op)
+                    });
+                    node.orders.retain(|id, _| {
+                        system
+                            .routes
+                            .iter()
+                            .any(|r| r.id == *id && r.has_consumer(&node.id))
+                    });
+                }
             }
             Change::Add {
                 node_kind: kind,
@@ -235,6 +298,12 @@ impl Technology {
                     equipment,
                     stand_preset: None,
                     position,
+                    work: None,
+                    maintenance: Vec::new(),
+                    reliability: None,
+                    operation_settings: BTreeMap::new(),
+                    supply: None,
+                    orders: BTreeMap::new(),
                     ports: Vec::new(),
                     recipes: Vec::new(),
                     releases: 1,
@@ -272,6 +341,7 @@ impl Technology {
             } => {
                 node.id = self.allocate_node_id()?;
                 node.equipment = None;
+                node.orders.clear(); // The copy has no route steps yet.
                 if self.nodes.iter().any(|n| n.name == node.name) {
                     node.name = (2..)
                         .map(|i| format!("{} {i}", node.name))
@@ -329,6 +399,7 @@ impl Technology {
                         .into_iter()
                         .any(|end| end.node == node.id && removed.contains(end.port.as_str()))
                 });
+                if let Some(bindings)=self.observations.get_mut(&node.id){bindings.retain(|op,_|entry.operation_settings.get(op).and_then(|v|v.duration_ms)==node.operation_settings.get(op).and_then(|v|v.duration_ms));}
                 *entry = node;
             }
             Change::Move { id, position } => {
@@ -342,6 +413,8 @@ impl Technology {
                 if let Some(system) = &mut self.system {
                     system.remove_equipment(&id);
                 }
+                self.observations.remove(&id);
+                self.handoff_delays.retain(|d| d.from_node!=id && d.to_node!=id);
                 self.nodes.retain(|node| node.id != id);
                 self.links
                     .retain(|link| link.from.node != id && link.to.node != id);
@@ -366,6 +439,7 @@ impl Technology {
     }
 
     fn structure(&self) -> Result<()> {
+        workforce::validate(self)?;
         ensure!(
             self.nodes.len() <= 256 && self.links.len() <= 2048,
             "technology graph is too large"
@@ -373,6 +447,52 @@ impl Technology {
         let mut ids = BTreeSet::new();
         let mut equipment = BTreeSet::new();
         for node in &self.nodes {
+            availability::validate(node)?;
+            for (op, settings) in &node.operation_settings {
+                ensure!(
+                    settings
+                        .duration_ms
+                        .is_none_or(|d| (1..=MAX_TIME).contains(&d))
+                        && settings.scrap.is_none_or(|s| s <= FULL)
+                        && self.system.as_ref().is_some_and(|s| s
+                            .assignments
+                            .iter()
+                            .any(|a| a.operation == *op && a.equipment == node.id)),
+                    "Некорректные параметры операции {} на оборудовании {}",
+                    op,
+                    node.name
+                );
+            }
+            if let Some(s) = node.supply {
+                ensure!(
+                    self.system.is_some()
+                        && node.kind == Kind::Source
+                        && (1..=100_000).contains(&s.quantity)
+                        && (1..=MAX_TIME).contains(&s.period_ms)
+                        && s.delay_probability <= FULL
+                        && s.mean_delay_ms <= MAX_TIME
+                        && (s.delay_probability == 0 || s.mean_delay_ms > 0),
+                    "Проверьте размер партии, период поставки и среднюю задержку у источника «{}»",
+                    node.name
+                );
+            }
+            for (id, order) in &node.orders {
+                ensure!(
+                    node.kind == Kind::Sink
+                        && self.system.as_ref().is_some_and(|s| s
+                            .routes
+                            .iter()
+                            .any(|r| r.id == *id && r.has_consumer(&node.id)))
+                        && order.count <= 10_000
+                        && order.interval_ms <= MAX_TIME
+                        && order
+                            .interval_ms
+                            .saturating_mul(u64::from(order.count.saturating_sub(1)))
+                            <= MAX_TIME,
+                    "Некорректное расписание заказов потребителя «{}»",
+                    node.name
+                );
+            }
             ensure!(
                 identifier(&node.id)
                     && ids.insert(&node.id)
@@ -487,6 +607,11 @@ impl Technology {
 
     pub fn validate(&self) -> Result<()> {
         self.structure()?;
+        let mut delayed=BTreeSet::new();
+        for d in &self.handoff_delays {
+            ensure!(self.system.is_some() && d.min_ms<=MAX_TIME && delayed.insert((&d.from_node,&d.to_node,&d.product)),
+                    "Недопустимый или повторяющийся норматив перемещения");
+        }
         if let Some(system) = &self.system {
             return system.compile(self).map(|_| ());
         }
@@ -683,6 +808,7 @@ struct State {
 }
 struct Flow<'a> {
     graph: &'a Technology,
+    availability: Availability,
     state: Vec<State>,
     summary: Summary,
     events: Vec<Event>,
@@ -719,6 +845,7 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
         .collect();
     let mut flow = Flow {
         graph,
+        availability: Availability::new(graph, scenario.seed, scenario.horizon_ms),
         state: graph
             .nodes
             .iter()
@@ -744,6 +871,7 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
             flow.now = scenario.horizon_ms.unwrap();
             break;
         }
+        ensure!(now <= MAX_TIME, "technology time exceeds supported range");
         flow.queue.pop();
         flow.now = now;
         flow.complete(node, action)?;
@@ -781,6 +909,8 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
             });
         }
     }
+    flow.availability
+        .summarize(&mut flow.summary, &mut flow.events)?;
     Ok((flow.summary, flow.events))
 }
 
@@ -808,6 +938,9 @@ impl Flow<'_> {
     }
 
     fn complete(&mut self, index: usize, action: u32) -> Result<()> {
+        if action == u32::MAX {
+            return Ok(());
+        } // End of a maintenance window.
         let node = &self.graph.nodes[index];
         if node.kind == Kind::Source {
             for (port, item) in node.ports.iter().enumerate() {
@@ -968,21 +1101,25 @@ impl Flow<'_> {
                     {
                         continue;
                     }
+                    if self.availability.wait(&node.id, self.now, |end| {
+                        self.queue.push(Reverse((end, index, u32::MAX)))
+                    }) {
+                        break;
+                    }
                     let (first, _) = inputs().next().unwrap();
                     for (i, port) in inputs() {
                         self.state[index].counts[i] -= u64::from(port.quantity);
                     }
                     self.state[index].busy = true;
-                    let end = self
-                        .now
-                        .checked_add(recipe.duration_ms)
-                        .filter(|end| *end <= MAX_TIME)
-                        .context("technology time exceeds supported range")?;
+                    let end = self.availability.finish(
+                        &node.id,
+                        self.now,
+                        recipe.duration_ms,
+                        &mut self.summary,
+                    )?;
                     self.queue.push(Reverse((end, index, recipe_index as u32)));
                     let metrics = self.summary.nodes.entry(node.id.clone()).or_default();
                     metrics.starts += 1;
-                    metrics.processing_ms =
-                        metrics.processing_ms.saturating_add(recipe.duration_ms);
                     self.log("operation_started", index, first, 1)?;
                     moved = true;
                     break;

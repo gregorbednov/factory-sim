@@ -16,16 +16,18 @@ pub(super) enum Section {
     Connection,
     Tags,
     Status,
+    Embedded,
 }
 
 impl Section {
-    pub const ALL: [Self; 3] = [Self::Connection, Self::Tags, Self::Status];
+    pub const ALL: [Self; 4] = [Self::Connection, Self::Tags, Self::Status, Self::Embedded];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Connection => "Connection",
             Self::Tags => "Tag mappings",
             Self::Status => "Connection status",
+            Self::Embedded => "Embedded controllers",
         }
     }
 }
@@ -36,7 +38,9 @@ struct Profile {
 }
 
 pub(super) struct Editor {
+    backends: Vec<(&'static str, &'static str)>,
     profiles: Vec<Profile>,
+    pub controllers: Vec<crate::softplc::Config>,
     selected: usize,
     pub section: Section,
     pub error: Option<String>,
@@ -45,6 +49,12 @@ pub(super) struct Editor {
 impl Editor {
     pub fn new(project: &Project) -> Self {
         Self {
+            backends: crate::softplc::Registry::builtin()
+                .expect("unique builtin backend IDs")
+                .backends()
+                .map(|b| (b.id(), b.starter_program()))
+                .collect(),
+            controllers: project.controllers.clone(),
             profiles: project
                 .drivers
                 .iter()
@@ -61,6 +71,142 @@ impl Editor {
             selected: 0,
             section: Section::default(),
             error: None,
+        }
+    }
+
+    pub fn equipment_added(&mut self, project: &Project, id: &str) {
+        let owner = format!("equipment/{id}/");
+        self.controllers.extend(project.controllers.iter().filter(|c| c.id.starts_with(&owner)).cloned());
+    }
+
+    pub fn equipment_removed(&mut self, id: &str) -> Vec<String> {
+        crate::softplc::remove_equipment_controllers(&mut self.controllers, id);
+        let prefix = format!("{id}.");
+        self.remove_bindings(|tag| tag.starts_with(&prefix))
+    }
+
+    pub fn remove_bindings(&mut self, removed: impl Fn(&str) -> bool) -> Vec<String> {
+        for profile in &mut self.profiles {
+            profile.driver.remove_bindings(&removed);
+        }
+        crate::softplc::remove_bindings(&mut self.controllers, removed)
+    }
+
+    fn embedded(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        snapshot: &Snapshot,
+        language: Language,
+    ) {
+        let tr = |key| language.text(key);
+        if ui.button(tr("Add embedded controller")).clicked() {
+            let id = (1..)
+                .map(|n| format!("embedded-{n}"))
+                .find(|id| self.controllers.iter().all(|c| &c.id != id))
+                .unwrap();
+            let &(backend, starter) = self.backends.iter().find(|(id, _)| *id == "nautilus")
+                .or_else(|| self.backends.iter().find(|(id, _)| *id == "mock"))
+                .expect("builtin mock backend");
+            self.controllers.push(crate::softplc::Config {
+                id,
+                backend: backend.into(),
+                period_ticks: 3,
+                program: starter.into(),
+                libraries: vec![],
+                tasks: vec![],
+                on_error: Default::default(),
+                initial: Default::default(),
+                bindings: vec![],
+                active: true,
+            });
+        }
+        let tags = project.tags();
+        let mut remove = None;
+        for (index, c) in self.controllers.iter_mut().enumerate() {
+            ui.push_id(index, |ui| {
+                ui.group(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut c.active, tr("Enabled"));
+                        ui.text_edit_singleline(&mut c.id);
+                        if ui.button(tr("Remove controller")).clicked() {
+                            remove = Some(index)
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr("Backend"));
+                        let previous = c.backend.clone();
+                        egui::ComboBox::from_id_salt("backend")
+                            .selected_text(&c.backend)
+                            .show_ui(ui, |ui| {
+                                for &(id, _) in &self.backends {
+                                    ui.selectable_value(&mut c.backend, id.into(), id);
+                                }
+                            });
+                        if c.backend != previous
+                            && let Some((_, old)) = self.backends.iter().find(|(id, _)| *id == previous)
+                            && c.program == *old
+                            && let Some((_, starter)) = self.backends.iter().find(|(id, _)| *id == c.backend)
+                        {
+                            c.program = (*starter).into();
+                        }
+                        ui.label(tr("Period, ticks"));
+                        ui.add(egui::DragValue::new(&mut c.period_ticks).range(1..=u32::MAX));
+                    });
+                    if ui.button(tr("Load program")).clicked()
+                        && let Some(path) = rfd::FileDialog::new().pick_file()
+                    {
+                        match std::fs::read_to_string(path) {
+                            Ok(s) => c.program = s,
+                            Err(e) => self.error = Some(e.to_string()),
+                        }
+                    }
+                    ui.add(
+                        egui::TextEdit::multiline(&mut c.program)
+                            .code_editor()
+                            .desired_rows(6),
+                    );
+                    let mut discard = None;
+                    for (n, b) in c.bindings.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut b.signal).desired_width(90.));
+                            egui::ComboBox::from_id_salt(("binding", n))
+                                .selected_text(&b.tag)
+                                .show_ui(ui, |ui| {
+                                    for t in tags.values() {
+                                        if ui.selectable_label(b.tag == t.id, &t.id).clicked() {
+                                            b.tag = t.id.clone();
+                                            b.direction = t.direction;
+                                            b.value_type = t.value_type;
+                                        }
+                                    }
+                                });
+                            if let Some(state) = snapshot.tags.get(&b.tag) {
+                                ui.monospace(format!("{:?}", state.value));
+                            }
+                            if ui.button("×").on_hover_text(tr("Remove binding")).clicked() {
+                                discard = Some(n);
+                            }
+                        });
+                    }
+                    if let Some(i) = discard {
+                        c.bindings.remove(i);
+                    }
+                    if ui.button(tr("Add binding")).clicked()
+                        && let Some(t) = tags.values().next()
+                    {
+                        c.bindings.push(crate::softplc::Binding {
+                            signal: format!("Signal{}", c.bindings.len() + 1),
+                            tag: t.id.clone(),
+                            direction: t.direction,
+                            value_type: t.value_type,
+                        });
+                    }
+                })
+            });
+        }
+        if let Some(i) = remove {
+            self.controllers.remove(i);
         }
     }
 
@@ -95,6 +241,13 @@ impl Editor {
         snapshot: &Snapshot,
         language: Language,
     ) {
+        if self.section == Section::Embedded {
+            if let Some(error) = &self.error {
+                ui.colored_label(WARN, language.error(error));
+            }
+            self.embedded(ui, project, snapshot, language);
+            return;
+        }
         ui.heading(language.text("PLC connections"));
         ui.horizontal_wrapped(|ui| {
             for (index, profile) in self.profiles.iter().enumerate() {
@@ -155,7 +308,7 @@ impl Editor {
                 }
             }
             Section::Tags => mappings(ui, &mut profile.driver.protocol, project, language),
-            Section::Status => unreachable!(),
+            Section::Status | Section::Embedded => unreachable!(),
         }
     }
 }
@@ -413,5 +566,42 @@ fn mappings(ui: &mut Ui, protocol: &mut Protocol, project: &Project, language: L
     }
     if tags.is_empty() {
         ui.label(language.text("Place equipment with tags before adding mappings."));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn equipment_edits_preserve_open_plc_drafts() -> anyhow::Result<()> {
+        let mut project = Project::empty("cell");
+        project.controllers = serde_json::from_value(json!([{
+            "id": "line", "backend": "mock", "program": "{}", "period_ticks": 3,
+            "bindings": [{"signal":"v","tag":"left.speed","direction":"sensor","value_type":"float"}]
+        }]))?;
+        project.drivers = serde_json::from_value(json!([{
+            "id":"external", "protocol":"opc_ua_client", "endpoint":"opc.tcp://localhost:4840",
+            "bindings":[{"tag":"left.speed","node":"left"},{"tag":"right.speed","node":"right"}]
+        }]))?;
+        let mut editor = Editor::new(&project);
+        editor.controllers[0].program = "unsaved program".into();
+        editor.profiles[0].endpoint = "opc.tcp://localhost:4850".into();
+        let mut drive = project.controllers[0].clone();
+        drive.id = "equipment/right/drive".into();
+        drive.bindings[0].tag = "right.speed".into();
+        project.controllers.push(drive);
+        editor.equipment_added(&project, "right");
+        assert_eq!(editor.equipment_removed("left"), ["line"]);
+        assert_eq!(editor.controllers[0].program, "unsaved program");
+        assert!(!editor.controllers[0].active);
+        assert!(editor.controllers[0].bindings.is_empty());
+        assert!(editor.controllers[1].active);
+        assert_eq!(editor.controllers[1].bindings[0].tag, "right.speed");
+        let drivers = editor.drivers()?;
+        assert_eq!(drivers[0].mapped_tags(), ["right.speed"]);
+        assert!(matches!(&drivers[0].protocol, Protocol::OpcUaClient {endpoint,..} if endpoint == "opc.tcp://localhost:4850"));
+        Ok(())
     }
 }

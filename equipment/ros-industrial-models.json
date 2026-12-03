@@ -1,0 +1,42 @@
+[
+  {
+    "repo": "abb",
+    "pkg": "abb_irb120_support",
+    "common": "abb_resources",
+    "source": "irb120_3_58",
+    "manufacturer": "ABB",
+    "model": "IRB 120-3/0.58",
+    "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+    "license": "Apache-2.0"
+  },
+  {
+    "repo": "kuka_experimental",
+    "pkg": "kuka_kr6_support",
+    "common": "kuka_resources",
+    "source": "kr6r900sixx",
+    "manufacturer": "KUKA",
+    "model": "KR 6 R900 sixx",
+    "revision": "8d9292b04a22628b1b78d989e2ddd3abb913bf92",
+    "license": "BSD (package.xml), Apache-2.0 (repository LICENSE)"
+  },
+  {
+    "repo": "fanuc",
+    "pkg": "fanuc_lrmate200id_support",
+    "common": "fanuc_resources",
+    "source": "lrmate200id",
+    "manufacturer": "FANUC",
+    "model": "LR Mate 200iD",
+    "revision": "d8f42bd73584b255df87098395512538882caea1",
+    "license": "BSD-3-Clause"
+  },
+  {
+    "repo": "motoman",
+    "pkg": "motoman_gp7_support",
+    "common": "motoman_resources",
+    "source": "gp7",
+    "manufacturer": "Yaskawa Motoman",
+    "model": "GP7",
+    "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+    "license": "BSD-3-Clause"
+  }
+]

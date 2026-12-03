@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-factory">
+    <comment>Factory Sim document</comment>
+    <comment xml:lang="ru">Документ Factory Sim</comment>
+    <glob pattern="*.factory"/>
+    <sub-class-of type="application/zip"/>
+  </mime-type>
+</mime-info>

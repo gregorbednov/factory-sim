@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "period_ticks": 2,
+  "horizon_ticks": 4000,
+  "signals": {
+    "robot.ready": {
+      "direction": "sensor",
+      "initial": false
+    },
+    "cell.permit": {
+      "direction": "actuator",
+      "initial": false
+    },
+    "robot.done": {
+      "direction": "sensor",
+      "initial": false
+    }
+  },
+  "controllers": [
+    {
+      "id": "cell",
+      "backend": "nautilus",
+      "period_ticks": 10,
+      "program": "PROGRAM Main\nVAR_EXTERNAL Ready, Permit : BOOL; END_VAR\nVAR Delay : TON; END_VAR\nDelay(IN := Ready, PT := T#20ms);\nPermit := Delay.Q;\nEND_PROGRAM",
+      "bindings": [
+        {
+          "signal": "Ready",
+          "tag": "robot.ready",
+          "direction": "sensor",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Permit",
+          "tag": "cell.permit",
+          "direction": "actuator",
+          "value_type": "bool"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "op": "set_signal",
+      "tag": "robot.ready",
+      "value": true
+    },
+    {
+      "op": "wait_signal",
+      "tag": "cell.permit",
+      "value": true
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_pan_joint": 0.15,
+        "elbow_joint": -0.1
+      },
+      "speed": 0.5,
+      "acceleration": 2,
+      "tolerance": 0.002
+    },
+    {
+      "op": "wait_ticks",
+      "ticks": 25
+    },
+    {
+      "op": "move_joints",
+      "positions": {
+        "shoulder_pan_joint": 0,
+        "elbow_joint": 0
+      },
+      "speed": 0.5,
+      "acceleration": 2,
+      "tolerance": 0.002
+    },
+    {
+      "op": "set_signal",
+      "tag": "robot.done",
+      "value": true
+    }
+  ]
+}

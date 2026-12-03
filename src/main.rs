@@ -1,25 +1,32 @@
 #![cfg_attr(all(windows, feature = "desktop-package"), windows_subsystem = "windows")]
 
+mod benchmark;
 mod des;
 mod des_cli;
 mod examples;
 mod exchange;
+mod factory;
 mod experiment;
 #[cfg(any(feature = "studio", test))]
 mod history;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod network;
+mod model_io;
+mod robotics;
+mod worker;
 mod product;
 mod production;
 mod project;
 mod runtime;
 mod sim;
+mod softplc;
 #[cfg(feature = "studio")]
 mod studio;
 
 use std::{
     fs,
+    io::Write,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -40,6 +47,59 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Import, inspect or export a physical model and its resources.
+    Model {
+        #[command(subcommand)]
+        command: model_io::Command,
+    },
+    /// List compiled SoftPLC backends and optional capabilities.
+    PlcBackends,
+    /// Export replication measurements to the DES physical-observation format.
+    ExportObservations {
+        report: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        variant: usize,
+        #[arg(long)]
+        include_partial: bool,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Export a selected replication as an interactive .factory stand.
+    ReplayExperiment {
+        report: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        variant: usize,
+        #[arg(long)]
+        seed: u64,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Run independent closed-loop physical replications in a bounded worker pool.
+    Experiment {
+        project: PathBuf,
+        /// Hard limit for the whole series, including report export (Linux systemd user scope).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        memory_max_mib: Option<u64>,
+        #[arg(long)]
+        ticks: u64,
+        #[arg(long, default_value_t = 1)]
+        replications: usize,
+        #[arg(long, default_value_t = 1)]
+        workers: usize,
+        #[arg(long)]
+        seed: Option<u64>,
+        #[arg(long)]
+        scenario: Option<PathBuf>,
+        #[arg(long)]
+        script: Option<PathBuf>,
+        /// Compare the second project's controllers on the first project's scene and seeds.
+        #[arg(long)]
+        compare: Option<PathBuf>,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        csv: Option<PathBuf>,
+    },
     /// Open the 3D editor.
     #[cfg(feature = "studio")]
     Studio {
@@ -53,12 +113,25 @@ enum Commands {
         #[arg(long)]
         run: bool,
     },
-    /// List built-in examples, or print one as JSON.
+    /// List built-in examples, or write a .factory document to stdout.
     Examples { id: Option<String> },
     /// Check a project and its symbol mappings.
     Validate { project: PathBuf },
     /// Export a scene instance as an equipment package.
-    ExportEquipment { project: PathBuf, id: String },
+    ExportEquipment {
+        project: PathBuf,
+        id: String,
+        #[arg(long)]
+        package_id: Option<String>,
+        #[arg(long, default_value = "1.0.0")]
+        package_version: semver::Version,
+    },
+    /// Install an immutable release in the user's offline equipment library.
+    InstallEquipment { package: PathBuf },
+    /// List equipment discovered in the user's library and configured repositories.
+    ListEquipment,
+    /// Pack a declarative equipment definition into a portable .factory file.
+    PackEquipment { definition: PathBuf, #[arg(long)] output: PathBuf },
     /// Place one equipment package and write the resulting project to stdout.
     ImportEquipment {
         project: PathBuf,
@@ -69,6 +142,22 @@ enum Commands {
         position: Vec<f32>,
         #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
         yaw: f32,
+    },
+    /// Measure batched PLC exchange on a frozen physical scene.
+    BenchPlc {
+        project: PathBuf,
+        #[arg(long,value_parser=clap::value_parser!(u64).range(1..))]
+        ticks: u64,
+    },
+    /// Measure offline simulation in consecutive windows without periodic snapshots.
+    Bench {
+        project: PathBuf,
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        ticks: u64,
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        window: Option<u64>,
+        #[arg(long)]
+        script: Option<PathBuf>,
     },
     /// Run a project without a window.
     Run {
@@ -133,13 +222,72 @@ struct PhysicalRun {
     output: PathBuf,
 }
 
+/// Enforce the hard ceiling before loading the scene or initializing the Go runtime.
+#[cfg(target_os = "linux")]
+fn run_in_memory_scope(mib: u64) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let bytes = mib.checked_mul(1024 * 1024).context("memory ceiling overflows")?;
+    let mut scope = std::process::Command::new("systemd-run");
+    scope.env("FACTORY_SIM_EXPECT_MEMORY_MAX", bytes.to_string())
+        .args(["--user", "--scope", "--quiet", "--collect"])
+        .arg(format!("--property=MemoryMax={bytes}"))
+        .args(["--property=MemorySwapMax=0", "--"])
+        .arg(std::env::current_exe()?);
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            scope.arg(arg).args(args);
+            break;
+        } else if arg == "--memory-max-mib" {
+            args.next();
+        } else if !arg.as_encoded_bytes().starts_with(b"--memory-max-mib=") {
+            scope.arg(arg);
+        }
+    }
+    Err(scope.exec()).context("start Linux systemd user scope for the series memory ceiling")
+}
+
+#[cfg(target_os = "linux")]
+fn verify_memory_scope() -> Result<()> {
+    let Some(expected) = std::env::var_os("FACTORY_SIM_EXPECT_MEMORY_MAX") else {
+        return Ok(());
+    };
+    let membership = fs::read_to_string("/proc/self/cgroup")?;
+    let group = membership.lines().find_map(|s| s.strip_prefix("0::/"))
+        .context("hard memory ceiling requires cgroup v2")?;
+    let group = std::path::Path::new("/sys/fs/cgroup").join(group);
+    let actual = fs::read_to_string(group.join("memory.max")).context("read series memory.max")?;
+    let swap = fs::read_to_string(group.join("memory.swap.max")).context("read series memory.swap.max")?;
+    anyhow::ensure!(expected == actual.trim() && swap.trim() == "0", "kernel did not apply requested memory ceiling");
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_in_memory_scope(_: u64) -> Result<()> {
+    anyhow::bail!("the hard memory ceiling requires a Linux systemd user scope")
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     #[cfg(feature = "desktop-package")]
     if std::env::args_os().len() == 1 {
         return studio::open(None, None, None, false);
     }
+    #[cfg(feature = "studio")]
+    if let [_, filename] = std::env::args_os().collect::<Vec<_>>().as_slice() {
+        let p = std::path::Path::new(filename);
+        if p.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("factory"))
+        {
+            return studio::open(Some(p.to_owned()), None, None, false);
+        }
+    }
     match Cli::parse().command {
+        Commands::PlcBackends=>{
+            let registry=softplc::Registry::builtin()?;
+            let backends:Vec<_>=registry.backends().map(|b|serde_json::json!({"id":b.id(),"version":b.version(),"capabilities":b.capabilities(),"starter":b.starter_program()})).collect();
+            println!("{}",serde_json::to_string_pretty(&backends)?);Ok(())
+        }
         #[cfg(feature = "studio")]
         Commands::Studio {
             project,
@@ -150,9 +298,9 @@ fn main() -> Result<()> {
         Commands::Examples { id } => {
             if let Some(id) = id {
                 let (_, example) = examples::catalog()
-                    .find(|(_, example)| example.id == id)
+                    .find(|(_, sample)| sample.id == id)
                     .with_context(|| format!("unknown example {id}"))?;
-                print!("{}", example.json);
+                std::io::stdout().lock().write_all(example.archive)?;
             } else {
                 for (kind, example) in examples::catalog() {
                     println!("{}\t{kind}\t{}", example.id, example.title);
@@ -160,8 +308,47 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Commands::Model { command } => model_io::run(command),
         Commands::Validate { project } => {
-            let project = Project::load(&project)?;
+            let data = fs::read(&project)?;
+            let mut reader = factory::Reader::new(&data)?;
+            let kind = reader.kind();
+            let value = reader.content()?;
+            if kind != factory::Kind::Project {
+                match kind {
+                    factory::Kind::RobotSeries => serde_json::from_value::<robotics::series::Series>(value)?.validate()?,
+                    factory::Kind::RobotCell => serde_json::from_value::<robotics::RobotCell>(value)?.validate()?,
+                    factory::Kind::Model => serde_json::from_value::<model_io::ModelDocument>(value)?.validate()?,
+                    factory::Kind::Equipment => {
+                        project::equipment_package::EquipmentPackage::parse(&serde_json::to_vec(
+                            &value,
+                        )?)?;
+                    }
+                    factory::Kind::Commands => {
+                        experiment::parse_commands(Some(&value.to_string()), u64::MAX)?;
+                    }
+                    factory::Kind::Assignment => {
+                        exchange::Assignment::parse(&value.to_string())?;
+                    }
+                    factory::Kind::Observations => {
+                        des::ObservationFile::parse(&value.to_string())?;
+                    }
+                    factory::Kind::Feedback => {
+                        exchange::Feedback::parse(&value.to_string())?;
+                    }
+                    factory::Kind::Transfers => {
+                        experiment::transfer_times_from_json(&value)?;
+                    }
+                    factory::Kind::Experiment => {
+                        serde_json::from_value::<experiment::SavedExperiment>(value)?.validate()?;
+                    }
+                    factory::Kind::Project => unreachable!(),
+                }
+                println!("{kind:?} · {}", project.display());
+                return Ok(());
+            }
+            let project: Project = serde_json::from_value(value)?;
+            project.validate()?;
             println!(
                 "{}: {} parts, {} tags, {} enabled drivers",
                 project.name,
@@ -171,10 +358,31 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
-        Commands::ExportEquipment { project, id } => {
+        Commands::InstallEquipment { package } => {
+            let dir = project::equipment_repository::user_directory()?;
+            println!("{}", project::equipment_repository::install(&package, &dir)?.display());
+            Ok(())
+        }
+        Commands::ListEquipment => {
+            let repo = project::equipment_repository::Repository::load();
+            for p in project::equipment_package::builtins().iter().chain(&repo.packages) {
+                println!("{}\t{}\t{}\t{}", p.id, p.revision(), p.digest()?, p.name);
+            }
+            for m in &repo.physical {println!("{}\t{}\t{}\t{}",m.id,m.version,m.digest,m.name);}
+            anyhow::ensure!(repo.errors.is_empty(), "{}", repo.errors.join("\n"));
+            Ok(())
+        }
+        Commands::PackEquipment { definition, output } => {
+            let package = project::equipment_package::EquipmentPackage::from_definition(&fs::read(definition)?)?;
+            project::save_bytes(&output, &factory::encode_typed(factory::Kind::Equipment, &package)?)
+        }
+        Commands::ExportEquipment { project, id, package_id, package_version } => {
             let project = Project::load(&project)?;
-            let package = project::equipment_package::EquipmentPackage::from_part(&project, &id)?;
-            println!("{}", serde_json::to_string_pretty(&package)?);
+            let mut package = project::equipment_package::EquipmentPackage::from_part(&project, &id)?;
+            if let Some(id) = package_id { package.id = id; }
+            package.version = Some(package_version.to_string());
+            package.validate()?;
+            std::io::stdout().lock().write_all(&factory::encode_typed(factory::Kind::Equipment, &package)?)?;
             Ok(())
         }
         Commands::ImportEquipment {
@@ -187,7 +395,7 @@ fn main() -> Result<()> {
             let mut project = Project::load(&project)?;
             let bytes =
                 fs::read(&package).with_context(|| format!("read {}", package.display()))?;
-            let package = project::equipment_package::EquipmentPackage::parse(&bytes)?;
+            let package = project::equipment_package::EquipmentPackage::from_factory(&bytes)?;
             let position = if position.is_empty() {
                 [0.0, 0.6, 0.0]
             } else {
@@ -196,9 +404,130 @@ fn main() -> Result<()> {
                     .expect("clap checks the position length")
             };
             package.place(&mut project, id, position, yaw)?;
-            println!("{}", project.to_json()?);
+            std::io::stdout().lock().write_all(&factory::encode_typed(factory::Kind::Project, &project)?)?;
             Ok(())
         }
+        Commands::ExportObservations {
+            report,
+            variant,
+            include_partial,
+            output,
+        } => {
+            let file = experiment::series::observations(
+                &serde_json::from_slice(&fs::read(report)?)?,
+                variant,
+                include_partial,
+            )?;
+            project::save_bytes(
+                &output,
+                &factory::encode_typed(factory::Kind::Observations, &file)?,
+            )
+        }
+        Commands::ReplayExperiment {
+            report,
+            variant,
+            seed,
+            output,
+        } => {
+            let scene = experiment::series::replay(
+                &serde_json::from_slice(&fs::read(report)?)?,
+                variant,
+                seed,
+            )?;
+            project::save_bytes(
+                &output,
+                &factory::encode_typed(factory::Kind::Project, &scene)?,
+            )
+        }
+        Commands::Experiment {
+            project,
+            memory_max_mib,
+            ticks,
+            replications,
+            workers,
+            seed,
+            scenario,
+            script,
+            compare,
+            output,
+            csv,
+        } => {
+            if let Some(limit) = memory_max_mib {
+                return run_in_memory_scope(limit);
+            }
+            #[cfg(target_os = "linux")]
+            verify_memory_scope()?;
+            let mut scene = Project::load(&project)?;
+            let seed = seed.unwrap_or(scene.production.seed);
+            let scenario = scenario
+                .map(fs::read)
+                .transpose()?
+                .map(|s| serde_json::from_slice(&s))
+                .transpose()?
+                .unwrap_or_default();
+            let script = script
+                .map(|s| factory::read(&s, factory::Kind::Commands))
+                .transpose()?;
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = cancel.clone();
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()?;
+            runtime.spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    flag.store(true, std::sync::atomic::Ordering::Relaxed)
+                }
+            });
+            let run = |scene: &Project| {
+                experiment::series::run(
+                    &scene.to_json()?,
+                    script.as_deref(),
+                    ticks,
+                    seed,
+                    replications,
+                    workers,
+                    &scenario,
+                    &cancel,
+                    |n| {
+                        if n == replications || n % 10 == 0 {
+                            eprintln!("{n}/{replications}")
+                        }
+                    },
+                )
+            };
+            let mut variants = vec![run(&scene)?];
+            if let Some(path) = compare {
+                scene.controllers = Project::load(&path)?.controllers;
+                variants.push(run(&scene)?);
+            }
+            let failed = variants
+                .iter()
+                .any(|v| v["unsuccessful_fraction"].as_f64() != Some(0.));
+            let report = experiment::series::report(variants)?;
+            if let Some(path) = csv {
+                project::save_with_writer(&path, |writer| experiment::series::write_csv(&report, writer))?;
+            }
+            project::save_with_writer(&output, |writer| Ok(serde_json::to_writer(writer, &report)?))?;
+            anyhow::ensure!(
+                !failed,
+                "some replications failed; see {}",
+                output.display()
+            );
+            Ok(())
+        }
+        Commands::BenchPlc { project, ticks } => benchmark::plc(&project, ticks),
+        Commands::Bench {
+            project,
+            ticks,
+            window,
+            script,
+        } => benchmark::run(
+            &project,
+            ticks,
+            window.unwrap_or(u64::from(sim::HZ)),
+            script.as_deref(),
+        ),
         Commands::Run {
             project,
             ticks,
@@ -253,11 +582,13 @@ fn run_offline(
 ) -> Result<()> {
     let script = script
         .as_ref()
-        .map(|path| fs::read_to_string(path).with_context(|| format!("read {}", path.display())))
+        .map(|path| factory::read(path,factory::Kind::Commands))
         .transpose()?;
     let events = experiment::parse_commands(script.as_deref(), ticks)?;
     let mut sim = Simulation::new(project)?;
+    sim.prepare_controllers()?;
     let mut events = events.iter().peekable();
+    let ticks = sim.steps_available(ticks);
     for _ in 0..ticks {
         experiment::step(&mut sim, &mut events)?;
         if trace_every.is_some_and(|period| sim.tick.is_multiple_of(period)) && sim.tick != ticks {
@@ -291,8 +622,14 @@ fn run_realtime(
             tokio::select! {
                 result = &mut signal => { result?; break; }
                 _ = timer.tick() => {
-                    if seconds.is_some_and(|seconds| started.elapsed().as_secs() >= seconds) { break; }
                     let snapshot = handle.snapshot();
+                    if !snapshot.running {
+                        if let Some(error) = snapshot.controller_error.as_deref() {
+                            anyhow::bail!("{error}");
+                        }
+                        break;
+                    }
+                    if seconds.is_some_and(|seconds| started.elapsed().as_secs() >= seconds) { break; }
                     if trace_every.is_some_and(|period| snapshot.tick - last_published >= period) {
                         println!("{}", serde_json::to_string(&*snapshot)?);
                         last_published = snapshot.tick;

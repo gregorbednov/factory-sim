@@ -104,7 +104,18 @@ impl Runtime {
                 loop {
                     if simulation.running {
                         for _ in 0..clock.take_due(Instant::now()) {
-                            simulation.step();
+                            if let Err(error) = simulation.controlled_step() {
+                                simulation.running = false;
+                                simulation
+                                    .drivers
+                                    .insert("SoftPLC".into(), format!("{error:#}"));
+                                publish(&simulation, &published);
+                                break;
+                            }
+                            if !simulation.running {
+                                publish(&simulation, &published);
+                                break;
+                            }
                         }
                         if simulation.tick.saturating_sub(published_tick) >= 2 {
                             publish(&simulation, &published);
@@ -242,7 +253,7 @@ impl Drop for Runtime {
 
 fn apply(sim: &mut Simulation, action: Action) -> Result<()> {
     match action {
-        Action::Run => sim.running = true,
+        Action::Run => sim.start_playback()?,
         Action::Pause => sim.running = false,
         #[cfg(any(feature = "mcp", feature = "studio"))]
         Action::Reset => sim.reset()?,
@@ -253,8 +264,8 @@ fn apply(sim: &mut Simulation, action: Action) -> Result<()> {
                 (1..=1200).contains(&ticks),
                 "step count must be in 1..=1200"
             );
-            for _ in 0..ticks {
-                sim.step();
+            for _ in 0..sim.steps_available(ticks.into()) {
+                sim.controlled_step()?;
             }
         }
         #[cfg(feature = "studio")]
@@ -308,7 +319,7 @@ pub struct Session {
 impl Session {
     pub fn new(project: Project, io: bool) -> Result<Self> {
         let runtime = Runtime::new(Simulation::new(project.clone())?)?;
-        let network = if io {
+        let network = if io && project.replay.is_none() {
             crate::network::Network::start(&project.drivers, &runtime.handle)?
         } else {
             for driver in project.drivers.iter().filter(|d| d.enabled) {
@@ -325,4 +336,44 @@ impl Session {
             runtime,
         })
     }
+}
+
+#[cfg(all(test, feature = "studio"))]
+#[test]
+fn plc_step_pause_and_playback_agree_at_the_same_boundary() -> Result<()> {
+    use crate::project::replay::Replay;
+    let mut project:Project=serde_json::from_str(include_str!(concat!(env!("OUT_DIR"),"/heated-tank.json")))?;
+    project.drivers.clear();
+    project.controllers=serde_json::from_value(serde_json::json!([{
+        "id":"clock","backend":"mock","program":"{\"power\":\"time\"}","period_ticks":3,
+        "bindings":[{"signal":"time","tag":"sim.time","direction":"sensor","value_type":"float"},
+                    {"signal":"power","tag":"tank.heater_pct","direction":"actuator","value_type":"float"}]
+    }]))?;
+    project.replay=Some(Replay{stop_tick:12,..Default::default()});
+    let rt=Runtime::new(Simulation::new(project)?)?;
+    rt.handle.execute(Action::Step(120))?;
+    assert_eq!(rt.handle.snapshot().tick, 12);
+    rt.handle.execute(Action::Run)?;
+    assert!(!rt.handle.snapshot().running);
+    rt.handle.execute(Action::Step(1))?;
+    assert_eq!(rt.handle.snapshot().tick, 12);
+    let expected=rt.handle.snapshot();
+    assert_eq!(expected.tags["tank.heater_pct"].value,Value::Float(0.1));
+    for speed in [0.5,16.] {
+        rt.handle.execute(Action::Reset)?;
+        rt.handle.execute(Action::PlaybackSpeed(speed))?;
+        rt.handle.execute(Action::Run)?;
+        let deadline=Instant::now()+Duration::from_secs(10);
+        while rt.handle.snapshot().running {
+            ensure!(Instant::now()<deadline,"runtime failed to reach replay boundary");
+            thread::sleep(Duration::from_millis(1));
+        }
+        let actual=rt.handle.snapshot();
+        assert_eq!(actual.tick,expected.tick);
+        for (key,state) in &expected.tags {assert_eq!(actual.tags[key].value,state.value,"{key}");}
+        rt.handle.execute(Action::Pause)?;
+        thread::sleep(Duration::from_millis(25));
+        assert_eq!(rt.handle.snapshot().tick,12);
+    }
+    Ok(())
 }

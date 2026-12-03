@@ -18,6 +18,13 @@ use crate::{
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Edit {
+    Plan {
+        trials: u32,
+        horizon_ms: Option<u64>,
+        target_good: Option<u32>,
+        #[serde(default)]
+        output_plan: Option<super::OutputPlan>,
+    },
     Technology {
         edit: super::technology::Change,
     },
@@ -287,6 +294,18 @@ impl Editor {
     pub fn apply(&mut self, edit: Edit) -> Result<()> {
         let mut candidate = self.scenario.clone();
         match edit {
+            Edit::Plan {
+                trials,
+                horizon_ms,
+                target_good,
+                output_plan,
+            } => {
+                candidate.trials = trials;
+                candidate.horizon_ms = horizon_ms;
+                candidate.target_good = target_good;
+                candidate.output_plan = output_plan;
+                candidate.validate_plan()?;
+            }
             Edit::Product { id } => {
                 ensure!(
                     identifier(&id) && !candidate.products.contains_key(&id),

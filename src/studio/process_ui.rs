@@ -1907,7 +1907,7 @@ mod tests {
     #[test]
     fn dragging_a_symbol_changes_only_the_selected_variant() -> anyhow::Result<()> {
         let project: Project =
-            serde_json::from_str(include_str!("../../examples/heated-tank.json"))?;
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json")))?;
         let ctx = egui::Context::default();
         let mut view = View::default();
         view.variants.active = Some("iso-pid".to_owned());

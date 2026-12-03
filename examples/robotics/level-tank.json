@@ -1,0 +1,51 @@
+{
+  "schema_version": 2,
+  "id": "level-tank",
+  "version": "1.0.0",
+  "name": "Резервуар с регулированием уровня",
+  "behavior": {
+    "kind": "heated_tank",
+    "size": [
+      0.6,
+      1.2,
+      0.6
+    ],
+    "volume_l": 2,
+    "initial_volume_l": 0.5,
+    "initial_temperature_c": 20,
+    "ambient_temperature_c": 20,
+    "heat_loss_w_per_k": 1,
+    "heater_max_w": 100,
+    "feed_temperature_c": 20,
+    "feed_max_l_s": 1,
+    "drain_max_l_s": 1
+  },
+  "controllers": [
+    {
+      "id": "level",
+      "backend": "state_machine",
+      "period_ticks": 3,
+      "program": "{\"initial_state\":\"fill\",\"states\":{\"fill\":{\"outputs\":{\"Inlet\":\"1\",\"Drain\":\"0\"},\"transitions\":[{\"when\":\"Level >= 60\",\"to\":\"empty\"}]},\"empty\":{\"outputs\":{\"Inlet\":\"0\",\"Drain\":\"1\"},\"transitions\":[{\"when\":\"Level <= 35\",\"to\":\"fill\"}]}}}",
+      "bindings": [
+        {
+          "signal": "Inlet",
+          "tag": "feed_l_s",
+          "direction": "actuator",
+          "value_type": "float"
+        },
+        {
+          "signal": "Drain",
+          "tag": "drain_l_s",
+          "direction": "actuator",
+          "value_type": "float"
+        },
+        {
+          "signal": "Level",
+          "tag": "level_pct",
+          "direction": "sensor",
+          "value_type": "float"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "id": "cyclic-pusher",
+  "version": "1.0.0",
+  "name": "Циклический толкатель",
+  "behavior": {
+    "kind": "pusher",
+    "stroke": 0.4,
+    "speed": 1
+  },
+  "controllers": [
+    {
+      "id": "cycle",
+      "backend": "state_machine",
+      "period_ticks": 3,
+      "program": "{\"initial_state\":\"rest\",\"states\":{\"rest\":{\"outputs\":{\"Extend\":\"0\"},\"transitions\":[{\"when\":\"age >= 0.25 && Back\",\"to\":\"extend\"}]},\"extend\":{\"outputs\":{\"Extend\":\"1\"},\"transitions\":[{\"when\":\"Front\",\"to\":\"rest\"}]}}}",
+      "bindings": [
+        {
+          "signal": "Extend",
+          "tag": "extend",
+          "direction": "actuator",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Back",
+          "tag": "back",
+          "direction": "sensor",
+          "value_type": "bool"
+        },
+        {
+          "signal": "Front",
+          "tag": "front",
+          "direction": "sensor",
+          "value_type": "bool"
+        }
+      ]
+    }
+  ]
+}

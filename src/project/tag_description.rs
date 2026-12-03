@@ -465,6 +465,10 @@ pub(super) fn describe(kind: Option<&PartKind>, role: &str) -> TagDescription {
             "Requested fraction of rated heater power, in percent.",
             "Уставка мощности нагревателя, % от номинала.",
         ),
+        (_, "drain_l_s") => (
+            "Requested discharge from the standalone tank, in L/s.",
+            "Уставка расхода на выходе из автономного резервуара, л/с.",
+        ),
         (_, "feed_l_s") => (
             "Requested water circulation through the standalone tank, in L/s.",
             "Уставка протока воды через автономный бак, л/с.",

@@ -9,6 +9,16 @@ trap 'rm -rf -- "$work"' EXIT
 app="$work/image/Factory Sim.app"
 mkdir -p "$app/Contents/MacOS"
 install -m 755 "$binary" "$app/Contents/MacOS/factory-sim"
+mkdir -p "$app/Contents/Resources"
+cp -R equipment/industrial examples/robotics "$app/Contents/Resources/"
+# Optional embedded-controller distribution. The adapter build produces the license tree beside the library.
+if [[ -n "${4:-}" ]]; then
+    library="$4"
+    install -m 755 "$library" "$app/Contents/MacOS/libfactory_nautilus.dylib"
+    mkdir -p "$app/Contents/Resources"
+    cp -R "$(dirname "$library")/factory-nautilus-licenses" "$app/Contents/Resources/"
+    cp -R examples/commissioning "$app/Contents/Resources/"
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -24,6 +34,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+if [[ -f "$app/Contents/MacOS/libfactory_nautilus.dylib" ]]; then codesign --force --sign - "$app/Contents/MacOS/libfactory_nautilus.dylib"; fi
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ln -s /Applications "$work/image/Applications"

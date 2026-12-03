@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn air_transfer_conserves_mass_and_exhaust_accounts_for_mass_loss() {
         let project: Project =
-            serde_json::from_str(include_str!("../../examples/pneumatic-pusher.json")).unwrap();
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/pneumatic-pusher.json"))).unwrap();
         let mut media = Media::new(&project);
         let dt = 0.01;
         let total = |media: &Media| media.air_mass.values().sum::<f64>();

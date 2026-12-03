@@ -12,6 +12,7 @@ on:
       - Cargo.lock
       - src/**
       - examples/**
+      - build.rs
       - packaging/factory-sim.svg
       - .github/workflows/nixos.yml
 

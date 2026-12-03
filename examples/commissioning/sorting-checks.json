@@ -1,0 +1,12 @@
+{
+  "routing": {
+    "scanner": "scanner",
+    "destinations": [
+      "side_exit",
+      "exit",
+      "side_exit",
+      "exit",
+      "side_exit"
+    ]
+  }
+}

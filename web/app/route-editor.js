@@ -328,7 +328,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
     if (!cells) tab = "technology";
     else tab ??= "route";
     if (!system) technologyState.networkPage = "equipment";
-    showLegacyTools(cells);
+    showLegacyTools(cells || system);
 
     const feedback = element("p", message, "route-feedback" + (messageError ? " route-error" : ""));
     feedback.setAttribute("role", "status");
@@ -361,7 +361,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       }
       presets ??= JSON.parse(engine.production_stand_presets());
       renderTechnology({block, graph:scenario.technology, stand:standNodes, state:technologyState, passages,
-        presets, sceneParts: project?.parts ?? [], materialize, canMaterialize: Boolean(project) && !addingMissing
+        presets, calendarStart: scenario.planning_origin ?? project?.production?.start ?? "2026-01-05T08:00:00", sceneParts: project?.parts ?? [], materialize, canMaterialize: Boolean(project) && !addingMissing
           && !Boolean(stand() && JSON.parse(stand().status()).running),
         apply: edit => update({kind:"technology",edit}), refresh, element, button, row, field, input, select, form});
     }

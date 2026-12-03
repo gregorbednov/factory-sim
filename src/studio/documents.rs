@@ -22,6 +22,7 @@ struct Closing {
 pub(super) struct Window {
     updates: update::Check,
     config: Config,
+    equipment_import: Option<(u64, PathBuf, String)>,
     tabs: Vec<Tab>,
     next_id: u64,
     active: usize,
@@ -31,6 +32,7 @@ pub(super) struct Window {
     reveal_active: bool,
     settings_open: bool,
     instructor_open: bool,
+    instructor_packages: Vec<(String,String)>,
     shown: bool,
     exit: bool,
 }
@@ -44,8 +46,18 @@ impl Config {
     ) -> Result<Studio> {
         let mut model = model_workspace::ModelWorkspace::default();
         model.load_project_model(&project)?;
+        let workspace = if project
+            .production_model
+            .as_ref()
+            .is_some_and(|m| m.optimization_preset.is_some() || project.parts.is_empty())
+        {
+            Workspace::Production
+        } else {
+            Workspace::Physical
+        };
         let view = project.instructor_view;
         Ok(Studio {
+            deferred_project: None,
             history_base: project.clone(),
             project,
             session,
@@ -68,7 +80,7 @@ impl Config {
             tag_rename: None,
             fps_limit: self.fps_limit,
             rates: Rates::default(),
-            workspace: Workspace::Physical,
+            workspace,
             stand_ribbon: StandRibbon::default(),
             diagram_view: false,
             panels: [PanelVisibility::on_open(view); 2],
@@ -76,6 +88,8 @@ impl Config {
             playback_speed: 1.0,
             speed_input: "1".into(),
             model,
+            robot:None,
+            open_robot_template:None,
             history: History::default(),
             scene_changed: false,
         })
@@ -94,6 +108,7 @@ impl Window {
         Ok(Self {
             updates: update::Check::start(ctx.clone()),
             config,
+            equipment_import: None,
             tabs: vec![Tab { id: 0, studio }],
             next_id: 1,
             active: 0,
@@ -103,6 +118,7 @@ impl Window {
             reveal_active: true,
             settings_open: false,
             instructor_open: false,
+            instructor_packages:Vec::new(),
             shown: false,
             exit: false,
         })
@@ -140,7 +156,7 @@ impl Window {
         )
     }
 
-    fn open_project(&mut self, path: PathBuf) -> Result<()> {
+    pub(super) fn open_project(&mut self, path: PathBuf) -> Result<()> {
         let canonical = fs::canonicalize(&path)?;
         if let Some(index) = self.tabs.iter().position(|tab| {
             tab.studio
@@ -153,7 +169,70 @@ impl Window {
             self.activate(index);
             return Ok(());
         }
-        self.insert(Project::load(&canonical)?, Some(canonical))
+        if matches!(canonical.extension().and_then(|s|s.to_str()),Some("sdf"|"urdf")) {
+            let model=crate::model_io::ModelDocument::import(&canonical,&[],&[],false,&[])?;
+            let editor=robot_editor::RobotEditor::model(model)?;
+            self.insert(Project::empty(editor.name()),None)?;
+            let studio=&mut self.tabs[self.active].studio;
+            studio.robot=Some(editor);
+            studio.unsaved=true;
+            return Ok(());
+        }
+        let data = fs::read(&canonical)?;
+        let mut file = crate::factory::Reader::new(&data)?;
+        let kind = file.kind();
+        if matches!(kind,crate::factory::Kind::RobotCell | crate::factory::Kind::Model) {
+            let editor=if kind==crate::factory::Kind::RobotCell {robot_editor::RobotEditor::new(serde_json::from_value(file.content()?)?)?}
+                else {robot_editor::RobotEditor::model(serde_json::from_value(file.content()?)?)?};
+            let doc=Project::empty(editor.name());
+            self.insert(doc,(kind==crate::factory::Kind::RobotCell).then_some(canonical))?;
+            self.tabs[self.active].studio.robot=Some(editor);
+            return Ok(());
+        }
+        if kind == crate::factory::Kind::Project {
+            if file.has_plan()
+                && self
+                    .tabs
+                    .get(self.active)
+                    .is_some_and(|t| t.studio.workspace == Workspace::Production)
+            {
+                let preview: Project = serde_json::from_value(file.planning_overview()?)?;
+                let placeholder = Project::empty(&preview.name);
+                self.insert(placeholder, Some(canonical))?;
+                let doc = &mut self.tabs[self.active].studio;
+                doc.model.load_project_model(&preview)?;
+                doc.model.open_calculation();
+                doc.workspace = Workspace::Production;
+                doc.history_base = preview.clone();
+                doc.project = preview;
+                doc.deferred_project = Some(data);
+                return Ok(());
+            }
+            let project: Project = serde_json::from_value(file.content()?)?;
+            project.validate()?;
+            return self.insert(project, Some(canonical));
+        }
+        if self.tabs.is_empty() {
+            self.new_project()?;
+        }
+        let doc = &mut self.tabs[self.active].studio;
+        doc.hydrate_project()?;
+        if kind == crate::factory::Kind::Equipment {
+            anyhow::ensure!(
+                !doc.session.runtime.handle.snapshot().running,
+                "Приостановите стенд для добавления оборудования"
+            );
+            let label = file.content()?["name"]
+                .as_str()
+                .unwrap_or("Оборудование")
+                .to_owned();
+            self.equipment_import = Some((self.tabs[self.active].id, canonical, label));
+            return Ok(());
+        }
+        doc.model.open_input(kind, &canonical, file.content()?)?;
+        doc.workspace = Workspace::Physical;
+        doc.stand_ribbon = StandRibbon::Experiment;
+        Ok(())
     }
 
     fn report(&mut self, result: Result<()>) {
@@ -310,6 +389,7 @@ impl Window {
         let language = self.config.settings.language;
         let studio = &mut tab.studio;
         let mut view = studio.project.instructor_view;
+        let mut allowed=studio.project.library_allowlist.clone();
         let mut show_all = false;
         let body = egui::Modal::new(egui::Id::unique("instructor-settings")).show(ctx, |ui| {
             ui.heading(language.text("Instructor mode"));
@@ -323,6 +403,21 @@ impl Window {
                 &mut view.hide_inspector,
                 language.text("Properties and tags"),
             );
+            let ru=language==Language::Russian;
+            let mut restricted=allowed.is_some();
+            if ui.checkbox(&mut restricted, if ru {"Ограничить оборудование в библиотеке"} else {"Limit available equipment"}).changed() {
+                allowed=restricted.then(||self.instructor_packages.iter().map(|(id,_)|id.clone()).collect());
+            }
+            if let Some(ids)=&mut allowed {
+                egui::ScrollArea::vertical().max_height(180.).show(ui, |ui| {
+                    for (id,name) in &self.instructor_packages {
+                        let mut selected=ids.contains(id);
+                        if ui.checkbox(&mut selected,name).on_hover_text(id).changed() {
+                            if selected {ids.insert(id.clone());} else {ids.remove(id);}
+                        }
+                    }
+                });
+            }
             ui.separator();
             ui.horizontal(|ui| {
                 show_all = ui.button(language.text("Show everything now")).clicked();
@@ -331,6 +426,14 @@ impl Window {
             .inner
         });
         studio.set_instructor_view(view);
+        if allowed != studio.project.library_allowlist {
+            studio.history_base.library_allowlist.clone_from(&allowed);
+            studio.project.library_allowlist=allowed;
+            if matches!(studio.dialog,Some(Dialog::Library(_))) {
+                studio.dialog=Some(Dialog::Library(library::Library::new(&studio.project,language)));
+            }
+            studio.unsaved=true;
+        }
         if show_all {
             studio.show_full_view();
         }
@@ -570,6 +673,17 @@ impl Window {
             });
         });
         if instructor {
+            let mut items=std::collections::BTreeMap::new();
+            if let Some(tab)=self.tabs.get(self.active){
+                let repo=crate::project::equipment_repository::Repository::load();
+                for p in repo.physical {items.insert(p.id,p.name);}
+                for p in crate::project::equipment_package::builtins().iter().cloned()
+                    .chain(tab.studio.project.equipment_library.values().cloned())
+                    .chain(repo.packages) {
+                    items.entry(p.id.clone()).or_insert_with(||language.text(&p.name).to_owned());
+                }
+            }
+            self.instructor_packages=items.into_iter().collect();
             self.instructor_open = true;
         }
         if settings {
@@ -581,7 +695,7 @@ impl Window {
                 .get(self.active)
                 .and_then(|tab| tab.studio.path.as_deref());
             if let Some(path) = file_dialog(frame, language.text("Open project"), current)
-                .add_filter("JSON", &["json"])
+                .add_filter("Factory Sim / SDF / URDF", &["factory","sdf","urdf"])
                 .pick_file()
             {
                 let result = self.open_project(path);
@@ -682,6 +796,11 @@ impl Window {
 
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        for tab in &mut self.tabs {
+            tab.studio
+                .model
+                .poll_des(ctx, self.config.settings.language);
+        }
         if !self.shown {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             self.shown = true;
@@ -717,6 +836,43 @@ impl eframe::App for Window {
             self.updates.poll();
         }
         self.toolbar(ui, frame);
+        if let Some(path)=self.tabs.get_mut(self.active).and_then(|t|t.studio.open_robot_template.take()){
+            let result=(||->Result<()> {
+                let bytes=fs::read(path)?;
+                let mut file=crate::factory::Reader::new(&bytes)?;
+                let editor=if file.kind()==crate::factory::Kind::RobotCell {
+                    robot_editor::RobotEditor::new(serde_json::from_value(file.content()?)?)?
+                }else{robot_editor::RobotEditor::model(serde_json::from_value(file.content()?)?)?};
+                self.insert(Project::empty(editor.name()),None)?;
+                self.tabs[self.active].studio.robot=Some(editor);
+                self.tabs[self.active].studio.unsaved=true;
+                Ok(())
+            })();
+            self.report(result);
+        }
+        if let Some((id, path, name)) = self.equipment_import.take()
+            && let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id)
+        {
+            let language = self.config.settings.language;
+            let modal =
+                egui::Modal::new(egui::Id::unique("add_equipment_document")).show(ui.ctx(), |ui| {
+                    ui.heading(language.text("Add equipment to the project?"));
+                    ui.label(format!("{name} → {}", tab.studio.project.name));
+                    ui.horizontal(|ui| {
+                        let cancel = ui.button(language.text("Cancel")).clicked();
+                        let add = ui.button(language.text("Add equipment")).clicked();
+                        (cancel, add)
+                    })
+                    .inner
+                });
+            let (cancel, add) = modal.inner;
+            if add {
+                let result = tab.studio.import_equipment(&path);
+                self.report(result);
+            } else if !cancel && !modal.should_close() {
+                self.equipment_import = Some((id, path, name));
+            }
+        }
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.studio.settings.clone_from(&self.config.settings);
             tab.studio.ui(
@@ -733,6 +889,19 @@ impl eframe::App for Window {
                     ui.label(self.config.settings.language.text("No open projects"))
                 });
             });
+        }
+        if let Some(project) = self
+            .tabs
+            .get_mut(self.active)
+            .and_then(|tab| tab.studio.model.replay_request.take())
+        {
+            let result = self.insert(project, None);
+            if result.is_ok() {
+                let tab = &mut self.tabs[self.active].studio;
+                tab.workspace = Workspace::Physical;
+                tab.stand_ribbon = StandRibbon::Simulation;
+            }
+            self.report(result);
         }
         if let Some(error) = &self.notice {
             egui::Area::new(egui::Id::unique("document-error"))

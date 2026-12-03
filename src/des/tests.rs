@@ -1,7 +1,7 @@
 use super::{editor::place_equipment, *};
 
 fn example() -> Scenario {
-    Scenario::parse(include_str!("../../examples/des-line.json")).unwrap()
+    Scenario::parse(include_str!(concat!(env!("OUT_DIR"), "/des-line.planning.json"))).unwrap()
 }
 
 #[test]
@@ -153,18 +153,34 @@ fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
         scrap: end_tick.map(|_| false),
     };
     let observations = ObservationFile {
+        controllers: Vec::new(),
         version: VERSION,
         scene: "scene".into(),
+        equipment_names: Default::default(),
         engine_version: "version".into(),
         scene_sha256: "a".repeat(64),
         commands_sha256: None,
         ticks_per_second: 1000,
         horizon_ticks: 100,
         replications: vec![Replication {
+            conditions: None,
+            failure: None,
             seed: "1".into(),
             samples: vec![sample(Some(20)), sample(Some(40)), sample(None)],
         }],
     };
+    let mut routed=routed_cut(false)?;
+    routed.technology.as_mut().unwrap().nodes[1].equipment=Some("machine".into());
+    let review=measurement_review::review(&routed,&observations);
+    let machine=&review.machines[0];
+    assert_eq!((machine.completed,machine.unfinished,machine.mean_ms),(2,1,30.));
+    let suggested=&review.targets[machine.suggested.unwrap()];
+    let selected=measurement_review::Choice{physical:"machine".into(),node:suggested.node.clone(),operation:suggested.operation.clone(),mode:SampleMode::Mean};
+    let updated=measurement_review::apply(&routed,&observations,&[selected],Some("Автоматизация"))?;
+    assert_eq!(run(&updated)?.summary.end_ms,30);
+    assert_eq!(run(&routed)?.summary.end_ms,1000);
+    let calibrated=apply_observations(&routed_cut(false)?,observations.clone(),observations.replications[0].samples[0].node.clone(),"node-2","cut",SampleMode::Mean)?;
+    assert_eq!(run(&calibrated)?.summary.end_ms,30);
     let mean = apply_observations(
         &scenario,
         observations.clone(),
@@ -233,7 +249,7 @@ fn handoff_delay_and_receiver_availability_run_concurrently() -> Result<()> {
         from_node: "m1".into(),
         to_node: "m2".into(),
         min_ms: 60_000,
-        evidence: None,
+        evidence: None, measurement:None,
     });
     let report = run(&scenario)?;
     let finishes: Vec<_> = report
@@ -258,7 +274,7 @@ fn selecting_another_node_cancels_the_old_handoff_wake() -> Result<()> {
         from_node: "m1".into(),
         to_node: "m2".into(),
         min_ms: 600_000,
-        evidence: None,
+        evidence: None, measurement:None,
     });
     let report = run(&scenario)?;
     assert!(
@@ -273,7 +289,7 @@ fn selecting_another_node_cancels_the_old_handoff_wake() -> Result<()> {
 }
 
 fn parallel_assembly() -> Scenario {
-    Scenario::parse(include_str!("../../examples/des-assembly.json")).unwrap()
+    Scenario::parse(include_str!(concat!(env!("OUT_DIR"), "/des-assembly.planning.json"))).unwrap()
 }
 
 #[test]
@@ -841,6 +857,16 @@ fn technology_runs_one_to_many_through_storage_and_assembly_without_cells() -> R
             .iter()
             .any(|event| event.kind == "buffer_released" && event.product == "right")
     );
+    let mut maintained = scenario.clone();
+    maintained.technology.as_mut().unwrap().nodes[1]
+        .maintenance
+        .push(technology::Maintenance {
+            start_ms: 0,
+            end_ms: 200,
+        });
+    let delayed = run(&maintained)?;
+    assert_eq!((delayed.summary.good, delayed.summary.end_ms), (4, 610));
+    assert_eq!(delayed.summary.nodes["node-2"].maintenance_ms, 200);
     Ok(())
 }
 
@@ -1015,6 +1041,105 @@ fn routed_cut(assembly: bool) -> Result<Scenario> {
     }
     network(NetworkEdit::SaveRoute { route })?;
     Ok(editor.scenario)
+}
+
+#[test]
+fn accepted_transfer_norm_delays_delivery_on_a_routed_line() -> Result<()> {
+    let mut model = routed_cut(false)?;
+    let base = run(&model)?.summary.end_ms;
+    let options = measurement_review::travel_targets(&model);
+    let input = options
+        .iter()
+        .find(|t| t.from == "node-1" && t.to == "node-2")
+        .unwrap();
+    measurement_review::set_travel_norm(&mut model, &input.from, &input.to, &input.product, 350,None)?;
+    let result = run(&model)?;
+    assert_eq!(result.summary.end_ms, base + 350);
+    assert_eq!(
+        result
+            .events
+            .iter()
+            .find(|e| e.kind == "operation_started")
+            .unwrap()
+            .at_ms,
+        350
+    );
+    Ok(())
+}
+
+#[test]
+fn shift_changeover_and_maintenance_determine_the_promised_date() -> Result<()> {
+    use technology::workforce::{MachineWork,Workplace,SetupMode,Role};
+    use crate::production::{Calendar,Shift};
+    // Friday 15:30. A 90-minute setup occupies 30 minutes before shift end,
+    // then one hour after the scheduled Monday 08:00–09:00 maintenance.
+    const M:u64=60_000;
+    let mut s=routed_cut(false)?;
+    let g=s.technology.as_mut().unwrap();
+    let mut p=Workplace::default();
+    p.clock.start=Some("2026-12-04T15:30:00".parse()?);
+    p.clock.calendars.insert("Рабочие дни".into(),Calendar{weekly:vec![Shift{days:vec![1,2,3,4,5],start_minute:480,end_minute:960}],overrides:Default::default()});
+    p.clock.calendars.insert("ТО".into(), Calendar{weekly:vec![Shift{days:vec![1],start_minute:480,end_minute:525}],overrides:Default::default()});
+    p.crews.iter_mut().find(|c|c.role==Role::Operator).unwrap().calendar="Рабочие дни".into();
+    g.workplace=Some(p);
+    let monday=(64*60+30)*M;
+    g.nodes[1].maintenance=vec![technology::Maintenance{start_ms:monday+30*M,end_ms:monday+60*M}];
+    g.nodes[1].work=Some(MachineWork{setup:SetupMode::Manual,setup_ms:90*M,maintenance_calendar:"ТО".into(),..Default::default()});
+    let manual=run(&s)?;
+    assert_eq!(manual.summary.nodes["node-2"].setup_ms,90*M);
+    assert_eq!(manual.summary.end_ms,monday+120*M+1000);
+    assert_eq!(manual.summary.nodes["node-2"].maintenance_ms,60*M);
+    assert_eq!(manual.events.iter().filter(|e| e.kind=="maintenance_started").map(|e|e.at_ms).collect::<Vec<_>>(), [monday]);
+    assert!(manual.events.iter().any(|e|e.kind=="waiting_operator"));
+    let g=s.technology.as_mut().unwrap();
+    g.nodes[1].work.as_mut().unwrap().setup=SetupMode::Automatic;
+    g.system.as_mut().unwrap().routes[0].releases=2;
+    let auto=run(&s)?;
+    assert_eq!(auto.summary.nodes["node-2"].setup_ms,90*M);
+    assert_eq!(auto.summary.end_ms,90*M+2000);
+    Ok(())
+}
+
+#[test]
+fn admission_keeps_prior_orders_and_compares_alternate_lines() -> Result<()> {
+    let model=routed_cut(false)?;
+    let proposal=admission::Request{order:portfolio::Order{route:"map".into(),sink:"node-5".into(),product:"left".into(),quantity:1,deadline_ms:1200},at_ms:0,reliability_pct:80.,trials:50,budget:32,capacity_limit:1};
+    let check=admission::check(&model,&proposal,||Ok(()))?;
+    assert!(check[0].confirmed,"{}",check[0].evidence);
+    assert!(model.portfolio.is_none());
+    let late = admission::Request { at_ms: 500, ..proposal.clone() };
+    let checked = admission::check(&model, &late, || Ok(()))?;
+    assert!(!checked[0].confirmed, "A first order cannot start before it is proposed");
+    assert!(checked[0].after.as_ref().unwrap().timeline.iter().all(|e| e.start >= late.at_ms));
+    let mut accepted=Scenario::parse(&admission::accept(&model,check[0].replay.as_ref().unwrap())?)?;
+    admission::variant(&mut accepted,"Вторая линия",true)?;
+    let second=admission::check(&accepted,&proposal,||Ok(()))?;
+    assert_eq!(second.len(),2);
+    for r in &second {
+        assert!(!r.confirmed);
+        assert_eq!(r.before.as_ref().unwrap().all,50);
+        assert_eq!(r.after.as_ref().unwrap().each.len(),2);
+    }
+    let later=admission::Request{order:portfolio::Order{deadline_ms:3000,..proposal.order.clone()},at_ms:500,..proposal};
+    let checked=admission::check(&accepted,&later,||Ok(()))?;
+    assert!(checked[0].confirmed,"{}",checked[0].evidence);
+    let next=Scenario::parse(&admission::accept(&accepted,checked[0].replay.as_ref().unwrap())?)?;
+    let mut deferred = accepted.clone();
+    let route = &mut deferred.technology.as_mut().unwrap().system.as_mut().unwrap().routes[0];
+    route.interval_ms = 3000;
+    deferred.plan_history = vec![portfolio::Revision {until_ms:5000, schedule:None}];
+    let schedule = deferred.portfolio.as_mut().unwrap();
+    schedule.kits.insert("map".into(), 2);
+    schedule.orders[0].deadline_ms = 10000;
+    deferred.horizon_ms = Some(10000);
+    let release_times: Vec<_> = run(&deferred)?.events.into_iter().filter(|e| e.kind == "released").map(|e| e.at_ms).collect();
+    assert_eq!(release_times, [5000, 8000]);
+    assert_eq!(next.commitments().unwrap().orders.len(),2);
+    assert_eq!(next.plan_history[0].until_ms,500);
+    let report=run(&next)?;
+    assert_eq!(report.summary.orders_on_time,vec![1,1]);
+    assert_eq!(report.events.iter().filter(|e|e.kind=="operation_started").map(|e|e.at_ms).collect::<Vec<_>>(),[0,1000]);
+    Ok(())
 }
 
 #[test]
@@ -1232,6 +1357,1107 @@ fn percentage_norm_is_shared_by_buffers_and_unspecified_flow_has_zero_share() ->
             .accumulator_peaks
             .values()
             .all(|&peak| peak == 0)
+    );
+    Ok(())
+}
+
+#[test]
+fn routed_maintenance_pauses_work_and_clips_at_the_horizon() -> Result<()> {
+    use technology::Maintenance;
+    let mut scenario = routed_cut(false)?;
+    let graph = scenario.technology.as_mut().unwrap();
+    graph.nodes[1].maintenance = vec![
+        Maintenance {
+            start_ms: 300,
+            end_ms: 500,
+        },
+        Maintenance {
+            start_ms: 0,
+            end_ms: 20,
+        },
+        Maintenance {
+            start_ms: 200,
+            end_ms: 350,
+        },
+        Maintenance {
+            start_ms: 6000,
+            end_ms: 9000,
+        },
+    ];
+    let complete = run(&scenario)?;
+    assert_eq!(complete.summary.end_ms, 1320);
+    assert_eq!(complete.summary.nodes["node-2"].processing_ms, 1000);
+    assert_eq!(complete.summary.nodes["node-2"].maintenance_ms, 320);
+    assert_eq!(
+        complete
+            .events
+            .iter()
+            .find(|e| e.kind == "operation_started")
+            .unwrap()
+            .at_ms,
+        20
+    );
+    scenario.horizon_ms = Some(310);
+    let bounded = run(&scenario)?;
+    let center = &bounded.summary.nodes["node-2"];
+    assert_eq!(
+        (
+            bounded.summary.good,
+            center.processing_ms,
+            center.maintenance_ms,
+            center.failures
+        ),
+        (0, 180, 130, 0)
+    );
+    Ok(())
+}
+
+#[test]
+fn monte_carlo_uses_independent_reproducible_trials_and_the_good_output_target() -> Result<()> {
+    let mut scenario = routed_cut(false)?;
+    scenario.seed = 347;
+    scenario.horizon_ms = Some(9200);
+    scenario.target_good = Some(4);
+    scenario.trials = 16;
+    let graph = scenario.technology.as_mut().unwrap();
+    graph.nodes[1].reliability = Some(technology::Reliability {
+        mtbf_ms: 480,
+        repair_ms: 170,
+    });
+    graph.nodes[1].maintenance = vec![technology::Maintenance {
+        start_ms: 200,
+        end_ms: 1800,
+    }];
+    let system = graph.system.as_mut().unwrap();
+    system.routes[0].releases = 20;
+    system.operations[0].recipe.scrap = 4000;
+    let restored = Scenario::parse(&serde_json::to_string(&scenario)?)?;
+    let result = run(&restored)?;
+    let stats = result.summary.monte_carlo.as_ref().unwrap();
+    let mut single = scenario.clone();
+    single.target_good = None;
+    single.trials = 1;
+    let mut goods = Vec::new();
+    for i in 0..scenario.trials {
+        single.seed = scenario.seed + u64::from(i);
+        let trial = run(&single)?;
+        let center = &trial.summary.nodes["node-2"];
+        assert!(center.failures > 0);
+        assert_eq!(
+            center.processing_ms + center.repair_ms + center.maintenance_ms,
+            9200
+        );
+        if i == 0 {
+            assert_eq!(
+                serde_json::to_vec(&trial.events)?,
+                serde_json::to_vec(&result.events)?
+            );
+        }
+        goods.push(trial.summary.good);
+    }
+    assert!(stats.good_min < stats.good_max && stats.scrap_mean > 0.0);
+    assert_eq!(stats.good_mean, goods.iter().sum::<usize>() as f64 / 16.0);
+    assert_eq!(
+        stats.target_hits,
+        Some(goods.iter().filter(|v| **v >= 4).count() as u32)
+    );
+    assert_eq!(stats.end_p90_ms, 9200);
+    assert_eq!(result.files()?.summary, run(&restored)?.files()?.summary);
+    Ok(())
+}
+
+#[test]
+fn invalid_reliability_windows_and_trial_counts_are_rejected() -> Result<()> {
+    let mut scenario = routed_cut(false)?;
+    scenario.trials = 0;
+    assert!(run(&scenario).is_err());
+    scenario.trials = MAX_TRIALS + 1;
+    assert!(scenario.validate().is_err());
+    scenario.trials = 1;
+    let graph = scenario.technology.as_mut().unwrap();
+    graph.nodes[0].reliability = Some(technology::Reliability {
+        mtbf_ms: 1,
+        repair_ms: 1,
+    });
+    assert!(graph.validate().is_err());
+    graph.nodes[0].reliability = None;
+    graph.nodes[1].maintenance = vec![technology::Maintenance {
+        start_ms: 100,
+        end_ms: 99,
+    }];
+    assert!(graph.validate().is_err());
+    graph.nodes[1].maintenance.clear();
+    graph.nodes[1].reliability = Some(technology::Reliability {
+        mtbf_ms: 0,
+        repair_ms: 10,
+    });
+    assert!(graph.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_failure_at_completion_is_repaired_while_the_center_is_idle() -> Result<()> {
+    let mut scenario = routed_cut(false)?;
+    let graph = scenario.technology.as_mut().unwrap();
+    graph.nodes[1].reliability = Some(technology::Reliability {
+        mtbf_ms: 1,
+        repair_ms: 10,
+    });
+    let system = graph.system.as_mut().unwrap();
+    system.operations[0].recipe.duration_ms = 1;
+    system.routes[0].releases = 2;
+    system.routes[0].interval_ms = 100;
+    let result = run(&scenario)?;
+    let center = &result.summary.nodes["node-2"];
+    assert_eq!(
+        (result.summary.end_ms, center.repair_ms, center.failures),
+        (101, 10, 2)
+    );
+    let failures: Vec<_> = result
+        .events
+        .iter()
+        .filter(|e| e.kind == "machine_failed")
+        .map(|e| e.at_ms)
+        .collect();
+    assert_eq!(failures, [1, 101]);
+    assert!(
+        result
+            .events
+            .iter()
+            .any(|e| e.kind == "repair_finished" && e.at_ms == 11)
+    );
+    assert!(
+        result
+            .events
+            .windows(2)
+            .all(|e| e[0].id + 1 == e[1].id && e[0].at_ms <= e[1].at_ms)
+    );
+    Ok(())
+}
+
+fn planned_cut(mode: OutputMode, target: u32) -> Result<Scenario> {
+    let mut scenario = routed_cut(false)?;
+    let system = scenario
+        .technology
+        .as_mut()
+        .unwrap()
+        .system
+        .as_mut()
+        .unwrap();
+    system.routes[0].links.retain(|l| l.id != "right");
+    scenario.target_good = Some(target);
+    scenario.horizon_ms = Some(70_000);
+    scenario.output_plan = Some(OutputPlan {
+        execution: None,
+        reserve: None,
+        route: "map".into(),
+        mode,
+    });
+    Ok(scenario)
+}
+
+#[test]
+fn fixed_attempts_and_replacements_share_the_first_ten_quality_draws() -> Result<()> {
+    let mut scenario = planned_cut(OutputMode::Fixed, 10)?;
+    scenario
+        .technology
+        .as_mut()
+        .unwrap()
+        .system
+        .as_mut()
+        .unwrap()
+        .operations[0]
+        .recipe
+        .scrap = 1000;
+    // Pick a reproducible stream with exactly one reject in the first ten and a good replacement.
+    for seed in 0..64 {
+        scenario.seed = seed;
+        scenario.output_plan.as_mut().unwrap().mode = OutputMode::Fixed;
+        let fixed = run(&scenario)?;
+        if fixed.summary.good != 9 {
+            continue;
+        }
+        let output = fixed.summary.planned_output.unwrap();
+        assert_eq!(
+            (output.started_units, output.good, output.lost_units),
+            (10, 9, 1)
+        );
+        assert_eq!(fixed.summary.monte_carlo.unwrap().target_hits, Some(0));
+        scenario.output_plan.as_mut().unwrap().mode = OutputMode::Good;
+        let replenished = run(&scenario)?;
+        let output = replenished.summary.planned_output.unwrap();
+        assert_eq!(output.good, 10);
+        if output.lost_units != 1 {
+            continue;
+        }
+        assert_eq!(output.started_units, 11);
+        assert_eq!(replenished.summary.end_ms, 11_000);
+        assert_eq!(
+            replenished
+                .events
+                .iter()
+                .filter(|e| e.kind == "released")
+                .count(),
+            11
+        );
+        assert_eq!(
+            replenished.summary.monte_carlo.unwrap().target_hits,
+            Some(1)
+        );
+        return Ok(());
+    }
+    anyhow::bail!("missing one-reject case")
+}
+
+#[test]
+fn impossible_good_target_stops_at_horizon_and_respects_release_spacing() -> Result<()> {
+    let mut s = planned_cut(OutputMode::Good, 1)?;
+    let system = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+    system.operations[0].recipe.scrap = 10_000;
+    system.routes[0].interval_ms = 1500;
+    s.trials = 3;
+    s.horizon_ms = Some(4000);
+    let result = run(&s)?;
+    let output = result.summary.planned_output.unwrap();
+    assert_eq!(
+        (output.good, output.lost_units, output.started_units),
+        (0, 3, 3)
+    );
+    assert_eq!(result.summary.end_ms, 4000);
+    assert_eq!(result.summary.monte_carlo.unwrap().target_hits, Some(0));
+    let times: Vec<_> = result
+        .events
+        .iter()
+        .filter(|e| e.kind == "released")
+        .map(|e| e.at_ms)
+        .collect();
+    assert_eq!(times, [0, 1500, 3000]);
+    s.horizon_ms = None;
+    assert!(run(&s).is_err());
+    Ok(())
+}
+
+#[test]
+fn assembly_shortage_counts_final_units_and_other_routes_keep_their_schedule() -> Result<()> {
+    let mut s = routed_cut(true)?;
+    let sys = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+    let mut background = sys.routes[0].clone();
+    background.id = "background".into();
+    background.releases = 2;
+    sys.routes.push(background);
+    sys.operations[0].recipe.scrap = 10_000;
+    s.output_plan = Some(OutputPlan {
+        execution: None,
+        reserve: None,
+        route: "map".into(),
+        mode: OutputMode::Good,
+    });
+    s.target_good = Some(1);
+    s.horizon_ms = Some(5500);
+    let result = run(&s)?;
+    let issued = |map| {
+        result
+            .events
+            .iter()
+            .filter(|e| e.stage.as_deref() == Some(map) && e.kind == "released")
+            .count()
+    };
+    assert_eq!(issued("background"), 2);
+    let losses = result
+        .events
+        .iter()
+        .filter(|e| e.kind == "route_shortage" && e.stage.as_deref() == Some("map"))
+        .count();
+    let o = result.summary.planned_output.unwrap();
+    assert_eq!(o.lost_units, losses as u64);
+    assert_eq!(o.started_units, issued("map") as u64);
+    assert_eq!(o.started_units, o.lost_units + 1);
+    assert_eq!(o.good, 0);
+    Ok(())
+}
+
+#[test]
+fn planned_output_counts_only_its_route_and_preserves_whole_cycles() -> Result<()> {
+    let mut s = routed_cut(false)?;
+    s.target_good = Some(3);
+    s.output_plan = Some(OutputPlan {
+        execution: None,
+        reserve: None,
+        route: "map".into(),
+        mode: OutputMode::Fixed,
+    });
+    assert_eq!(run(&s)?.summary.good, 4); // Whole two-unit cycles.
+    let sys = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+    let mut other = sys.routes[0].clone();
+    other.id = "other".into();
+    sys.routes.push(other);
+    s.output_plan.as_mut().unwrap().mode = OutputMode::Good;
+    s.horizon_ms = Some(70_000);
+    let r = run(&s)?;
+    assert_eq!(r.summary.good, 6);
+    let o = r.summary.planned_output.unwrap();
+    assert_eq!((o.started_units, o.good, o.lost_units), (4, 4, 0));
+    assert_eq!(r.summary.monte_carlo.unwrap().good_mean, 4.0);
+    s.horizon_ms = Some(1000);
+    assert_eq!(run(&s)?.summary.monte_carlo.unwrap().target_hits, Some(0));
+    Ok(())
+}
+
+#[test]
+fn consumer_orders_share_periodic_source_stock_across_routes() -> Result<()> {
+    use technology::{ConsumerOrder, Supply};
+    let mut s = planned_cut(OutputMode::Fixed, 10)?;
+    s.output_plan = None;
+    s.target_good = None;
+    let g = s.technology.as_mut().unwrap();
+    let routes = &mut g.system.as_mut().unwrap().routes;
+    let mut second = routes[0].clone();
+    second.id = "second".into();
+    routes.push(second);
+    g.nodes[4].orders.insert(
+        "map".into(),
+        ConsumerOrder {
+            count: 2,
+            interval_ms: 3000,
+        },
+    );
+    g.nodes[4].orders.insert(
+        "second".into(),
+        ConsumerOrder {
+            count: 2,
+            interval_ms: 1000,
+        },
+    );
+    g.nodes[0].supply = Some(Supply {
+        quantity: 2,
+        period_ms: 5000,
+        delay_probability: 0,
+        mean_delay_ms: 0,
+    });
+    let result = run(&s)?;
+    let releases: Vec<_> = result
+        .events
+        .iter()
+        .filter(|e| e.kind == "released")
+        .map(|e| (e.order.as_deref().unwrap(), e.at_ms))
+        .collect();
+    assert_eq!(
+        releases,
+        [
+            ("map-1", 0),
+            ("second-1", 0),
+            ("second-2", 5000),
+            ("map-2", 5000)
+        ]
+    );
+    assert_eq!((result.summary.good, result.summary.end_ms), (4, 7000));
+    let supply = &result.summary.supplies["node-1"];
+    assert_eq!(
+        (
+            supply.received,
+            supply.stock,
+            supply.deliveries,
+            supply.delayed
+        ),
+        (4, 0, 2, 0)
+    );
+    s.horizon_ms = Some(4000);
+    let truncated = run(&s)?;
+    assert_eq!(
+        (truncated.summary.good, truncated.summary.remaining.len()),
+        (2, 2)
+    );
+    Ok(())
+}
+
+#[test]
+fn supply_delays_shift_arrivals_without_scrapping_or_moving_the_next_due_date() -> Result<()> {
+    use technology::{ConsumerOrder, Supply};
+    let mut s = planned_cut(OutputMode::Good, 2)?;
+    s.trials = 3;
+    let graph = s.technology.as_mut().unwrap();
+    graph.nodes[0].supply = Some(Supply {
+        quantity: 1,
+        period_ms: 2000,
+        delay_probability: 10_000,
+        mean_delay_ms: 1,
+    });
+    graph.nodes[4].orders.insert(
+        "map".into(),
+        ConsumerOrder {
+            count: 0,
+            interval_ms: 0,
+        },
+    );
+    let result = run(&s)?;
+    let times = |kind| {
+        result
+            .events
+            .iter()
+            .filter(|e| e.kind == kind)
+            .map(|e| e.at_ms)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(times("supply_delayed"), [0, 2000]);
+    assert_eq!(times("supply_arrived"), [1, 2001]);
+    assert_eq!(times("finished"), [1001, 3001]);
+    assert_eq!(result.summary.monte_carlo.unwrap().target_hits, Some(3));
+    assert_eq!(result.summary.scrap, 0);
+    s.output_plan = None;
+    assert_eq!(run(&s)?.summary.good, 0);
+    Ok(())
+}
+
+#[test]
+fn an_input_may_span_multiple_supply_lots() -> Result<()> {
+    use technology::Supply;
+    let mut s = planned_cut(OutputMode::Good, 1)?;
+    let graph = s.technology.as_mut().unwrap();
+    graph.nodes[0].supply = Some(Supply {
+        quantity: 2,
+        period_ms: 500,
+        delay_probability: 0,
+        mean_delay_ms: 1,
+    });
+    graph.system.as_mut().unwrap().routes[0].links[0].quantity = 5;
+    s.horizon_ms = Some(999);
+    let r = run(&s)?;
+    assert_eq!((r.summary.released, r.summary.good), (4, 0));
+    s.horizon_ms = Some(2000);
+    let r = run(&s)?;
+    assert_eq!((r.summary.released, r.summary.good), (5, 1));
+    assert_eq!(r.summary.supplies["node-1"].stock, 5);
+    Ok(())
+}
+
+#[test]
+fn upfront_reserve_scales_only_the_rounded_excess() -> Result<()> {
+    let mut s = planned_cut(OutputMode::Fixed, 100)?;
+    s.horizon_ms = None;
+    s.technology
+        .as_mut()
+        .unwrap()
+        .system
+        .as_mut()
+        .unwrap()
+        .operations[0]
+        .recipe
+        .scrap = 200;
+    for (basis, percent, batch) in [
+        (ReserveBasis::Loss, 100, 103),
+        (ReserveBasis::Loss, 115, 104),
+        (ReserveBasis::Plan, 15, 115),
+        (ReserveBasis::Loss, 0, 100),
+    ] {
+        s.output_plan.as_mut().unwrap().reserve = Some(Reserve { basis, percent });
+        let r = run(&s)?;
+        let o = r.summary.planned_output.unwrap();
+        assert_eq!((o.batch_target, o.started_units), (Some(batch), batch));
+        assert_eq!(
+            r.summary.monte_carlo.unwrap().target_hits,
+            Some(u32::from(o.good >= 100))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn reserve_counts_shared_machining_cycle_and_final_assembly() -> Result<()> {
+    use technology::ScrapMode;
+    let mut s = routed_cut(true)?;
+    s.target_good = Some(100);
+    s.output_plan = Some(OutputPlan {
+        execution: None,
+        route: "map".into(),
+        mode: OutputMode::Fixed,
+        reserve: Some(Reserve {
+            basis: ReserveBasis::Loss,
+            percent: 100,
+        }),
+    });
+    for (mode, expected) in [(ScrapMode::PerCycle, 114), (ScrapMode::PerItem, 116)] {
+        let sys = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+        sys.operations[0].recipe.scrap = 200;
+        sys.operations[0].recipe.scrap_mode = mode;
+        sys.operations[1].recipe.scrap = 1000;
+        assert_eq!(
+            run(&s)?.summary.planned_output.unwrap().batch_target,
+            Some(expected)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn portfolio_exact_reserve_and_schedule_match_two_deadlines() -> Result<()> {
+    let project: crate::project::Project = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/fast-and-precise-machines.json")))?;
+    let model = project.production_model.unwrap();
+    for (horizon, extra, fast, precise, p) in [
+        (3000, 4, 8, 16, 83.00273404736156),
+        (100000, 1, 0, 21, 93.46511604571319),
+    ] {
+        let cfg = optimization::Config {
+            objective: optimization::Objective::Portfolio,
+            target: 20,
+            horizon_ms: horizon,
+            reliability_pct: 80.,
+            validation: 60,
+            ..model.optimization_preset.clone().unwrap()
+        };
+        let report = optimization::run(&model, cfg, |_, _| Ok(()))?;
+        let info = report.portfolio.unwrap();
+        assert_eq!((info.lower_kits, info.upper_kits), (extra, extra));
+        assert_eq!(
+            info.materials["raw-blank"],
+            (20 + u64::from(extra), u64::from(extra))
+        );
+        assert!((info.exact_pct.unwrap() - p).abs() < 1e-9);
+        for (m, n) in [("node-2", fast), ("node-4", precise)] {
+            assert_eq!((info.machines[m].min, info.machines[m].max), (n, n));
+        }
+        let saved = Scenario::parse(&serde_json::to_string(&report.replay)?)?;
+        assert_eq!(
+            run(&saved)?.summary.monte_carlo.unwrap().target_hits,
+            Some(report.validation.hits)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn portfolio_assembly_shared_resource_credit_deadlines_and_joint_replay() -> Result<()> {
+    let mut model = routed_cut(true)?;
+    let sys = model.technology.as_mut().unwrap().system.as_mut().unwrap();
+    let mut second = sys.routes[0].clone();
+    second.id = "urgent".into();
+    sys.routes.push(second);
+    let order = |route: &str, deadline_ms| portfolio::Order {
+        route: route.into(),
+        sink: "node-6".into(),
+        product: "part".into(),
+        quantity: 1,
+        deadline_ms,
+    };
+    let cfg = optimization::Config {
+        objective: optimization::Objective::Portfolio,
+        orders: vec![
+            order("map", 4000),
+            order("urgent", 2000),
+            order("map", 5000),
+        ],
+        training: 3,
+        validation: 30,
+        reliability_pct: 80.,
+        ..Default::default()
+    };
+    let report = optimization::run(&model, cfg, |_, _| Ok(()))?;
+    let a = report.portfolio.unwrap();
+    assert!(a.exact_pct.is_none());
+    assert_eq!((a.lower_kits, a.upper_kits), (0, 0));
+    assert_eq!(a.materials["blank"], (3, 0));
+    let log = run(&report.replay)?;
+    assert_eq!(log.summary.orders_on_time, vec![1, 1, 1]);
+    assert_eq!(log.summary.monte_carlo.unwrap().target_hits, Some(30));
+    let first = log
+        .events
+        .iter()
+        .find(|e| e.kind == "operation_started")
+        .unwrap();
+    assert_eq!(first.stage.as_deref(), Some("urgent"));
+    let plan = report.replay.portfolio.unwrap();
+    let mut counts = vec![0; 3];
+    plan.credit(&mut counts, "map", "node-6", "part", 4000, 1);
+    plan.credit(&mut counts, "map", "node-6", "part", 5001, 1);
+    assert_eq!(counts, vec![1, 0, 0]);
+    assert!(!plan.success(&counts));
+    Ok(())
+}
+
+#[test]
+fn portfolio_keeps_an_accepted_job_and_reroutes_waiting_work_on_failure() -> Result<()> {
+    let project: crate::project::Project = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/fast-and-precise-machines.json")))?;
+    let mut model = project.production_model.unwrap();
+    let g = model.technology.as_mut().unwrap();
+    let machine = &mut g.nodes.iter_mut().find(|n| n.id == "node-4").unwrap();
+    machine.reliability = Some(technology::Reliability {
+        mtbf_ms: 1,
+        repair_ms: 3000,
+    });
+    let route = &mut g.system.as_mut().unwrap().routes[0];
+    route.interval_ms = 10;
+    model.output_plan = None;
+    model.horizon_ms = Some(1000);
+    model.trials = 1;
+    model.target_good = None;
+    model.portfolio = Some(portfolio::Schedule {
+        orders: vec![portfolio::Order {
+            route: "map".into(),
+            product: "machined-base".into(),
+            sink: "node-3".into(),
+            quantity: 2,
+            deadline_ms: 1000,
+        }],
+        kits: BTreeMap::from([("map".into(), 3)]),
+        policy: portfolio::Policy {
+            dispatch: Dispatch::Quality,
+            urgency: true,
+            group_setups:false,
+            shares: BTreeMap::new(),
+            quotas: BTreeMap::new(),
+        },
+    });
+    let log = run(&model)?;
+    let starts: Vec<_> = log
+        .events
+        .iter()
+        .filter(|e| e.kind == "operation_started")
+        .map(|e| (e.at_ms, e.node.as_deref()))
+        .collect();
+    assert_eq!(
+        starts,
+        vec![
+            (0, Some("node-4")),
+            (10, Some("node-2")),
+            (110, Some("node-2"))
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn portfolio_two_individually_feasible_orders_exceed_shared_capacity() -> Result<()> {
+    let mut model = planned_cut(OutputMode::Fixed, 1)?;
+    let sys = model.technology.as_mut().unwrap().system.as_mut().unwrap();
+    let mut other = sys.routes[0].clone();
+    other.id = "other".into();
+    sys.routes.push(other);
+    let orders = ["map", "other"]
+        .into_iter()
+        .map(|route| portfolio::Order {
+            route: route.into(),
+            sink: "node-5".into(),
+            product: "left".into(),
+            quantity: 1,
+            deadline_ms: 1000,
+        })
+        .collect();
+    let cfg = optimization::Config {
+        objective: optimization::Objective::Portfolio,
+        orders,
+        ..Default::default()
+    };
+    let err = optimization::run(&model, cfg, |_, _| Ok(()))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(err.contains("2000") && err.contains("Невыполнимо"), "{err}");
+    Ok(())
+}
+
+#[test]
+fn portfolio_kits_preserve_simultaneous_release_slots() -> Result<()> {
+    use technology::{ConsumerOrder, network::Target};
+    let mut model = routed_cut(false)?;
+    let graph = model.technology.as_mut().unwrap();
+    let mut route = graph.system.as_ref().unwrap().routes[0].clone();
+    let mut second = route.steps.last().unwrap().clone();
+    second.target = Target::Sink("node-6".into());
+    route.steps.push(second);
+    for (i, interval_ms) in [(4, 70), (5, 100)] {
+        graph.nodes[i].orders.insert(
+            route.id.clone(),
+            ConsumerOrder {
+                count: 2,
+                interval_ms,
+            },
+        );
+    }
+    assert_eq!(
+        portfolio::release_times(&route, graph)
+            .take(6)
+            .collect::<Vec<_>>(),
+        [0, 0, 70, 100, 170, 240]
+    );
+    Ok(())
+}
+
+fn two_cutting_machines() -> Result<Scenario> {
+    use technology::{Change, Endpoint, Link};
+    let mut model = planned_cut(OutputMode::Fixed, 1)?;
+    let graph = model.technology.as_mut().unwrap();
+    graph.apply(Change::Paste {
+        node: graph.nodes[1].clone(),
+        operations: vec!["cut".into()],
+    })?;
+    for (a, from, b) in [(1, 1, 7), (7, 2, 3)] {
+        graph.apply(Change::Connect {
+            link: Link {
+                from: Endpoint {
+                    node: format!("node-{a}"),
+                    port: format!("port-{from}"),
+                },
+                to: Endpoint {
+                    node: format!("node-{b}"),
+                    port: "port-1".into(),
+                },
+            },
+        })?;
+    }
+    Ok(model)
+}
+
+#[test]
+fn dispatch_uses_machine_specific_time_quality_and_known_maintenance() -> Result<()> {
+    let mut s = two_cutting_machines()?;
+    let recipe = technology::MachineOperation {
+        duration_ms: Some(100),
+        scrap: Some(10_000),
+    };
+    s.technology.as_mut().unwrap().nodes[6]
+        .operation_settings
+        .insert("cut".into(), recipe);
+    let mut run_with = |dispatch| -> Result<(usize, u64)> {
+        s.output_plan.as_mut().unwrap().execution = Some(Execution {
+            dispatch,
+            max_cycles: 1,
+        });
+        let r = run(&s)?;
+        Ok((r.summary.good, r.summary.end_ms))
+    };
+    assert_eq!(run_with(Dispatch::Finish)?, (0, 100));
+    assert_eq!(run_with(Dispatch::Yield)?, (1, 1000));
+    let node = &mut s.technology.as_mut().unwrap().nodes[6];
+    node.operation_settings.get_mut("cut").unwrap().scrap = None;
+    node.maintenance.push(technology::Maintenance {
+        start_ms: 50,
+        end_ms: 2000,
+    });
+    s.output_plan
+        .as_mut()
+        .unwrap()
+        .execution
+        .as_mut()
+        .unwrap()
+        .dispatch = Dispatch::Finish;
+    assert_eq!(run(&s)?.summary.end_ms, 1000);
+    s.technology.as_mut().unwrap().nodes[6].maintenance.clear();
+    s.output_plan
+        .as_mut()
+        .unwrap()
+        .execution
+        .as_mut()
+        .unwrap()
+        .max_cycles = 12;
+    let report = run(&s)?;
+    assert_eq!(report.summary.good, 12);
+    assert!(report.summary.nodes["node-7"].starts > report.summary.nodes["node-2"].starts);
+    assert!(report.summary.nodes["node-2"].starts >= 1);
+    let system = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+    let mut other = system.routes[0].clone();
+    other.id = "background".into();
+    system.routes.insert(0, other);
+    let report = run(&s)?;
+    let background = report
+        .events
+        .iter()
+        .find(|e| e.stage.as_deref() == Some("background") && e.kind == "operation_started")
+        .unwrap();
+    assert_eq!(background.node.as_deref(), Some("node-2"));
+    Ok(())
+}
+
+#[test]
+fn optimization_compares_parallel_reserve_with_replacements_and_replays_holdout() -> Result<()> {
+    use super::optimization::{self, Config, Objective};
+    let mut s = two_cutting_machines()?;
+    let system = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+    system.operations[0].recipe.scrap = 5000;
+    system.routes[0].links[0].quantity = 3;
+    let cfg = Config {
+        route: "map".into(),
+        target: 1,
+        horizon_ms: 1000,
+        max_cycles: 2,
+        training: 80,
+        validation: 30,
+        reliability_pct: 20.,
+        ..Default::default()
+    };
+    let material = optimization::run(&s, cfg.clone(), |_, _| Ok(()))?;
+    assert_eq!(material.tested.len(), 9);
+    assert_eq!(material.validation.mean_blanks, 3.);
+    let best = optimization::run(
+        &s,
+        Config {
+            objective: Objective::Reliability,
+            ..cfg.clone()
+        },
+        |_, _| Ok(()),
+    )?;
+    assert_eq!(best.winner.mode, OutputMode::Fixed);
+    assert_eq!(best.winner.cycles, 2);
+    assert!(best.tested[0].stats.hits > material.tested[0].stats.hits);
+    assert_eq!(best.validation.mean_blanks, 6.);
+    assert_eq!(
+        best.validation.blanks_by_product["blank"],
+        6 * u64::from(cfg.validation)
+    );
+    assert_ne!(best.validation_seed, best.training_seed);
+    let replay = Scenario::parse(&serde_json::to_string(&best.replay)?)?;
+    let ordinary = run(&replay)?.summary.monte_carlo.unwrap();
+    assert_eq!(ordinary.target_hits, Some(best.validation.hits));
+    assert_eq!(ordinary.good_mean, best.validation.mean_good);
+    let mut capped = best.replay.clone();
+    capped.horizon_ms = Some(5000);
+    capped.trials = 1;
+    capped.output_plan.as_mut().unwrap().mode = OutputMode::Good;
+    capped
+        .technology
+        .as_mut()
+        .unwrap()
+        .system
+        .as_mut()
+        .unwrap()
+        .operations[0]
+        .recipe
+        .scrap = 10_000;
+    let output = run(&capped)?.summary.planned_output.unwrap();
+    assert_eq!((output.started_units, output.good), (2, 0));
+    assert!(
+        optimization::run(&s, cfg, |n, _| {
+            anyhow::ensure!(n < 3, "cancelled");
+            Ok(())
+        })
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn quick_search_refines_without_duplicates_and_reports_unconfirmed_threshold() -> Result<()> {
+    let s = planned_cut(OutputMode::Fixed, 1)?;
+    let cfg = optimization::Config {
+        route: "map".into(),
+        target: 1,
+        max_cycles: 24,
+        training: 1,
+        validation: 1,
+        horizon_ms: 1,
+        ..Default::default()
+    };
+    let mut progress = 0;
+    let res = optimization::run(&s, cfg, |n, limit| {
+        assert!(n >= progress && n <= limit);
+        progress = n;
+        Ok(())
+    })?;
+    assert!(!res.confirmed);
+    assert_eq!(res.validation.hits, 0);
+    assert_eq!(
+        res.tested
+            .iter()
+            .filter(|e| e.candidate.mode == OutputMode::Good)
+            .count(),
+        3
+    );
+    for rule in [Dispatch::Queue, Dispatch::Finish, Dispatch::Yield] {
+        let sizes: Vec<_> = res
+            .tested
+            .iter()
+            .filter(|e| e.candidate.dispatch == rule && e.candidate.mode == OutputMode::Fixed)
+            .map(|e| e.candidate.cycles)
+            .collect();
+        assert!(sizes.contains(&1) && sizes.contains(&2) && sizes.contains(&24));
+        assert_eq!(
+            sizes.len(),
+            sizes
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn assigned_operation_overrides_inherit_independently_and_follow_equipment_edits() -> Result<()> {
+    use technology::{
+        Change, MachineOperation,
+        network::{Assignment, Edit as NetworkEdit},
+    };
+    let mut s = planned_cut(OutputMode::Fixed, 10)?;
+    let graph = s.technology.as_mut().unwrap();
+    graph.system.as_mut().unwrap().operations[0].recipe.scrap = 10_000;
+    graph.nodes[1].operation_settings.insert(
+        "cut".into(),
+        MachineOperation {
+            duration_ms: None,
+            scrap: Some(0),
+        },
+    );
+    s.output_plan.as_mut().unwrap().reserve = Some(Reserve {
+        basis: ReserveBasis::Loss,
+        percent: 100,
+    });
+    let r = run(&s)?;
+    assert_eq!((r.summary.good, r.summary.end_ms), (10, 10_000));
+    let graph = s.technology.as_mut().unwrap();
+    graph.apply(Change::Paste {
+        node: graph.nodes[1].clone(),
+        operations: vec!["cut".into()],
+    })?;
+    assert_eq!(graph.nodes[6].operation_settings["cut"].scrap, Some(0));
+    graph.apply(Change::Network {
+        edit: NetworkEdit::Assign {
+            assignment: Assignment {
+                equipment: "node-7".into(),
+                operation: "cut".into(),
+            },
+            enabled: false,
+        },
+    })?;
+    assert!(graph.nodes[6].operation_settings.is_empty());
+    graph.nodes[1]
+        .operation_settings
+        .get_mut("cut")
+        .unwrap()
+        .duration_ms = Some(0);
+    assert!(graph.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn minimum_reserve_finds_and_replays_the_smallest_confirmed_batch() -> Result<()> {
+    use optimization::{Config, Objective};
+    let project: crate::project::Project = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/fast-and-precise-machines.json")))?;
+    let model = project.production_model.unwrap();
+    let cfg = Config {
+        objective: Objective::MinimumReserve,
+        target: 20,
+        horizon_ms: 100_000,
+        max_cycles: 1,
+        ..model.optimization_preset.clone().unwrap()
+    };
+    let report = optimization::run(&model, cfg, |_, _| Ok(()))?;
+    let plan = report.reserve_plan.as_ref().unwrap();
+    assert_eq!(
+        (
+            plan.nominal_cycles,
+            plan.required_blanks,
+            plan.reserve_blanks
+        ),
+        (20, 21, 1)
+    );
+    assert!(report.confirmed);
+    assert_eq!(report.winner.dispatch, Dispatch::Quality);
+    assert_eq!(report.winner.mode, OutputMode::Fixed);
+    assert!(report.tested.iter().any(|e| e.candidate.cycles == 20));
+    assert_eq!(report.validation.machines["node-4"].starts, 21 * 500);
+    assert_eq!(report.validation.machines["node-2"].starts, 0);
+    let series = run(&report.replay)?.summary.monte_carlo.unwrap();
+    assert_eq!(series.target_hits, Some(report.validation.hits));
+    Ok(())
+}
+
+#[test]
+fn minimum_reserve_counts_components_and_accepts_a_zero_reserve() -> Result<()> {
+    let mut s = planned_cut(OutputMode::Fixed, 5)?;
+    let sys = s.technology.as_mut().unwrap().system.as_mut().unwrap();
+    sys.routes[0].links[0].quantity = 3;
+    sys.routes[0].links[1].quantity = 2;
+    let cfg = optimization::Config {
+        route: "map".into(),
+        objective: optimization::Objective::MinimumReserve,
+        target: 5,
+        horizon_ms: 5000,
+        max_cycles: 0,
+        training: 5,
+        validation: 40,
+        reliability_pct: 80.,
+        ..Default::default()
+    };
+    let r = optimization::run(&s, cfg.clone(), |_, _| Ok(()))?;
+    let plan = r.reserve_plan.unwrap();
+    assert_eq!(
+        (
+            plan.nominal_cycles,
+            plan.required_blanks,
+            plan.reserve_blanks
+        ),
+        (3, 9, 0)
+    );
+    assert_eq!(plan.by_product["blank"].required, 9);
+    assert_eq!(r.validation.mean_blanks, 9.);
+    let too_short = optimization::Config {
+        horizon_ms: 999,
+        ..cfg.clone()
+    };
+    assert!(
+        optimization::run(&s, too_short, |_, _| Ok(()))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("не более 0")
+    );
+    let too_few = optimization::Config {
+        validation: 1,
+        ..cfg.clone()
+    };
+    assert!(
+        optimization::run(&s, too_few, |_, _| Ok(()))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("испытаний")
+    );
+    s.technology
+        .as_mut()
+        .unwrap()
+        .system
+        .as_mut()
+        .unwrap()
+        .operations[0]
+        .recipe
+        .scrap = 10_000;
+    assert!(
+        optimization::run(&s, cfg, |_, _| Ok(()))
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("не более 0")
+    );
+    Ok(())
+}
+
+#[test]
+fn reserve_search_stops_when_extra_parallel_jobs_can_only_finish_after_the_deadline() -> Result<()>
+{
+    let project: crate::project::Project = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/fast-and-precise-machines.json")))?;
+    let mut model = project.production_model.unwrap();
+    for n in &mut model.technology.as_mut().unwrap().nodes {
+        if let Some(op) = n.operation_settings.get_mut("cut") {
+            op.scrap = Some(9500);
+        }
+    }
+    let config = optimization::Config {
+        target: 1,
+        horizon_ms: 100,
+        reliability_pct: 80.,
+        objective: optimization::Objective::MinimumReserve,
+        training: 15,
+        validation: 50,
+        ..model.optimization_preset.clone().unwrap()
+    };
+    let result = optimization::run(&model, config, |done, _| {
+        anyhow::ensure!(done <= 4 * 4 * 15, "unexpectedly continued searching");
+        Ok(())
+    });
+    assert!(
+        result
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("от 1 до 4 циклов")
     );
     Ok(())
 }

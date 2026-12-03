@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(factory_contacts LANGUAGES CXX)
+find_package(gz-sim8 REQUIRED)
+find_package(gz-plugin2 REQUIRED COMPONENTS register)
+add_library(factory-contacts SHARED contacts.cc)
+target_compile_features(factory-contacts PRIVATE cxx_std_20)
+target_link_libraries(factory-contacts PRIVATE gz-sim8::gz-sim8 gz-plugin2::register)
+install(TARGETS factory-contacts LIBRARY DESTINATION lib RUNTIME DESTINATION bin)
