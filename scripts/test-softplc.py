@@ -48,7 +48,7 @@ def main():
                     output.writestr(name, data)
                 output.writestr("scene.json", json.dumps(scene))
             result = subprocess.run([binary, "run", project, "--ticks", "9", "--trace-every", "1"],
-                                    capture_output=True, text=True, check=True)
+                                    capture_output=True, encoding="utf-8", check=True)
             frames = [json.loads(line) for line in result.stdout.splitlines()]
             assert [f["tick"] for f in frames] == list(range(1, 10))
             held = {"tank.heater_pct": 0.0, "valve.opening_pct": 0.0}

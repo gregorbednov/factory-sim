@@ -14,7 +14,7 @@ def main():
     examples = Path(__file__).resolve().parents[1] / "examples/commissioning"
     source = examples / "sorting.factory"
     scenario = examples / "sorting-checks.json"
-    expected = json.loads(scenario.read_text())["routing"]["destinations"]
+    expected = json.loads(scenario.read_text(encoding="utf-8"))["routing"]["destinations"]
     with tempfile.TemporaryDirectory() as directory:
         report = Path(directory) / "report.json"
         reversed_phase = Path(directory) / "reversed.factory"
@@ -31,7 +31,7 @@ def main():
             result = subprocess.run([binary, "experiment", path, "--scenario", scenario,
                                      "--ticks", "3600", "--seed", "42", "--output", report])
             assert result.returncode == exit_code
-            run = json.loads(report.read_text())["variants"][0]["runs"][0]
+            run = json.loads(report.read_text(encoding="utf-8"))["variants"][0]["runs"][0]
             deliveries = run["deliveries"]
             if path == source:
                 assert run["status"] == "ok"

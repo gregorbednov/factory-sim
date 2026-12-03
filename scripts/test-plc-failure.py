@@ -43,7 +43,7 @@ END_PROGRAM""",
                                 "fault": {"mode": "always_off"}}], "record": ["tank.heater_pct"]}
 
         def execute(*args, code=0):
-            p = subprocess.run([binary, *map(str, args)], capture_output=True, text=True, timeout=30)
+            p = subprocess.run([binary, *map(str, args)], capture_output=True, encoding="utf-8", timeout=30)
             assert p.returncode == code, (p.returncode, p.stderr)
             return p.stdout
 
@@ -52,11 +52,11 @@ END_PROGRAM""",
             with ZipFile(project, "w", ZIP_DEFLATED) as archive:
                 for name in base.namelist():
                     archive.writestr(name, json.dumps(scene) if name == "scene.json" else base.read(name))
-            scenario_file.write_text(json.dumps(scenario))
+            scenario_file.write_text(json.dumps(scenario), encoding="utf-8")
             table = directory / "series.csv"
             execute("experiment", project, "--scenario", scenario_file, "--ticks", 12,
                     "--workers", workers, "--replications", 20, "--seed", 42, "--output", report, "--csv", table, code=1)
-            rows = json.loads(report.read_text())["variants"][0]["runs"]
+            rows = json.loads(report.read_text(encoding="utf-8"))["variants"][0]["runs"]
             with table.open(newline="", encoding="utf-8") as f:
                 for raw, row in zip(csv.DictReader(f), rows, strict=True):
                     for field in ["error", "counterexample", "disabled_controllers"]:
@@ -75,7 +75,7 @@ END_PROGRAM""",
             if policy == "stop":
                 execute("replay-experiment", report, "--seed", min(failed), "--output", replay)
                 for options in [("--ticks", 120), ("--no-io",)]:
-                    p = subprocess.run([binary, "run", replay, *map(str, options)], capture_output=True, text=True, timeout=30)
+                    p = subprocess.run([binary, "run", replay, *map(str, options)], capture_output=True, encoding="utf-8", timeout=30)
                     assert p.returncode == 1 and "MUX" in p.stderr and "tick 3" in p.stderr, p.stderr
             for r in rows:
                 if r["seed"] in bad:

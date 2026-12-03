@@ -60,7 +60,7 @@ END_PROGRAM""",
         })
         run("experiment", "pair.factory", "--scenario", "scenario.json", "--ticks", "12",
             "--workers", "4", "--replications", "10", "--seed", "42", "--output", "report.json")
-        runs = json.loads((directory / "report.json").read_text())["variants"][0]["runs"]
+        runs = json.loads((directory / "report.json").read_text(encoding="utf-8"))["variants"][0]["runs"]
         assert len(runs) == 10
         for row in runs:
             assert row["status"] == "ok", row
