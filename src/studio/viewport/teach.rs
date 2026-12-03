@@ -3,7 +3,7 @@
 #[path = "teach_tests.rs"]
 mod tests;
 use super::*;
-use crate::project::stand_robot::{Arm, StandRobot};
+use crate::project::stand_robot::{Arm, StandRobot, TableTop};
 use k::nalgebra::{Isometry3, UnitQuaternion, Vector3};
 use std::sync::Arc;
 
@@ -30,9 +30,14 @@ struct Drag {
     tcp: Isometry3<f64>,
     base: Vec3,
 }
+enum Placement {
+    New(Arc<Arm>),
+    Existing(String),
+}
+
 #[derive(Default)]
 pub(in crate::studio) struct Teach {
-    pending: Option<Arc<Arm>>,
+    pending: Option<Placement>,
     selected: String,
     mode: Mode,
     draft: Option<Vec<f64>>,
@@ -66,8 +71,22 @@ fn pos(p: &Isometry3<f64>) -> Vec3 {
     let t = p.translation.vector;
     Vec3::new(t.x as f32, t.y as f32, t.z as f32)
 }
-fn floor(view: View, p: Pos2) -> Vec3 {
-    view.ground_delta(p - view.project(Vec3::ZERO))
+fn support_at(project: &Project, view: View, pointer: Pos2) -> (Vec3, Option<&Part>) {
+    let mut hit = (view.ground_delta(pointer - view.project(Vec3::ZERO)), None);
+    for part in &project.parts {
+        let Some(table) = TableTop::of(part) else {
+            continue;
+        };
+        if table.height() < hit.0.y {
+            continue;
+        }
+        let origin = Vec3::Y * table.height();
+        let point = origin + view.ground_delta(pointer - view.project(origin));
+        if table.contains(point.to_array()) {
+            hit = (point, Some(part));
+        }
+    }
+    hit
 }
 fn ring(view: View, center: Vec3, i: usize) -> Vec<Pos2> {
     let a = AXES[(i + 1) % 3];
@@ -93,24 +112,39 @@ fn angle(view: View, c: Vec3, i: usize, p: Pos2) -> Option<f32> {
 impl Teach {
     pub(in crate::studio) fn begin_place(&mut self, arm: Arc<Arm>) {
         *self = Self {
-            pending: Some(arm),
+            pending: Some(Placement::New(arm)),
             ..Default::default()
         };
     }
-    fn place(&mut self, arm: Arc<Arm>, p: &Project, base: Vec3) {
-        let key = (1..)
-            .map(|n| format!("robot-{n}"))
-            .find(|id| !p.part_id_reserved(id))
-            .unwrap();
-        self.change = Some((
-            key,
-            StandRobot {
-                arm,
-                base: base.to_array(),
-                yaw: 0.,
-                points: vec![],
-            },
-        ));
+    fn place(&mut self, placement: Placement, project: &Project, view: View, at: Pos2) {
+        let (base, table) = support_at(project, view, at);
+        let (key, mut robot) = match placement {
+            Placement::New(arm) => {
+                let key = (1..)
+                    .map(|n| format!("robot-{n}"))
+                    .find(|id| !project.part_id_reserved(id))
+                    .unwrap();
+                (
+                    key,
+                    StandRobot {
+                        arm,
+                        base: base.to_array(),
+                        table: None,
+                        yaw: table.map_or(0., |p| p.yaw),
+                        points: vec![],
+                    },
+                )
+            }
+            Placement::Existing(id) => {
+                let Some(robot) = project.robots.get(&id) else {
+                    return;
+                };
+                (id, robot.clone())
+            }
+        };
+        robot.base = base.to_array();
+        robot.table = table.map(|p| p.id.clone());
+        self.change = Some((key, robot));
     }
     fn sync(&mut self, id: &str, s: &Snapshot) {
         let tick_changed = self.last_tick.replace(s.tick) != Some(s.tick);
@@ -178,6 +212,15 @@ impl Teach {
                 "Приостановите стенд для записи точек",
             ));
             return None;
+        }
+        if ui
+            .button(l(
+                "Place base on surface",
+                "Поставить основание на поверхность",
+            ))
+            .clicked()
+        {
+            self.pending = Some(Placement::Existing(id.to_owned()));
         }
         let mut result = None;
         ui.horizontal_wrapped(|ui| {
@@ -280,15 +323,16 @@ impl Teach {
             && let Some(arm) = response.dnd_release_payload::<Arc<Arm>>()
             && let Some(at) = ui.input(|i| i.pointer.latest_pos())
         {
-            self.place((*arm).clone(), p, floor(view, at));
+            self.pending = None;
+            self.place(Placement::New((*arm).clone()), p, view, at);
             return true;
         }
         if self.pending.is_some() {
             if response.clicked_by(primary)
                 && let Some(at) = response.interact_pointer_pos()
             {
-                let arm = self.pending.take().unwrap();
-                self.place(arm, p, floor(view, at));
+                let placement = self.pending.take().unwrap();
+                self.place(placement, p, view, at);
             }
             return true;
         }
@@ -355,7 +399,17 @@ impl Teach {
                             self.base_yaw = Some((r.yaw + (b - a).to_degrees()).rem_euclid(360.));
                         }
                     } else if self.mode == Mode::Base {
-                        self.base = Some(d.base + axis * distance);
+                        let mut base = d.base + axis * distance;
+                        if d.axis != 1
+                            && let Some(top) = r
+                                .table
+                                .as_ref()
+                                .and_then(|id| p.parts.iter().find(|part| &part.id == id))
+                                .and_then(TableTop::of)
+                        {
+                            base = top.clamp_base(base.to_array()).into();
+                        }
+                        self.base = Some(base);
                     } else {
                         let axis = rot.inverse() * axis;
                         let axis = Vector3::new(axis.x as f64, axis.y as f64, axis.z as f64);
@@ -390,6 +444,16 @@ impl Teach {
                         let mut changed = r.clone();
                         if let Some(base) = self.base.take() {
                             changed.base = base.to_array();
+                            if let Some(table) = &changed.table
+                                && !p
+                                    .parts
+                                    .iter()
+                                    .find(|part| part.id == *table)
+                                    .and_then(TableTop::of)
+                                    .is_some_and(|top| top.contains(changed.base))
+                            {
+                                changed.table = None;
+                            }
                         }
                         if let Some(yaw) = self.base_yaw.take() {
                             changed.yaw = yaw;
@@ -459,20 +523,29 @@ impl Teach {
         if !editable {
             return;
         }
-        if let Some(arm) = &self.pending {
+        if self.pending.is_some() {
             let label = if lang == Language::Russian {
-                "Щёлкните на полу для размещения · Esc — отмена"
+                "Выберите точку на столешнице или полу · Esc — отмена"
             } else {
-                "Click the floor to place · Esc to cancel"
+                "Click a tabletop or the floor · Esc to cancel"
             };
             painter.text(
                 painter.clip_rect().center_top() + egui::vec2(0., 14.),
                 egui::Align2::CENTER_TOP,
-                format!("{} · {label}", arm.name),
+                label,
                 egui::FontId::proportional(14.),
                 Color32::WHITE,
             );
             if let Some(at) = ui.input(|i| i.pointer.hover_pos()) {
+                if let (_, Some(table)) = support_at(p, view, at) {
+                    painter.text(
+                        at + egui::vec2(16., 0.),
+                        egui::Align2::LEFT_CENTER,
+                        &table.name,
+                        egui::FontId::proportional(13.),
+                        Color32::WHITE,
+                    );
+                }
                 painter.circle_stroke(at, 12., (2., SELECT));
             }
             return;

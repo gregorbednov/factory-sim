@@ -846,6 +846,15 @@ impl<'a> Scene<'a> {
                 let yellow = Color32::from_rgb(226, 176, 68);
                 let red = Color32::from_rgb(218, 70, 55);
                 match equipment {
+                    ReinforcedTable => {
+                        for (i, (at, dims)) in
+                            crate::production::reinforced_table_boxes([length, height, width])
+                                .into_iter()
+                                .enumerate()
+                        {
+                            box_at(self, at, dims, if i == 0 { ALUMINUM } else { DRIVE });
+                        }
+                    }
                     FreeRoller => {
                         cylinder_at(
                             self,
@@ -2535,10 +2544,18 @@ pub fn draw(
             let state = snapshot.robots.get(id);
             let home = robot.initial();
             let q = state.map_or(home.joints.as_slice(), |s| s.joints.as_slice());
-            let base = Vec3::from(robot.base);
+            use crate::project::stand_robot::TableTop;
+            let mounted_pose = moved_part
+                .as_ref()
+                .filter(|part| robot.table.as_ref() == Some(&part.id))
+                .and_then(|part| {
+                    let old = parts.iter().find(|p| p.id == part.id)?;
+                    Some(robot.on_edited_table(&TableTop::of(old)?, &TableTop::of(part)?))
+                });
+            let (base, yaw) = mounted_pose.unwrap_or((robot.base, robot.yaw));
+            let base = Vec3::from(base);
             #[cfg(not(target_arch = "wasm32"))]
             let (q, base) = teaching.preview(id, q, base);
-            let yaw = robot.yaw;
             #[cfg(not(target_arch = "wasm32"))]
             let yaw = teaching.yaw(id, yaw);
             let _ = arm_meshes(

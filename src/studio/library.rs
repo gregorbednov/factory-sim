@@ -27,7 +27,11 @@ pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -
                 ..
             } => size[1] * 0.5,
             PartKind::Equipment {
-                equipment: Equipment::Elevator | Equipment::Palletizer | Equipment::StackerCrane,
+                equipment:
+                    Equipment::ReinforcedTable
+                    | Equipment::Elevator
+                    | Equipment::Palletizer
+                    | Equipment::StackerCrane,
                 ..
             }
             | PartKind::Staff { .. }
@@ -111,6 +115,7 @@ impl Category {
                 Equipment::StopBlade => Self::Flow,
                 Equipment::Fence | Equipment::SafetyDoor => Self::Guards,
                 Equipment::StackLight
+                | Equipment::ReinforcedTable
                 | Equipment::Elevator
                 | Equipment::Palletizer
                 | Equipment::StackerCrane => Self::Stations,

@@ -208,7 +208,13 @@ pub(super) fn properties(
                 size,
                 scale_capacity,
             } => {
-                changed |= dimensions(ui, size, 0.02..=1000.0);
+                if *equipment == Equipment::ReinforcedTable {
+                    for (axis, label) in [(1, "Height (m)"), (2, "Width (m)"), (0, "Length (m)")] {
+                        changed |= parameter(ui, language.text(label), &mut size[axis], 0.02..=1000.0, 0.01);
+                    }
+                } else {
+                    changed |= dimensions(ui, size, 0.02..=1000.0);
+                }
                 let installation = match equipment {
                     Equipment::RfidReader => Some("Aim the antenna along local +X at the path of tagged loads."),
                     Equipment::VisionSensor => Some("Aim local +X at the inspection zone with a clear line of sight."),

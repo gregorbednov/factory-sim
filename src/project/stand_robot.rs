@@ -9,9 +9,71 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub struct StandRobot {
     pub arm: Arc<Arm>,
     pub base: [f32; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
     pub yaw: f32,
     pub points: Vec<Vec<f64>>,
 }
+/// Top surface in the stand's Y-up coordinates. Part yaw is measured in degrees.
+pub(crate) struct TableTop {
+    center: [f32; 3],
+    half: [f32; 2],
+    yaw: f32,
+}
+
+impl TableTop {
+    pub fn of(part: &Part) -> Option<Self> {
+        let PartKind::Equipment {
+            equipment: Equipment::ReinforcedTable,
+            size: [length, height, width],
+            ..
+        } = part.kind
+        else {
+            return None;
+        };
+        let [x, y, z] = part.position;
+        Some(Self {
+            center: [x, y + height, z],
+            half: [length / 2., width / 2.],
+            yaw: part.yaw,
+        })
+    }
+
+    pub fn height(&self) -> f32 {
+        self.center[1]
+    }
+
+    fn local(&self, [x, _, z]: [f32; 3]) -> [f32; 2] {
+        let (s, c) = self.yaw.to_radians().sin_cos();
+        let dx = x - self.center[0];
+        let dz = z - self.center[2];
+        [c * dx - s * dz, s * dx + c * dz]
+    }
+
+    pub fn contains(&self, point: [f32; 3]) -> bool {
+        let [x, z] = self.local(point);
+        (point[1] - self.height()).abs() <= 1e-4
+            && x.abs() <= self.half[0] + 1e-4
+            && z.abs() <= self.half[1] + 1e-4
+    }
+
+    #[cfg(feature = "studio")]
+    pub(crate) fn clamp_base(&self, point: [f32; 3]) -> [f32; 3] {
+        self.at(self.local(point))
+    }
+
+    fn at(&self, [x, z]: [f32; 2]) -> [f32; 3] {
+        let x = x.clamp(-self.half[0], self.half[0]);
+        let z = z.clamp(-self.half[1], self.half[1]);
+        let (s, c) = self.yaw.to_radians().sin_cos();
+        [
+            self.center[0] + c * x + s * z,
+            self.height(),
+            self.center[2] - s * x + c * z,
+        ]
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Arm {
     pub name: String,
@@ -248,7 +310,22 @@ pub struct ArmState {
     pub next: usize,
 }
 impl StandRobot {
-    pub fn validate(&self) -> Result<()> {
+    pub(crate) fn on_edited_table(&self, old: &TableTop, new: &TableTop) -> ([f32; 3], f32) {
+        (new.at(old.local(self.base)), self.yaw + (new.yaw - old.yaw))
+    }
+
+    pub fn validate(&self, project: &Project) -> Result<()> {
+        if let Some(id) = &self.table {
+            ensure!(
+                project
+                    .parts
+                    .iter()
+                    .find(|p| &p.id == id)
+                    .and_then(TableTop::of)
+                    .is_some_and(|t| t.contains(self.base)),
+                "Robot base is outside its mounting table {id}"
+            );
+        }
         ensure!(
             self.base.iter().all(|v| v.is_finite()) && self.yaw.is_finite(),
             "Invalid robot base"

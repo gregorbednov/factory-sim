@@ -1151,6 +1151,7 @@ impl Project {
                 }
             }
         }
+        self.update_robot_mounts(index, Some(&part));
         self.parts[index] = part;
         let disabled = if discontinued.is_empty() {
             Vec::new()
@@ -1161,6 +1162,38 @@ impl Project {
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
+    pub fn move_part(&mut self, index: usize, position: [f32; 3], yaw: f32) {
+        let mut moved = self.parts[index].clone();
+        moved.position = position;
+        moved.yaw = yaw;
+        self.update_robot_mounts(index, Some(&moved));
+        self.parts[index] = moved;
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
+    fn update_robot_mounts(&mut self, index: usize, replacement: Option<&Part>) {
+        use stand_robot::TableTop;
+        let part = &self.parts[index];
+        let Some(old) = TableTop::of(part) else {
+            return;
+        };
+        let new = replacement.and_then(|p| Some((&p.id, TableTop::of(p)?)));
+        for robot in self
+            .robots
+            .values_mut()
+            .filter(|r| r.table.as_ref() == Some(&part.id))
+        {
+            if let Some((id, top)) = &new {
+                (robot.base, robot.yaw) = robot.on_edited_table(&old, top);
+                robot.table = Some((*id).clone());
+            } else {
+                robot.table = None;
+                robot.base[1] = 0.;
+            }
+        }
+    }
+
+    #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn remove_part(&mut self, id: &str) -> bool {
         self.remove_part_with_report(id).is_some()
     }
@@ -1168,6 +1201,7 @@ impl Project {
     #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn remove_part_with_report(&mut self, id: &str) -> Option<Vec<String>> {
         let index = self.parts.iter().position(|part| part.id == id)?;
+        self.update_robot_mounts(index, None);
         self.parts.remove(index);
         self.equipment_instances.remove(id);
         self.materials.remove_part(id);
@@ -1608,7 +1642,7 @@ impl Project {
                         Capacitive => (&[], &["detected"]),
                         LightArray => (&[], &["aligned"]),
                         StackLight => (&["red", "yellow", "green"], &[]),
-                        Fence | FreeRoller | Chute => (&[], &[]),
+                        Fence | ReinforcedTable | FreeRoller | Chute => (&[], &[]),
                         SafetyDoor => (&["open"], &["closed", "obstructed"]),
                         Turntable => (
                             &["forward", "reverse", "turn"],
@@ -2183,7 +2217,7 @@ impl Project {
                 valid_id(id) && !self.parts.iter().any(|p| p.id == *id),
                 "Invalid or duplicate robot ID {id}"
             );
-            robot.validate()?;
+            robot.validate(self)?;
         }
         let mut revisions = BTreeSet::new();
         for (digest, package) in &self.equipment_library {

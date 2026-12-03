@@ -224,6 +224,18 @@
   },
   {
     "behavior": {
+      "equipment": "reinforced_table",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [1.6, 0.85, 1.0]
+    },
+    "id": "factory-reinforced-table",
+    "name": "Reinforced table",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
       "equipment": "fence",
       "kind": "equipment",
       "scale_capacity": 20,

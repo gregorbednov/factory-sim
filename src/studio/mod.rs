@@ -2154,11 +2154,14 @@ impl Studio {
                     }
                 }
                 if let Some((id, movement)) = interaction.movement
-                    && let Some(part) = self.project.parts.iter_mut().find(|part| part.id == id)
-                    && (part.position != movement.position.to_array() || part.yaw != movement.yaw)
+                    && let Some(index) = self.project.parts.iter().position(|part| {
+                        part.id == id
+                            && (part.position != movement.position.to_array()
+                                || part.yaw != movement.yaw)
+                    })
                 {
-                    part.position = movement.position.to_array();
-                    part.yaw = movement.yaw;
+                    self.project
+                        .move_part(index, movement.position.to_array(), movement.yaw);
                     self.edit();
                 }
             });

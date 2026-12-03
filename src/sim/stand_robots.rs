@@ -83,7 +83,7 @@ impl Simulation {
     pub fn set_robot(&mut self, id: String, robot: Option<StandRobot>) -> Result<()> {
         ensure!(!self.running, "Pause before programming the robot");
         if let Some(robot) = robot {
-            robot.validate()?;
+            robot.validate(&self.project)?;
             let old = self.project.robots.get(&id);
             if let Some(old) = old
                 && Arc::ptr_eq(&old.arm, &robot.arm)

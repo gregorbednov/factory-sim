@@ -290,6 +290,15 @@ impl Simulation {
                             ));
                         }
                     }
+                    ReinforcedTable => {
+                        for ([x, y, z], dims) in production::reinforced_table_boxes(*size) {
+                            self.world.fixed_box(
+                                dims,
+                                base * Isometry::translation(x, y, z),
+                                ContactMaterial::Default,
+                            );
+                        }
+                    }
                     Fence => {
                         self.world.fixed_box(*size, base, ContactMaterial::Default);
                     }

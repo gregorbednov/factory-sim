@@ -1180,6 +1180,8 @@ impl Language {
             }
             "Fixed position" => "Фиксированное положение",
             "Spawn blocked" => "Подача заблокирована",
+            "Reinforced table" => "Усиленный стол",
+            "Width (m)" => "Ширина (м)",
             "Length (m)" => "Длина (м)",
             "Height (m)" => "Высота (м)",
             "Free roller" => "Свободный ролик",

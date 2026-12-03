@@ -1343,9 +1343,7 @@ impl eframe::App for WebStudio {
                                 || part.yaw != movement.yaw)
                     });
                     if let Some(index) = index {
-                        let part = &mut demo.edit().parts[index];
-                        part.position = movement.position.to_array();
-                        part.yaw = movement.yaw;
+                        demo.edit().move_part(index, movement.position.to_array(), movement.yaw);
                     }
                 }
             });

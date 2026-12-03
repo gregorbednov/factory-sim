@@ -10,6 +10,97 @@ fn arm() -> Result<Arc<Arm>> {
 }
 
 #[test]
+fn robot_on_rotated_table_follows_edits_and_keeps_program_after_reload() -> Result<()> {
+    let mut project = Project::empty("Mount");
+    let package = crate::project::equipment_package::builtins()
+        .iter()
+        .find(|p| p.id == "factory-reinforced-table")
+        .unwrap();
+    package.place(&mut project, "table".into(), [1., 0.2, -2.], 90.)?;
+    let view = View::new(
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(900., 700.)),
+        &Camera::default(),
+    );
+    // Offset along the table's long axis, outside the footprint of an unrotated table.
+    let point = Vec3::new(1.1, 1.05, -2.7);
+    let mut teach = Teach::default();
+    teach.place(Placement::New(arm()?), &project, view, view.project(point));
+    let (id, mut robot) = teach.change.take().unwrap();
+    assert_eq!(robot.table.as_deref(), Some("table"));
+    assert!(Vec3::from(robot.base).distance(point) < 1e-5);
+    assert_eq!(robot.yaw, 90.);
+    let program = vec![robot.arm.kin()?.home()];
+    robot.points.clone_from(&program);
+    project.robots.insert(id.clone(), robot);
+    project.move_part(0, [3., 0.3, 2.], 0.);
+    let robot = &project.robots[&id];
+    assert!(Vec3::from(robot.base).distance(Vec3::new(3.7, 1.15, 2.1)) < 1e-5);
+    assert_eq!(robot.yaw, 0.);
+    let mut part = project.parts[0].clone();
+    if let PartKind::Equipment { size, .. } = &mut part.kind {
+        *size = [0.8, 1.2, 0.4];
+    }
+    project.replace_part(0, part)?;
+    assert!(Vec3::from(project.robots[&id].base).distance(Vec3::new(3.4, 1.5, 2.1)) < 1e-5);
+    let tmp = tempfile::tempdir()?;
+    let file = tmp.path().join("table.factory");
+    project.save(&file)?;
+    let mut loaded = Project::load(&file)?;
+    assert_eq!(loaded.robots[&id].table.as_deref(), Some("table"));
+    assert_eq!(loaded.robots[&id].points, program);
+    let mut sim = Simulation::new(loaded.clone())?;
+    sim.step();
+    assert_eq!(sim.snapshot().robots[&id].next, 1);
+    teach.place(
+        Placement::Existing(id.clone()),
+        &loaded,
+        view,
+        view.project(Vec3::ZERO),
+    );
+    let (_, moved) = teach.change.take().unwrap();
+    assert!(moved.table.is_none());
+    assert_eq!(moved.base[1], 0.);
+    assert_eq!(moved.points, program);
+    assert!(loaded.remove_part("table"));
+    assert!(loaded.robots[&id].table.is_none());
+    assert_eq!(loaded.robots[&id].base[1], 0.);
+    loaded.validate()?;
+    Ok(())
+}
+
+#[test]
+fn crate_rests_on_resized_tabletop() -> Result<()> {
+    let mut project = Project::empty("Table collision");
+    crate::project::equipment_package::builtins()
+        .iter()
+        .find(|p| p.id == "factory-reinforced-table")
+        .unwrap()
+        .place(&mut project, "table".into(), [1., 0., 1.], 90.)?;
+    if let PartKind::Equipment { size, .. } = &mut project.parts[0].kind {
+        *size = [2., 1.2, 0.8];
+    }
+    project.parts.push(Part {
+        id: "crate".into(),
+        name: "Crate".into(),
+        position: [1., 1.8, 1.7],
+        yaw: 0.,
+        product: None,
+        accumulator_capacity: None,
+        kind: PartKind::Crate {
+            size: [0.2; 3],
+            mass: 1.,
+        },
+    });
+    let mut sim = Simulation::new(project)?;
+    for _ in 0..240 {
+        sim.step();
+    }
+    let rest = sim.snapshot().parcels[0].position[1];
+    assert!((rest - 1.3).abs() < 0.015, "crate center at {rest}");
+    Ok(())
+}
+
+#[test]
 fn teaching_on_pause_preserves_stand_and_resumes_the_edited_program() -> Result<()> {
     let arm = arm()?;
     let mut project = Project::demo();
@@ -27,6 +118,7 @@ fn teaching_on_pause_preserves_stand_and_resumes_the_edited_program() -> Result<
     let mut robot = StandRobot {
         arm,
         base: [4., 0., 3.],
+        table: None,
         yaw: 35.,
         points: vec![first.clone()],
     };

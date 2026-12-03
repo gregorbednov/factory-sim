@@ -21,6 +21,7 @@ pub enum Equipment {
     LightArray,
     StackLight,
     Fence,
+    ReinforcedTable,
     SafetyDoor,
     Turntable,
     ChainTransfer,
@@ -34,7 +35,7 @@ pub enum Equipment {
 
 impl Equipment {
     #[cfg(any(feature = "studio", feature = "web"))]
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Roller,
         Self::FreeRoller,
         Self::Chute,
@@ -44,6 +45,7 @@ impl Equipment {
         Self::LightArray,
         Self::StackLight,
         Self::Fence,
+        Self::ReinforcedTable,
         Self::SafetyDoor,
         Self::Turntable,
         Self::ChainTransfer,
@@ -79,6 +81,7 @@ impl Equipment {
             Self::LightArray => "Light array",
             Self::StackLight => "Stack light",
             Self::Fence => "Fence panel",
+            Self::ReinforcedTable => "Reinforced table",
             Self::SafetyDoor => "Safety door",
             Self::Turntable => "Turntable",
             Self::ChainTransfer => "Chain transfer",
@@ -103,6 +106,7 @@ impl Equipment {
             Self::LightArray => [1.5, 0.75, 0.08],
             Self::StackLight => [0.16, 0.6, 0.16],
             Self::Fence | Self::SafetyDoor => [1.2, 1.8, 0.08],
+            Self::ReinforcedTable => [1.6, 0.85, 1.0],
             Self::RfidReader => [0.18, 0.24, 0.22],
             Self::VisionSensor => [0.22, 0.20, 0.24],
             Self::Encoder => [0.15, 0.15, 0.16],
@@ -115,6 +119,28 @@ impl Equipment {
 
 pub fn emitter_opening(product_width: f32) -> f32 {
     product_width.max(0.55) * 1.35
+}
+
+/// Boxes in the table frame, whose origin is on the floor. The first box is the top plate.
+pub fn reinforced_table_boxes([length, height, width]: [f32; 3]) -> [([f32; 3], [f32; 3]); 9] {
+    let plate = (height * 0.10).min(0.065);
+    let post = (length.min(width) * 0.12).min(0.095);
+    let leg = height - plate;
+    let x = (length - post) * 0.5;
+    let z = (width - post) * 0.5;
+    let rail = (leg * 0.18).min(0.09);
+    let y = leg * 0.22;
+    [
+        ([0., height - plate * 0.5, 0.], [length, plate, width]),
+        ([-x, leg * 0.5, -z], [post, leg, post]),
+        ([x, leg * 0.5, -z], [post, leg, post]),
+        ([-x, leg * 0.5, z], [post, leg, post]),
+        ([x, leg * 0.5, z], [post, leg, post]),
+        ([0., y, -z], [length - 2. * post, rail, post]),
+        ([0., y, z], [length - 2. * post, rail, post]),
+        ([-x, y, 0.], [post, rail, width - 2. * post]),
+        ([x, y, 0.], [post, rail, width - 2. * post]),
+    ]
 }
 
 pub const CHUTE_SLOPE: f32 = 8.0_f32.to_radians();
