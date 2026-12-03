@@ -88,8 +88,9 @@ impl Config {
             playback_speed: 1.0,
             speed_input: "1".into(),
             model,
-            robot:None,
-            open_robot_template:None,
+            robot: None,
+            open_robot_template: None,
+            teaching: Default::default(),
             history: History::default(),
             scene_changed: false,
         })

@@ -159,6 +159,14 @@ impl ScenePhysics for World {
             surface: surface.into(),
         }
     }
+    fn kinematic_shape(&mut self, pose: Isometry<Real>, shape: SharedShape) -> BodyId {
+        let body = self
+            .bodies
+            .insert(RigidBodyBuilder::kinematic_position_based().position(pose));
+        self.colliders
+            .insert_with_parent(ColliderBuilder::new(shape), body, &mut self.bodies);
+        body.into()
+    }
     fn fixed_body(&mut self, pose: Isometry<Real>) -> BodyId {
         self.bodies
             .insert(RigidBodyBuilder::fixed().position(pose))

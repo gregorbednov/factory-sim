@@ -7,7 +7,10 @@ use super::{Camera, Scene, View, cylinder_mesh};
 const WIDTH: usize = 176;
 const HEIGHT: usize = 104;
 
-pub(super) fn render(scene: &Scene<'_>) -> ColorImage {
+pub(super) fn render(
+    scene: &Scene<'_>,
+    links: &[(&std::sync::Arc<crate::product::Mesh>, Instance)],
+) -> ColorImage {
     let bounds = eframe::egui::Rect::from_min_size(
         eframe::egui::Pos2::ZERO,
         eframe::egui::vec2(WIDTH as f32, HEIGHT as f32),
@@ -63,6 +66,11 @@ pub(super) fn render(scene: &Scene<'_>) -> ColorImage {
         }
     }
 
+    for (mesh, instance) in links {
+        for t in &mesh.triangles {
+            add(instance, t.map(|i| Vec3::from(mesh.positions[i as usize])));
+        }
+    }
     let mut image = ColorImage::filled([WIDTH, HEIGHT], Color32::from_rgb(23, 32, 37));
     if triangles.is_empty() {
         return image;

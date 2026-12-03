@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(serde::Deserialize)]
 struct BundledEntry {
+    kind: factory::Kind,
     id: String,
     version: String,
     name: String,
@@ -21,6 +22,7 @@ struct BundledEntry {
 }
 
 pub struct Physical {
+    pub kind: factory::Kind,
     pub path: PathBuf,
     pub id: String,
     pub version: String,
@@ -60,6 +62,7 @@ impl Release {
         };
         let name = label.unwrap_or_else(|| format!("{} {}", identity.manufacturer, identity.model));
         Ok(Self::Physical(Physical {
+            kind: file.kind(),
             path: path.into(),
             id,
             version: identity.version,
@@ -149,6 +152,7 @@ fn bundled_models() -> Result<Vec<Physical>> {
                 }))
                 .find(|path| path.is_file())?;
             Some(Physical {
+                kind: entry.kind,
                 path,
                 id: entry.id,
                 version: entry.version,
@@ -244,6 +248,7 @@ mod tests {
         assert_eq!(models.len(), 5);
         for model in models {
             let value = Release::read(&model.path, &fs::read(&model.path)?)?;
+            assert!(matches!(&value, Release::Physical(p) if p.kind == model.kind));
             let (id, version, digest) = value.identity()?;
             assert_eq!(
                 (id, version, digest),

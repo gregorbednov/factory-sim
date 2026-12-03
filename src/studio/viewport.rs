@@ -23,6 +23,9 @@ use crate::{
 
 #[path = "viewport/catalog.rs"]
 mod catalog;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "viewport/teach.rs"]
+pub(super) mod teach;
 
 #[path = "thumbnail.rs"]
 mod thumbnail;
@@ -46,7 +49,42 @@ pub(super) fn project_thumbnail(
             scene.water_pipe(pipe, from, to, snapshot);
         }
     }
-    thumbnail::render(&scene)
+    thumbnail::render(&scene, &[])
+}
+
+fn arm_meshes<'a>(
+    arm: &'a crate::project::stand_robot::Arm,
+    joints: &[f64],
+    base: Vec3,
+    yaw: f32,
+    selected: bool,
+    mut add: impl FnMut(&'a Arc<Mesh>, Instance),
+) -> anyhow::Result<()> {
+    let (poses, _) = arm.kin()?.poses(joints)?;
+    let rot = robot_rotation(yaw);
+    for (link, mesh) in &arm.meshes {
+        let Some(p) = poses.get(link) else { continue };
+        let t = p.translation.vector;
+        let r = p.rotation.quaternion();
+        let at = base + rot * Vec3::new(t.x as f32, t.y as f32, t.z as f32);
+        let orient = rot * Quat::from_xyzw(r.i as f32, r.j as f32, r.k as f32, r.w as f32);
+        add(
+            mesh,
+            Scene::instance(at, Vec3::ONE, orient, STEEL, METAL, 0., selected),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn arm_thumbnail(
+    arm: &crate::project::stand_robot::Arm,
+) -> anyhow::Result<egui::ColorImage> {
+    let mut meshes = Vec::new();
+    arm_meshes(arm, &arm.kin()?.home(), Vec3::ZERO, 0., false, |m, i| {
+        meshes.push((m, i))
+    })?;
+    Ok(thumbnail::render(&Scene::default(), &meshes))
 }
 
 pub(super) fn part_thumbnail(
@@ -56,7 +94,7 @@ pub(super) fn part_thumbnail(
 ) -> egui::ColorImage {
     let mut scene = Scene::default();
     scene.part(project, part, snapshot, false, true);
-    thumbnail::render(&scene)
+    thumbnail::render(&scene, &[])
 }
 
 const STEEL: Color32 = Color32::from_rgb(151, 169, 178);
@@ -2245,6 +2283,7 @@ pub fn draw(
     preview: bool,
     editable: bool,
     object_drag: &mut Option<ObjectDrag>,
+    #[cfg(not(target_arch = "wasm32"))] teaching: &mut teach::Teach,
 ) -> Interaction {
     let parts = &project.parts;
     let (rect, response) =
@@ -2306,7 +2345,20 @@ pub fn draw(
         }
     }
     let primary = egui::PointerButton::Primary;
-    if response.clicked_by(primary) {
+    #[cfg(target_arch = "wasm32")]
+    let robot_input = false;
+    #[cfg(not(target_arch = "wasm32"))]
+    let robot_input = teaching.input(
+        ui,
+        &response,
+        view,
+        project,
+        snapshot,
+        selection,
+        editable,
+        &mut interaction,
+    );
+    if !robot_input && response.clicked_by(primary) {
         response.request_focus();
         let nearest = response
             .interact_pointer_pos()
@@ -2315,7 +2367,8 @@ pub fn draw(
     }
     if !editable || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         *object_drag = None;
-    } else if response.drag_started_by(primary)
+    } else if !robot_input
+        && response.drag_started_by(primary)
         && let Some(pointer) = ui.input(|i| i.pointer.press_origin())
         && rect.contains(pointer)
         && let Some(part) = pick(project, snapshot, preview, view, pointer)
@@ -2478,6 +2531,32 @@ pub fn draw(
                 instances: start..scene.instances.len() as u32,
             });
         }
+        for (id, robot) in &project.robots {
+            let state = snapshot.robots.get(id);
+            let home = robot.initial();
+            let q = state.map_or(home.joints.as_slice(), |s| s.joints.as_slice());
+            let base = Vec3::from(robot.base);
+            #[cfg(not(target_arch = "wasm32"))]
+            let (q, base) = teaching.preview(id, q, base);
+            let yaw = robot.yaw;
+            #[cfg(not(target_arch = "wasm32"))]
+            let yaw = teaching.yaw(id, yaw);
+            let _ = arm_meshes(
+                &robot.arm,
+                q,
+                base,
+                yaw,
+                selection == Some(id.as_str()),
+                |mesh, instance| {
+                    let start = scene.instances.len() as u32;
+                    scene.instances.push(instance);
+                    meshes.push(MeshBatch {
+                        mesh: mesh.clone(),
+                        instances: start..start + 1,
+                    });
+                },
+            );
+        }
         // The orthographic camera uses the same viewing direction for all panes.
         scene.windows.sort_by(|a, b| {
             let depth = |instance: &Instance| view.eye.dot(Vec3::from_slice(&instance.center));
@@ -2497,6 +2576,10 @@ pub fn draw(
             meshes,
         ));
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    teaching.overlay(
+        ui, &painter, view, project, snapshot, selection, editable, language,
+    );
     if let Some(part) = parts
         .iter()
         .find(|part| selection == Some(part.id.as_str()))
@@ -2539,6 +2622,9 @@ pub fn draw(
     interaction
 }
 
+fn robot_rotation(yaw: f32) -> Quat {
+    Quat::from_rotation_y(yaw.to_radians()) * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+}
 pub fn float(snapshot: &Snapshot, id: &str, role: &str) -> f32 {
     match snapshot
         .tags

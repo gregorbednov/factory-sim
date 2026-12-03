@@ -9,7 +9,7 @@ struct LinkMesh {
     vertices: Vec<Vec3>,
     faces: Vec<[usize; 3]>,
 }
-pub(super) struct Geometry {
+pub(crate) struct Geometry {
     chain: backend::kinematic::Kinematic,
     meshes: Vec<LinkMesh>,
     yaw: f32,
@@ -39,6 +39,15 @@ mod tests {
         }
         assert_eq!(paths.len(), 5);
         for path in paths {
+            let arm = Geometry::stand_arm(&path).with_context(|| path.display().to_string())?;
+            let kin = arm.kin()?;
+            let (poses, tcp) = kin.poses(&kin.home())?;
+            assert!(
+                arm.meshes.iter().all(|(link, _)| poses.contains_key(link)),
+                "missing link in {}",
+                path.display()
+            );
+            assert!(tcp.translation.vector.iter().all(|v| v.is_finite()));
             let model = ModelDocument::read(&path)?;
             let geometry = Geometry::new(&model).with_context(|| path.display().to_string())?;
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400., 255.));
@@ -55,6 +64,17 @@ mod tests {
 impl Geometry {
     pub fn new(doc: &ModelDocument) -> Result<Self> {
         let chain = backend::kinematic::Kinematic::new(doc)?;
+        let meshes = Self::load_meshes(doc)?;
+        Ok(Self {
+            chain,
+            meshes,
+            yaw: 0.7,
+            pitch: 0.35,
+            zoom: 1.,
+            cache: None,
+        })
+    }
+    fn load_meshes(doc: &ModelDocument) -> Result<Vec<LinkMesh>> {
         let robot = urdf_rs::read_from_string(doc.urdf().context("URDF required")?)?;
         let mut meshes = Vec::new();
         let mut count = 0;
@@ -105,14 +125,64 @@ impl Geometry {
             }
         }
         anyhow::ensure!(count > 0, "missing collision geometry");
-        Ok(Self {
-            chain,
-            meshes,
-            yaw: 0.7,
-            pitch: 0.35,
-            zoom: 1.,
-            cache: None,
-        })
+        Ok(meshes)
+    }
+    pub(crate) fn stand_arm(path: &Path) -> Result<Arc<crate::project::stand_robot::Arm>> {
+        let doc = ModelDocument::read(path)?;
+        let urdf = doc.urdf().context("A robot URDF is required")?;
+        let robot = urdf_rs::read_from_string(urdf)?;
+        // Validate the tree before traversing candidate end links.
+        backend::kinematic::Kinematic::new(&doc)?;
+        let tree = k::Chain::<f64>::from(&robot);
+        let leaves = robot
+            .links
+            .iter()
+            .filter(|l| !robot.joints.iter().any(|j| j.parent.link == l.name));
+        let tip = leaves
+            .filter(|l| {
+                tree.find_link(&l.name)
+                    .is_some_and(|n| k::SerialChain::from_end(n).dof() == tree.dof())
+            })
+            .max_by_key(|l| {
+                (
+                    l.name == "tool0",
+                    l.name.contains("tool"),
+                    l.name.contains("flange"),
+                )
+            })
+            .context("No serial tool chain")?
+            .name
+            .clone();
+        let meshes = Self::load_meshes(&doc)?
+            .into_iter()
+            .map(|m| {
+                (
+                    m.link,
+                    Arc::new(crate::product::Mesh {
+                        positions: m.vertices.iter().map(|p| p.to_array()).collect(),
+                        triangles: m.faces.into_iter().map(|f| f.map(|i| i as u32)).collect(),
+                        normals: None,
+                    }),
+                )
+            })
+            .collect();
+        let name = doc
+            .identity()?
+            .map(|i| format!("{} {}", i.manufacturer, i.model))
+            .unwrap_or(robot.name);
+        let mut arm = crate::project::stand_robot::Arm::new(name, urdf.into(), tip, meshes);
+        for (path, raw) in &doc.resources {
+            let file = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+            if file.starts_with("license")
+                || file.starts_with("copying")
+                || file == "factory-equipment.json"
+            {
+                arm.notices
+                    .insert(path.clone(), String::from_utf8(STANDARD.decode(raw)?)?);
+            }
+        }
+        arm.kin()?;
+        Ok(Arc::new(arm))
     }
     fn project(&self, rect: egui::Rect, joints: &BTreeMap<String, f64>) -> Result<egui::Mesh> {
         let poses = self.chain.preview_poses(joints)?;

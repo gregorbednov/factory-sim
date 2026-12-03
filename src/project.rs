@@ -1,5 +1,6 @@
 pub mod media;
 pub mod replay;
+pub mod stand_robot;
 use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
 mod catalog_tags;
@@ -70,6 +71,8 @@ pub struct Project {
     #[serde(default)]
     pub production: Production,
     pub parts: Vec<Part>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub robots: BTreeMap<String, stand_robot::StandRobot>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub equipment_library: BTreeMap<String, std::sync::Arc<equipment_package::EquipmentPackage>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -877,6 +880,7 @@ impl Project {
             name: name.into(),
             production: Default::default(),
             parts: Vec::new(),
+            robots: Default::default(),
             equipment_library: Default::default(),
             equipment_instances: Default::default(),
             pipes: Vec::new(),
@@ -999,7 +1003,8 @@ impl Project {
     }
 
     pub fn part_id_reserved(&self, id: &str) -> bool {
-        self.parts.iter().any(|part| part.id == id)
+        self.robots.contains_key(id)
+            || self.parts.iter().any(|part| part.id == id)
             || self.production_model.as_ref().is_some_and(|model| {
                 model
                     .stages
@@ -2173,6 +2178,13 @@ impl Project {
             self.version
         );
         ensure!(!self.name.trim().is_empty(), "project name cannot be empty");
+        for (id, robot) in &self.robots {
+            ensure!(
+                valid_id(id) && !self.parts.iter().any(|p| p.id == *id),
+                "Invalid or duplicate robot ID {id}"
+            );
+            robot.validate()?;
+        }
         let mut revisions = BTreeSet::new();
         for (digest, package) in &self.equipment_library {
             ensure!(digest == &package.digest()?, "equipment package checksum mismatch for {}", package.id);

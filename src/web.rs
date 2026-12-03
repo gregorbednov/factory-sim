@@ -1364,7 +1364,7 @@ impl eframe::App for WebStudio {
                 })
                 .and_then(|response| response.inner.flatten());
             match choice {
-                Some(entry) => {
+                Some(library::Choice::Equipment(entry)) => {
                     placed = Some((entry, None));
                     demo.library = Some(catalog);
                 }

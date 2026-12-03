@@ -49,6 +49,7 @@ pub(super) trait ScenePhysics: Send + Sync {
         pose: Isometry<f32>,
         material: ContactMaterial,
     ) -> MovingSurface;
+    fn kinematic_shape(&mut self, pose: Isometry<f32>, shape: SharedShape) -> BodyId;
     fn fixed_body(&mut self, pose: Isometry<f32>) -> BodyId;
     fn dynamic_body(
         &mut self,

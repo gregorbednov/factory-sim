@@ -1,0 +1,121 @@
+//! Kinematic link colliders for robots installed on the production stand.
+use super::*;
+use crate::project::stand_robot::{ArmState, StandRobot};
+
+#[derive(Default)]
+pub(super) struct Bodies(BTreeMap<String, Vec<(String, BodyId)>>);
+
+fn world_poses(robot: &StandRobot, state: &ArmState) -> BTreeMap<String, Isometry<f32>> {
+    let (links, _) = robot
+        .arm
+        .kin()
+        .expect("validated arm")
+        .poses(&state.joints)
+        .expect("valid joint pose");
+    let base = pose(robot.base, robot.yaw)
+        * Isometry::rotation(Vector::x() * -std::f32::consts::FRAC_PI_2);
+    links
+        .into_iter()
+        .map(|(link, transform)| {
+            let q = transform.rotation.quaternion();
+            let p = transform.translation.vector;
+            let rotation = nalgebra::UnitQuaternion::new_normalize(nalgebra::Quaternion::new(
+                q.w as f32, q.i as f32, q.j as f32, q.k as f32,
+            ));
+            (
+                link,
+                base * Isometry::from_parts([p.x as f32, p.y as f32, p.z as f32].into(), rotation),
+            )
+        })
+        .collect()
+}
+
+impl Bodies {
+    pub fn install(
+        &mut self,
+        world: &mut dyn ScenePhysics,
+        id: &str,
+        robot: &StandRobot,
+        state: &ArmState,
+    ) {
+        self.remove(world, id);
+        let poses = world_poses(robot, state);
+        let bodies = robot
+            .arm
+            .meshes
+            .iter()
+            .filter_map(|(link, mesh)| {
+                let pose = *poses.get(link)?;
+                let shape = mesh.collision_shape()?;
+                Some((link.clone(), world.kinematic_shape(pose, shape)))
+            })
+            .collect();
+        self.0.insert(id.into(), bodies);
+    }
+    pub fn remove(&mut self, world: &mut dyn ScenePhysics, id: &str) {
+        if let Some(bodies) = self.0.remove(id) {
+            for (_, body) in bodies {
+                world.remove_body(body);
+            }
+        }
+    }
+    pub fn move_to(
+        &self,
+        world: &mut dyn ScenePhysics,
+        id: &str,
+        robot: &StandRobot,
+        state: &ArmState,
+        teleport: bool,
+    ) {
+        let poses = world_poses(robot, state);
+        for (link, body) in &self.0[id] {
+            let target = poses[link];
+            if teleport {
+                world.set_pose(*body, target);
+            }
+            world.move_kinematic(*body, target);
+        }
+    }
+}
+
+impl Simulation {
+    #[cfg(feature = "studio")]
+    pub fn set_robot(&mut self, id: String, robot: Option<StandRobot>) -> Result<()> {
+        ensure!(!self.running, "Pause before programming the robot");
+        if let Some(robot) = robot {
+            robot.validate()?;
+            let old = self.project.robots.get(&id);
+            if let Some(old) = old
+                && Arc::ptr_eq(&old.arm, &robot.arm)
+            {
+                let common = old
+                    .points
+                    .iter()
+                    .zip(&robot.points)
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let state = self.robots.get_mut(&id).context("Missing robot state")?;
+                state.next = state.next.min(common);
+                if old.base != robot.base || old.yaw != robot.yaw {
+                    self.robot_bodies
+                        .move_to(&mut *self.world, &id, &robot, state, true);
+                }
+            } else {
+                ensure!(
+                    old.is_some() || !self.project.part_id_reserved(&id),
+                    "ID in use"
+                );
+                let state = robot.initial();
+                self.robot_bodies
+                    .install(&mut *self.world, &id, &robot, &state);
+                self.robots.insert(id.clone(), state);
+            }
+            self.project.robots.insert(id, robot);
+        } else {
+            self.robot_bodies.remove(&mut *self.world, &id);
+            self.project.robots.remove(&id);
+            self.robots.remove(&id);
+        }
+        Ok(())
+    }
+}

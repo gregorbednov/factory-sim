@@ -1,4 +1,8 @@
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::project::{equipment_repository::Physical, stand_robot::Arm};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -360,14 +364,211 @@ pub(super) fn materialize_technology(project: &mut Project, graph: &Technology) 
     Ok(count)
 }
 
+pub(super) enum Choice {
+    Equipment(Entry),
+    #[cfg(not(target_arch = "wasm32"))]
+    PlaceRobot(Result<Arc<Arm>, String>),
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenModel(std::path::PathBuf),
+}
+
+enum Card {
+    Equipment(Entry),
+    #[cfg(not(target_arch = "wasm32"))]
+    Model(ModelCard),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct ModelCard {
+    model: Physical,
+    arm: OnceLock<Result<Arc<Arm>, String>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ModelCard {
+    fn arm(&self) -> Result<&Arc<Arm>, &str> {
+        self.arm
+            .get_or_init(|| {
+                super::robot_editor::geometry::Geometry::stand_arm(&self.model.path)
+                    .map_err(|e| format!("{e:#}"))
+            })
+            .as_ref()
+            .map_err(String::as_str)
+    }
+    fn is_cell(&self) -> bool {
+        self.model.kind == crate::factory::Kind::RobotCell
+    }
+}
+
+impl Card {
+    fn name(&self) -> &str {
+        match self {
+            Self::Equipment(e) => &e.name,
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Model(m) => &m.model.name,
+        }
+    }
+    fn category(&self) -> Category {
+        match self {
+            Self::Equipment(e) => e.category,
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Model(_) => Category::Stations,
+        }
+    }
+    fn matches(&self, filter: Option<Category>, query: &str) -> bool {
+        if filter.is_some_and(|c| c != self.category()) {
+            return false;
+        }
+        if self.name().to_lowercase().contains(query) {
+            return true;
+        }
+        match self {
+            Self::Equipment(e) => {
+                e.product.as_deref().is_some_and(|id| id.contains(query))
+                    || e.kind.label().to_lowercase().contains(query)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Model(m) => {
+                m.model.id.to_lowercase().contains(query)
+                    || ["robot", "робот", "манипулятор"]
+                        .iter()
+                        .any(|s| s.contains(query))
+                    || (m.is_cell() && ["cell", "ячейка"].iter().any(|s| s.contains(query)))
+            }
+        }
+    }
+    fn preview(&self, p: &Project, s: &Snapshot) -> Result<egui::ColorImage, String> {
+        match self {
+            Self::Equipment(e) => Ok(e.preview(p, s)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Model(m) => viewport::arm_thumbnail(m.arm()?).map_err(|e| format!("{e:#}")),
+        }
+    }
+    fn show(
+        &self,
+        ui: &mut Ui,
+        texture: Option<&Result<TextureHandle, String>>,
+        rect: Rect,
+        response: egui::Response,
+        language: Language,
+    ) -> Option<Choice> {
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter_at(rect);
+            let style = ui.style().interact(&response);
+            painter.rect(
+                rect,
+                3.0,
+                style.weak_bg_fill,
+                style.bg_stroke,
+                StrokeKind::Inside,
+            );
+            let image = Rect::from_min_size(rect.min + Vec2::splat(5.), Vec2::new(132., 78.));
+            match texture {
+                Some(Ok(t)) => {
+                    painter.image(
+                        t.id(),
+                        image,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
+                        Color32::WHITE,
+                    );
+                }
+                _ => {
+                    painter.text(
+                        image.center(),
+                        egui::Align2::CENTER_CENTER,
+                        language.text("Preview unavailable"),
+                        egui::TextStyle::Small.resolve(ui.style()),
+                        ui.visuals().weak_text_color(),
+                    );
+                }
+            };
+            let galley = painter.layout(
+                self.name().to_owned(),
+                egui::TextStyle::Body.resolve(ui.style()),
+                ui.visuals().text_color(),
+                132.,
+            );
+            painter.galley(
+                Pos2::new(rect.center().x - galley.size().x * 0.5, image.bottom() + 3.),
+                galley,
+                ui.visuals().text_color(),
+            );
+        }
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name()));
+        match self {
+            Self::Equipment(entry) => {
+                if response.drag_started() {
+                    response.dnd_set_drag_payload(entry.clone());
+                }
+                let clicked = response.clicked();
+                if let Some(package) = &entry.package {
+                    let mut details =
+                        format!("{} · {} {}", entry.name, package.id, package.revision());
+                    if let Some(maker) = package
+                        .manufacturer
+                        .as_deref()
+                        .or(entry.builtin.then_some("Factory-Sim"))
+                    {
+                        details.push('\n');
+                        details.push_str(maker);
+                    }
+                    response.on_hover_text(details);
+                } else {
+                    response.on_hover_text(&entry.name);
+                }
+                clicked.then(|| Choice::Equipment(entry.clone()))
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Model(m) => {
+                if response.drag_started()
+                    && let Ok(arm) = m.arm()
+                {
+                    response.dnd_set_drag_payload(arm.clone());
+                }
+                let mut place = response.clicked();
+                let mut open = false;
+                let title = language.text(if m.is_cell() {
+                    "Open cell"
+                } else {
+                    "Open model"
+                });
+                if m.is_cell() {
+                    place |= ui
+                        .add_sized([142., 22.], egui::Button::new(language.text("Place robot")))
+                        .clicked();
+                    open = ui
+                        .add_sized([142., 22.], egui::Button::new(title))
+                        .clicked();
+                } else {
+                    response.context_menu(|ui| {
+                        if ui.button(title).clicked() {
+                            open = true;
+                            ui.close();
+                        }
+                    });
+                }
+                let mut details = format!("{} · {} {}", m.model.name, m.model.id, m.model.version);
+                if let Some(Err(error)) = texture {
+                    details.push('\n');
+                    details.push_str(error);
+                }
+                response.on_hover_text(details);
+                if open {
+                    Some(Choice::OpenModel(m.model.path.clone()))
+                } else if place {
+                    Some(Choice::PlaceRobot(m.arm().cloned().map_err(str::to_owned)))
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
+
 pub(super) struct Library {
-    #[cfg(not(target_arch="wasm32"))]
-    physical:Vec<crate::project::equipment_repository::Physical>,
-    #[cfg(not(target_arch="wasm32"))]
-    pub open_model:Option<std::path::PathBuf>,
-    entries: Vec<Entry>,
+    cards: Vec<Card>,
     errors: Vec<String>,
-    textures: HashMap<usize, TextureHandle>,
+    textures: HashMap<usize, Result<TextureHandle, String>>,
     filter: Option<Category>,
     query: String,
 }
@@ -414,8 +615,13 @@ impl Library {
             seen.insert(key, digest);
             entries.push(Entry::equipment(language, package, false));
         }
-        if let Some(allowed)=&project.library_allowlist {
-            entries.retain(|entry| entry.package.as_ref().is_some_and(|p| allowed.contains(&p.id)));
+        if let Some(allowed) = &project.library_allowlist {
+            entries.retain(|entry| {
+                entry
+                    .package
+                    .as_ref()
+                    .is_some_and(|p| allowed.contains(&p.id))
+            });
         }
         entries.extend(
             BOXES
@@ -437,12 +643,27 @@ impl Library {
                 )
                 .map(|(id, name, size, mass)| Entry::product(id, name, size, mass)),
         );
+        let cards = entries.into_iter().map(Card::Equipment);
+        #[cfg(not(target_arch = "wasm32"))]
+        let cards = cards.chain(
+            repository
+                .physical
+                .into_iter()
+                .filter(|p| {
+                    project
+                        .library_allowlist
+                        .as_ref()
+                        .is_none_or(|s| s.contains(&p.id))
+                })
+                .map(|model| {
+                    Card::Model(ModelCard {
+                        model,
+                        arm: OnceLock::new(),
+                    })
+                }),
+        );
         Self {
-            #[cfg(not(target_arch="wasm32"))]
-            physical:repository.physical.into_iter().filter(|p|project.library_allowlist.as_ref().is_none_or(|s|s.contains(&p.id))).collect(),
-            #[cfg(not(target_arch="wasm32"))]
-            open_model:None,
-            entries,
+            cards: cards.collect(),
             errors,
             textures: HashMap::new(),
             filter: None,
@@ -456,7 +677,7 @@ impl Library {
         project: &Project,
         snapshot: &Snapshot,
         language: Language,
-    ) -> Option<Entry> {
+    ) -> Option<Choice> {
         ui.add(
             egui::TextEdit::singleline(&mut self.query).hint_text(language.text("Search elements")),
         );
@@ -468,28 +689,11 @@ impl Library {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let query = self.query.trim().to_lowercase();
-        #[cfg(not(target_arch="wasm32"))]
-        if !self.physical.is_empty() && self.filter.is_none_or(|category|category==Category::Stations) {
-            ui.collapsing(if language==Language::Russian {"Промышленные модели и ячейки"}else{"Industrial models and cells"},|ui|{
-                for p in &self.physical {
-                    if p.name.to_lowercase().contains(&query) && ui.button(format!("{} · {}",p.name,p.version)).clicked(){self.open_model=Some(p.path.clone());}
-                }
-            });
-        }
         let visible: Vec<_> = self
-            .entries
+            .cards
             .iter()
             .enumerate()
-            .filter(|(_, entry)| {
-                self.filter
-                    .is_none_or(|category| entry.category == category)
-                    && (entry.name.to_lowercase().contains(&query)
-                        || entry
-                            .product
-                            .as_deref()
-                            .is_some_and(|id| id.contains(&query))
-                        || entry.kind.label().to_lowercase().contains(&query))
-            })
+            .filter(|(_, card)| card.matches(self.filter, &query))
             .map(|(index, _)| index)
             .collect();
         if visible.is_empty() {
@@ -504,84 +708,35 @@ impl Library {
                 let columns = ((ui.available_width() + 8.0) / 150.0).floor().max(1.0) as usize;
                 let mut chosen = None;
                 for row in visible.chunks(columns) {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_top(|ui| {
                         for &index in row {
-                            let entry = &self.entries[index];
-                            let (rect, response) = ui.allocate_exact_size(
-                                Vec2::new(142.0, 116.0),
-                                egui::Sense::click_and_drag(),
+                            let card = &self.cards[index];
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(142., 0.),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                    let (rect, response) = ui.allocate_exact_size(
+                                        Vec2::new(142., 116.),
+                                        egui::Sense::click_and_drag(),
+                                    );
+                                    let texture = ui.is_rect_visible(rect).then(|| {
+                                        &*self.textures.entry(index).or_insert_with(|| {
+                                            card.preview(project, snapshot).map(|image| {
+                                                ui.ctx().load_texture(
+                                                    format!("library-preview-{index}"),
+                                                    image,
+                                                    egui::TextureOptions::LINEAR,
+                                                )
+                                            })
+                                        })
+                                    });
+                                    if let Some(action) =
+                                        card.show(ui, texture, rect, response, language)
+                                    {
+                                        chosen = Some(action);
+                                    }
+                                },
                             );
-                            if !ui.is_rect_visible(rect) {
-                                continue;
-                            }
-                            let painter = ui.painter_at(rect);
-                            let style = ui.style().interact(&response);
-                            painter.rect(
-                                rect,
-                                3.0,
-                                style.weak_bg_fill,
-                                style.bg_stroke,
-                                StrokeKind::Inside,
-                            );
-                            let texture = self.textures.entry(index).or_insert_with(|| {
-                                ui.ctx().load_texture(
-                                    format!("library-preview-{index}"),
-                                    entry.preview(project, snapshot),
-                                    egui::TextureOptions::LINEAR,
-                                )
-                            });
-                            let image = Rect::from_min_size(
-                                rect.min + Vec2::splat(5.0),
-                                Vec2::new(132.0, 78.0),
-                            );
-                            painter.image(
-                                texture.id(),
-                                image,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
-                            let galley = painter.layout(
-                                entry.name.clone(),
-                                egui::TextStyle::Body.resolve(ui.style()),
-                                ui.visuals().text_color(),
-                                132.0,
-                            );
-                            painter.galley(
-                                Pos2::new(
-                                    rect.center().x - galley.size().x * 0.5,
-                                    image.bottom() + 3.0,
-                                ),
-                                galley,
-                                ui.visuals().text_color(),
-                            );
-                            response.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Button, true, &entry.name)
-                            });
-                            if response.drag_started() {
-                                response.dnd_set_drag_payload(entry.clone());
-                            }
-                            if response.clicked() {
-                                chosen = Some(entry.clone());
-                            }
-                            if let Some(package) = &entry.package {
-                                let mut details = format!(
-                                    "{} · {} {}",
-                                    entry.name,
-                                    package.id,
-                                    package.revision()
-                                );
-                                if let Some(maker) = package
-                                    .manufacturer
-                                    .as_deref()
-                                    .or(entry.builtin.then_some("Factory-Sim"))
-                                {
-                                    details.push('\n');
-                                    details.push_str(maker);
-                                }
-                                response.on_hover_text(details);
-                            } else {
-                                response.on_hover_text(&entry.name);
-                            }
                         }
                     });
                 }
@@ -725,6 +880,8 @@ mod tests {
                             true,
                             true,
                             &mut None,
+                            #[cfg(not(target_arch = "wasm32"))]
+                            &mut Default::default(),
                         );
                         if let Some((_, at)) = result.library_drop {
                             placement = Some(at);
@@ -755,6 +912,30 @@ mod tests {
         assert_eq!(free.yaw, raw.yaw);
     }
 
+    #[cfg(not(target_arch="wasm32"))]
+    #[test]
+    fn bundled_robot_and_cell_use_the_same_category_search_and_allowlist() {
+        let mut project = Project::empty("Cards");
+        project.library_allowlist = Some(
+            ["abb-irb120-3-58", "universal-robots-ur5e-cell"]
+                .map(String::from)
+                .into(),
+        );
+        let catalog = Library::new(&project, Language::Russian);
+        let found = |category, query| {
+            catalog
+                .cards
+                .iter()
+                .filter(|card| card.matches(category, query))
+                .count()
+        };
+        assert_eq!(found(Some(Category::Stations), "робот"), 2);
+        assert_eq!(found(None, "ячейка"), 1);
+        assert_eq!(found(Some(Category::Stations), "ur5e"), 1);
+        assert_eq!(found(Some(Category::Transport), "ur5e"), 0);
+        assert_eq!(found(None, "yaskawa"), 0);
+    }
+
     #[test]
     fn catalog_presets_have_renderable_models_and_valid_projects() -> anyhow::Result<()> {
         let mut project = Project::demo();
@@ -765,8 +946,10 @@ mod tests {
         project.initial_commands.clear();
         project.tag_names.clear();
         project.signal_faults.clear();
-        for (index, entry) in catalog.entries.iter().enumerate() {
-            let image = entry.preview(&project, &snapshot);
+        for (index, card) in catalog.cards.iter().enumerate() {
+            let image = card
+                .preview(&project, &snapshot)
+                .map_err(anyhow::Error::msg)?;
             let background = image.pixels[0];
             assert!(
                 image
@@ -776,8 +959,11 @@ mod tests {
                     .count()
                     > 30,
                 "Empty preview for {}",
-                entry.name
+                card.name()
             );
+            let Card::Equipment(entry) = card else {
+                continue;
+            };
             project.parts.push(Part {
                 id: format!("library-{index}"),
                 name: entry.name.clone(),

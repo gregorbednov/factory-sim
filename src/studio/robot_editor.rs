@@ -9,7 +9,7 @@ use crate::model_io::ModelDocument;
 use crate::robotics::{RobotCell, Runner};
 use crate::sim::backend::{self, Kind};
 
-mod geometry;
+pub(super) mod geometry;
 mod plan_view;
 
 enum Motion {

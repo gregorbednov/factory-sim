@@ -573,6 +573,7 @@ fn workspace_card(
 #[derive(Clone)]
 enum EditSnapshot {
     Scene(Project),
+    Robot(String, Option<crate::project::stand_robot::StandRobot>),
     Model(String),
 }
 
@@ -612,8 +613,9 @@ struct Studio {
     playback_speed: f64,
     speed_input: String,
     model: model_workspace::ModelWorkspace,
-    robot:Option<robot_editor::RobotEditor>,
-    open_robot_template:Option<PathBuf>,
+    robot: Option<robot_editor::RobotEditor>,
+    open_robot_template: Option<PathBuf>,
+    teaching: viewport::teach::Teach,
     history: History<EditSnapshot>,
     deferred_project: Option<Vec<u8>>,
     history_base: Project,
@@ -688,6 +690,7 @@ impl Studio {
                 project.instructor_view = self.project.instructor_view;
                 project.library_allowlist.clone_from(&self.project.library_allowlist);
                 self.history_base = project.clone();
+                self.teaching = Default::default();
                 self.project = project;
                 self.scene_changed = false;
                 self.plc = None;
@@ -695,13 +698,17 @@ impl Studio {
                 self.unsaved = true;
                 self.object_drag = None;
                 self.process.cancel_drag();
-                if self
-                    .selection
-                    .as_ref()
-                    .is_some_and(|id| !self.project.parts.iter().any(|part| &part.id == id))
-                {
+                if self.selection.as_ref().is_some_and(|id| {
+                    !self.project.robots.contains_key(id)
+                        && !self.project.parts.iter().any(|part| &part.id == id)
+                }) {
                     self.selection = None;
                 }
+            }
+            Some(EditSnapshot::Robot(id, robot)) => {
+                self.teaching = Default::default();
+                let result = self.apply_robot_edit(id, robot);
+                self.set_error(result);
             }
             Some(EditSnapshot::Model(scenario)) => self.model.restore_draft(scenario),
             None => {}
@@ -721,6 +728,46 @@ impl Studio {
         Ok(())
     }
 
+    fn set_stand_robot(
+        &mut self,
+        id: String,
+        robot: Option<crate::project::stand_robot::StandRobot>,
+    ) {
+        self.record_scene_history();
+        let before = EditSnapshot::Robot(id.clone(), self.project.robots.get(&id).cloned());
+        let after = EditSnapshot::Robot(id.clone(), robot.clone());
+        match self.apply_robot_edit(id, robot) {
+            Ok(()) => self.history.record(before, after),
+            Err(e) => self.set_error(Err(e)),
+        }
+    }
+
+    fn apply_robot_edit(
+        &mut self,
+        id: String,
+        robot: Option<crate::project::stand_robot::StandRobot>,
+    ) -> Result<()> {
+        if !self.dirty {
+            self.session
+                .runtime
+                .handle
+                .execute(Action::SetRobot(id.clone(), robot.clone()))?;
+        }
+        if let Some(r) = robot {
+            self.history_base.robots.insert(id.clone(), r.clone());
+            self.project.robots.insert(id.clone(), r);
+            self.selection = Some(id);
+            self.show_tags = false;
+            self.panels().inspector = true;
+        } else {
+            self.history_base.robots.remove(&id);
+            self.project.robots.remove(&id);
+            self.selection = None;
+            self.teaching = Default::default();
+        }
+        self.unsaved = true;
+        Ok(())
+    }
     fn update_pipes(&mut self, pipes: Vec<Pipe>) {
         if self.dirty {
             self.project.replace_pipes(pipes);
@@ -1262,7 +1309,11 @@ impl Studio {
             && let Some(id) = self.selection.clone()
         {
             self.object_drag = None;
-            self.remove_part(&id);
+            if self.project.robots.contains_key(&id) {
+                self.set_stand_robot(id, None);
+            } else {
+                self.remove_part(&id);
+            }
         }
     }
 
@@ -1527,7 +1578,11 @@ impl Studio {
             self.show_tags = false;
         }
         if let Some(id) = remove {
-            self.remove_part(&id);
+            if self.project.robots.contains_key(&id) {
+                self.set_stand_robot(id, None);
+            } else {
+                self.remove_part(&id);
+            }
         }
     }
 
@@ -1583,6 +1638,12 @@ impl Studio {
                 );
                 return;
             };
+            if let Some(robot) = self.project.robots.get(&id) {
+                if let Some(r) = self.teaching.panel(ui, language, &id, robot, snapshot) {
+                    self.set_stand_robot(id, Some(r));
+                }
+                return;
+            }
             let Some(index) = self.project.parts.iter().position(|part| part.id == id) else {
                 return;
             };
@@ -1802,9 +1863,22 @@ impl Studio {
                         .default_width(610.0)
                         .show(ctx, |ui| catalog.ui(ui, &self.project, snapshot, language))
                         .and_then(|response| response.inner.flatten());
-                    if let Some(path)=catalog.open_model.take(){self.open_robot_template=Some(path);done=true;}
-                    if let Some(entry) = choice {
-                        self.place_library_entry(entry, None);
+                    match choice {
+                        Some(library::Choice::Equipment(entry)) => {
+                            self.place_library_entry(entry, None)
+                        }
+                        Some(library::Choice::PlaceRobot(Ok(arm))) => {
+                            self.teaching.begin_place(arm);
+                            done = true;
+                        }
+                        Some(library::Choice::PlaceRobot(Err(error))) => {
+                            self.notice = Some((error, true))
+                        }
+                        Some(library::Choice::OpenModel(path)) => {
+                            self.open_robot_template = Some(path);
+                            done = true;
+                        }
+                        None => {}
                     }
                 }
             }
@@ -2065,7 +2139,11 @@ impl Studio {
                         && (self.dialog.is_none()
                             || matches!(self.dialog, Some(Dialog::Library(_)))),
                     &mut self.object_drag,
+                    &mut self.teaching,
                 );
+                if let Some((id, robot)) = self.teaching.change.take() {
+                    self.set_stand_robot(id, Some(robot));
+                }
                 if let Some((entry, at)) = interaction.library_drop {
                     self.place_library_entry(entry, Some(at));
                 }

@@ -7,6 +7,7 @@ mod fluid;
 mod media;
 mod native_world;
 mod scene_physics;
+mod stand_robots;
 use scene_physics::{
     BodyId, ContactMaterial, JointId, MovingSurface, PositionMotor, ScenePhysics, SurfaceId,
 };
@@ -103,6 +104,8 @@ pub struct ParcelPose {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Snapshot {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub robots: BTreeMap<String, crate::project::stand_robot::ArmState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub controller_error: Option<String>,
     pub project: String,
@@ -188,6 +191,8 @@ pub struct RouteObservation {
 }
 
 pub struct Simulation {
+    robot_bodies: stand_robots::Bodies,
+    pub robots: BTreeMap<String, crate::project::stand_robot::ArmState>,
     pub route_observation: Option<RouteObservation>,
     #[cfg(not(target_arch = "wasm32"))]
     pub commissioning_times: Option<[std::time::Duration; 2]>,
@@ -311,6 +316,12 @@ impl Simulation {
             .collect();
         cell_parts.sort_by(|a, b| a.id.cmp(&b.id));
         let mut simulation = Self {
+            robot_bodies: Default::default(),
+            robots: project
+                .robots
+                .iter()
+                .map(|(id, r)| (id.clone(), r.initial()))
+                .collect(),
             #[cfg(not(target_arch = "wasm32"))]
             commissioning_times: None,
             controllers: None,
@@ -353,6 +364,14 @@ impl Simulation {
             next_rfid_uid: 1,
             initial,
         };
+        for (id, robot) in &simulation.project.robots {
+            simulation.robot_bodies.install(
+                &mut *simulation.world,
+                id,
+                robot,
+                &simulation.robots[id],
+            );
+        }
         for part in simulation.project.parts.clone() {
             simulation.insert_part(&part);
         }
@@ -971,6 +990,14 @@ impl Simulation {
         }
 
         self.step_air(f64::from(DT), &mut sensors);
+        for (id, robot) in &self.project.robots {
+            let state = self.robots.get_mut(id).expect("robot state");
+            if state.next < robot.points.len() {
+                robot.advance(state, 1. / HZ as f64);
+                self.robot_bodies
+                    .move_to(&mut *self.world, id, robot, state, false);
+            }
+        }
         self.world.step();
         self.tick += 1;
         if !self.cell_parts.is_empty() {
@@ -1505,6 +1532,7 @@ impl Simulation {
             state.value = fault.apply(&state.tag, state.value, self.tick);
         }
         Snapshot {
+            robots: self.robots.clone(),
             project: self.project.name.clone(),
             running: self.running,
             tick: self.tick,

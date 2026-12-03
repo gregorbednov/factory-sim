@@ -26,6 +26,8 @@ pub enum Action {
     #[cfg(feature = "studio")]
     SetPipes(Vec<crate::project::Pipe>),
     #[cfg(feature = "studio")]
+    SetRobot(String, Option<crate::project::stand_robot::StandRobot>),
+    #[cfg(feature = "studio")]
     SetSignalFault(String, Option<crate::project::signal_fault::SignalFault>),
     #[cfg(feature = "studio")]
     SetTagName(String, Option<String>),
@@ -270,6 +272,8 @@ fn apply(sim: &mut Simulation, action: Action) -> Result<()> {
         }
         #[cfg(feature = "studio")]
         Action::SetPipes(pipes) => sim.set_pipes(pipes)?,
+        #[cfg(feature = "studio")]
+        Action::SetRobot(id, robot) => sim.set_robot(id, robot)?,
         #[cfg(feature = "studio")]
         Action::SetSignalFault(id, fault) => sim.set_signal_fault(&id, fault)?,
         #[cfg(feature = "studio")]

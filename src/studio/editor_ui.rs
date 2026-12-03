@@ -152,22 +152,37 @@ pub(super) fn scene_list(
         if diagram && !super::process_ui::View::has_nodes(project) {
             ui.label(language.text("No equipment on the diagram"));
         }
-        for part in project
+        let parts = project
             .parts
             .iter()
             .filter(|part| !diagram || super::process_ui::has_water_ports(part))
-        {
-            ui.push_id(&part.id, |ui| {
-                let selected = selection.as_deref() == Some(&part.id);
+            .map(|part| {
                 let color = match part.kind {
                     PartKind::Sensor { .. } | PartKind::Emitter { .. } => ACCENT,
                     PartKind::Pusher { .. } | PartKind::Crate { .. } => WARN,
                     _ => MUTE,
                 };
-                let row = ui.selectable_label(selected, RichText::new(&part.name).color(color));
+                (
+                    &part.id,
+                    std::borrow::Cow::Borrowed(part.name.as_str()),
+                    color,
+                )
+            });
+        #[cfg(not(target_arch = "wasm32"))]
+        let parts = parts.chain(project.robots.iter().filter(|_| !diagram).map(|(id, r)| {
+            (
+                id,
+                std::borrow::Cow::Owned(format!("{} · {id}", r.arm.name)),
+                ACCENT,
+            )
+        }));
+        for (id, name, color) in parts {
+            ui.push_id(id, |ui| {
+                let selected = selection.as_ref() == Some(id);
+                let row = ui.selectable_label(selected, RichText::new(name.as_ref()).color(color));
                 if row.clicked() {
                     row.request_focus();
-                    *selection = Some(part.id.clone());
+                    *selection = Some(id.clone());
                 }
                 row.context_menu(|ui| {
                     if ui
@@ -178,7 +193,7 @@ pub(super) fn scene_list(
                         )
                         .clicked()
                     {
-                        remove = Some(part.id.clone());
+                        remove = Some(id.clone());
                         ui.close();
                     }
                 });

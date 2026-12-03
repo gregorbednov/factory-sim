@@ -4,34 +4,39 @@
     "version": "1.0.0",
     "name": "ABB IRB 120-3/0.58",
     "digest": "c38c16d8d0b1f6c312d791c57a38b54ed7a52a788b8cd9edd44dfeed91649d5e",
-    "asset": "industrial/abb-irb120-3-58-1.0.0.equipment.factory"
+    "asset": "industrial/abb-irb120-3-58-1.0.0.equipment.factory",
+    "kind": "model"
   },
   {
     "id": "fanuc-lrmate200id",
     "version": "1.0.0",
     "name": "FANUC LR Mate 200iD",
     "digest": "75327484f1fcb69eea715ad054115068bbb7b0778e4e83428e88f344d7046749",
-    "asset": "industrial/fanuc-lrmate200id-1.0.0.equipment.factory"
+    "asset": "industrial/fanuc-lrmate200id-1.0.0.equipment.factory",
+    "kind": "model"
   },
   {
     "id": "kuka-kr6r900sixx",
     "version": "1.0.0",
     "name": "KUKA KR 6 R900 sixx",
     "digest": "cdf66467793c919f129fb6d2627b92dbd7fe077ccd0a03e3f33af77fbc28ced0",
-    "asset": "industrial/kuka-kr6r900sixx-1.0.0.equipment.factory"
+    "asset": "industrial/kuka-kr6r900sixx-1.0.0.equipment.factory",
+    "kind": "model"
   },
   {
     "id": "universal-robots-ur5e-cell",
     "version": "1.0.0",
     "name": "UR5e — обработка заготовки",
     "digest": "867772f3e806aa501c60da7a3a36089b3cf1d55a03b38d4e1124da1a23750331",
-    "asset": "robotics/ur5e-cell.factory"
+    "asset": "robotics/ur5e-cell.factory",
+    "kind": "robot_cell"
   },
   {
     "id": "yaskawa-motoman-gp7",
     "version": "1.0.0",
     "name": "Yaskawa Motoman GP7",
     "digest": "aafe8c788972ee6213dd7fc00a27954919d918abe8b719663046be0628840aca",
-    "asset": "industrial/yaskawa-motoman-gp7-1.0.0.equipment.factory"
+    "asset": "industrial/yaskawa-motoman-gp7-1.0.0.equipment.factory",
+    "kind": "model"
   }
 ]
