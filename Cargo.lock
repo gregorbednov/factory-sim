@@ -1379,6 +1379,7 @@ dependencies = [
  "rand",
  "rand_chacha",
  "rapier3d",
+ "rayon",
  "rfd",
  "rmcp",
  "schemars",

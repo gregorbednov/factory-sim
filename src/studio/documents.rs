@@ -240,6 +240,7 @@ impl Window {
         let settings = &mut self.config.settings;
         let language = settings.language;
         let quality = settings.graphics_quality;
+        let workers = settings.replication_workers;
         let backend = settings.backend;
         egui::Window::new(language.text("Language and graphics"))
             .open(&mut self.settings_open)
@@ -252,6 +253,32 @@ impl Window {
                     ui.radio_value(&mut settings.language, Language::Russian, "Русский");
                     ui.radio_value(&mut settings.language, Language::English, "English");
                 });
+                ui.separator();
+                ui.label(language.text("Physical replication workers"));
+                let native = crate::experiment::native_workers().get();
+                let mut automatic = settings.replication_workers.is_none();
+                if ui
+                    .checkbox(
+                        &mut automatic,
+                        format!("{} ({native})", language.text("Automatic")),
+                    )
+                    .changed()
+                {
+                    settings.replication_workers = if automatic {
+                        None
+                    } else {
+                        std::num::NonZeroUsize::new(native)
+                    };
+                }
+                if let Some(limit) = settings.replication_workers {
+                    let mut count = limit.get();
+                    if ui
+                        .add(egui::DragValue::new(&mut count).range(1..=native))
+                        .changed()
+                    {
+                        settings.replication_workers = std::num::NonZeroUsize::new(count);
+                    }
+                }
                 ui.separator();
                 editor_ui::graphics_quality(ui, language, &mut settings.graphics_quality);
                 ui.separator();
@@ -280,6 +307,7 @@ impl Window {
                 }
             });
         if settings.language != language
+            || settings.replication_workers != workers
             || settings.graphics_quality != quality
             || settings.backend != backend
         {

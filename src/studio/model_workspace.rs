@@ -119,11 +119,16 @@ enum Completion {
 
 #[derive(Clone, Default)]
 struct Progress {
+    execution: experiment::Execution,
     done: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
 }
 
 impl experiment::RunControl for Progress {
+    fn execution(&self) -> experiment::Execution {
+        self.execution
+    }
+
     fn progress(&self, completed: usize) {
         self.done.store(completed, Ordering::Relaxed);
     }
@@ -566,6 +571,7 @@ impl ModelWorkspace {
         project: &mut Project,
         paused: bool,
         frame: &eframe::Frame,
+        workers: Option<std::num::NonZeroUsize>,
     ) -> SceneChange {
         self.poll(language);
         if let Some(pending) = &self.pending {
@@ -692,7 +698,7 @@ impl ModelWorkspace {
                             if self.view == View::Apply {
                                 self.apply_ui(ui, language, enabled);
                             } else {
-                                self.experiment_ui(ui, language, project, enabled);
+                                self.experiment_ui(ui, language, project, enabled, workers);
                             }
                         }
                         View::Scenario => {}
@@ -938,7 +944,14 @@ impl ModelWorkspace {
         });
     }
 
-    fn experiment_ui(&mut self, ui: &mut Ui, language: Language, project: &Project, enabled: bool) {
+    fn experiment_ui(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        project: &Project,
+        enabled: bool,
+        workers: Option<std::num::NonZeroUsize>,
+    ) {
         ui.horizontal_wrapped(|ui| {
             for (mode, label) in [
                 (Capture::Durations, "Operation durations"),
@@ -1028,7 +1041,8 @@ impl ModelWorkspace {
         );
         let latest = latest.map(|artifact| artifact.data.clone());
         let (late, ticks) = (self.late_script, self.ticks);
-        self.start(ui.ctx(), Some(total), move |progress| {
+        self.start(ui.ctx(), Some(total), move |mut progress| {
+            progress.execution.workers = workers;
             let scene = match source {
                 SceneSource::Current => open_scene.unwrap().to_json()?,
                 SceneSource::File => read(&scene_path)?,

@@ -121,6 +121,8 @@ enum Commands {
 
 #[derive(Args)]
 struct PhysicalRun {
+    #[command(flatten)]
+    execution: experiment::Execution,
     project: PathBuf,
     #[arg(long)]
     ticks: u64,
@@ -220,6 +222,7 @@ fn main() -> Result<()> {
             run.script.as_deref(),
             run.ticks,
             &run.seeds,
+            run.execution,
             &run.output,
         ),
         Commands::TraceTransfers { run, events } => des_cli::trace_transfers(
@@ -227,6 +230,7 @@ fn main() -> Result<()> {
             run.script.as_deref(),
             run.ticks,
             &run.seeds,
+            run.execution,
             &run.output,
             events.as_deref(),
         ),
@@ -236,6 +240,7 @@ fn main() -> Result<()> {
             run.script.as_deref(),
             run.ticks,
             &run.seeds,
+            run.execution,
             &run.output,
         ),
         #[cfg(feature = "mcp")]

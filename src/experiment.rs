@@ -48,7 +48,26 @@ pub fn step(
     Ok(())
 }
 
-pub trait RunControl {
+#[cfg(not(target_arch = "wasm32"))]
+pub use std::marker::Sync as ControlBound;
+#[cfg(target_arch = "wasm32")]
+pub trait ControlBound {}
+#[cfg(target_arch = "wasm32")]
+impl<T> ControlBound for T {}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod parallel;
+#[cfg(not(target_arch = "wasm32"))]
+pub use parallel::Execution;
+#[cfg(all(not(target_arch = "wasm32"), feature = "studio"))]
+pub use parallel::native_workers;
+
+pub trait RunControl: ControlBound {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn execution(&self) -> Execution {
+        Execution::default()
+    }
+
     fn progress(&self, completed: usize);
 
     fn cancelled(&self) -> bool {
@@ -56,7 +75,7 @@ pub trait RunControl {
     }
 }
 
-impl<F: Fn(usize)> RunControl for F {
+impl<F: Fn(usize) + ControlBound> RunControl for F {
     fn progress(&self, completed: usize) {
         self(completed);
     }
@@ -84,17 +103,17 @@ impl PhysicalExperiment {
         })
     }
 
-    fn run<T>(
+    fn run<T: Send>(
         &self,
         seeds: &[u64],
         progress: impl RunControl,
-        start: impl Fn(&mut Simulation),
-        finish: impl Fn(&mut Simulation) -> T,
+        start: impl Fn(&mut Simulation) + Sync,
+        finish: impl Fn(&mut Simulation) -> T + Sync,
     ) -> Result<Vec<(String, T)>> {
         let chosen = [self.project.production.seed];
         let seeds = if seeds.is_empty() { &chosen } else { seeds };
-        let mut runs = Vec::new();
-        for (index, seed) in seeds.iter().enumerate() {
+        let replicate = |(index, seed): (usize, &u64)| -> Result<_> {
+            ensure!(!progress.cancelled(), "physical experiment cancelled");
             let mut project = self.project.clone();
             project.production.seed = *seed;
             let mut sim = Simulation::new(project)?;
@@ -105,10 +124,25 @@ impl PhysicalExperiment {
                 step(&mut sim, &mut commands)
                     .with_context(|| format!("physical replication {}", index + 1))?;
             }
-            runs.push((seed.to_string(), finish(&mut sim)));
-            progress.progress(index + 1);
+            Ok((seed.to_string(), finish(&mut sim)))
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let execution = progress.execution();
+            if seeds.len() > 1 && execution.is_parallel() {
+                return execution.run(seeds, &progress, replicate);
+            }
         }
-        Ok(runs)
+        seeds
+            .iter()
+            .enumerate()
+            .map(|entry| {
+                let result = replicate(entry)?;
+                progress.progress(entry.0 + 1);
+                ensure!(!progress.cancelled(), "physical experiment cancelled");
+                Ok(result)
+            })
+            .collect()
     }
 }
 

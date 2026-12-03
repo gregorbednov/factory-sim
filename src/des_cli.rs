@@ -226,11 +226,12 @@ pub fn observe(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
 ) -> Result<()> {
     let scene = read(project)?;
     let script = script.map(read).transpose()?;
-    let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, execution)?;
     write_new(output, &serde_json::to_string_pretty(&observations)?)?;
     let (completed, unfinished) = observations.counts(None);
     println!(
@@ -245,12 +246,13 @@ pub fn trace_transfers(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
     events: Option<&Path>,
 ) -> Result<()> {
     let scene = read(project)?;
     let script = script.map(read).transpose()?;
-    let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, execution)?;
     anyhow::ensure!(
         events != Some(output),
         "transfer report and event log need different output paths"
@@ -278,13 +280,20 @@ pub fn replay_assignment(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
 ) -> Result<()> {
     let assignment = exchange::Assignment::parse(&read(assignment)?)?;
     let scene = read(project)?;
     let script = script.map(read).transpose()?;
-    let result =
-        experiment::replay_assignment(assignment, &scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let result = experiment::replay_assignment(
+        assignment,
+        &scene,
+        script.as_deref(),
+        ticks,
+        seeds,
+        execution,
+    )?;
     write_new(output, &serde_json::to_string_pretty(&result)?)?;
     for (index, run) in result.replications.iter().enumerate() {
         println!(

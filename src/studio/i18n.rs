@@ -655,6 +655,8 @@ impl Language {
             "Add compatible BOM suggestions" => "Добавить согласованный состав",
             "Apply production settings" => "Применить настройки производства",
             "Graphics quality" => "Качество графики",
+            "Physical replication workers" => "Потоки физических репликаций",
+            "Automatic" => "Автоматически",
             "Performance" => "Производительность",
             "Balanced" => "Баланс",
             "High quality" => "Высокое качество",

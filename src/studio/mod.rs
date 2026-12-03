@@ -89,6 +89,8 @@ struct Settings {
     language: Language,
     #[serde(default)]
     graphics_quality: render::GraphicsQuality,
+    #[serde(default)]
+    replication_workers: Option<std::num::NonZeroUsize>,
 }
 
 fn settings_path() -> Option<PathBuf> {
@@ -1816,8 +1818,14 @@ impl Studio {
                 model_before_ribbon.unwrap_or_else(|| self.model.scenario_text().to_owned());
             let change = egui::CentralPanel::default()
                 .show(ui, |ui| {
-                    self.model
-                        .ui(ui, language, &mut self.project, paused, frame)
+                    self.model.ui(
+                        ui,
+                        language,
+                        &mut self.project,
+                        paused,
+                        frame,
+                        self.settings.replication_workers,
+                    )
                 })
                 .inner;
             match change {
@@ -2070,6 +2078,7 @@ mod localization_tests {
     fn settings_without_language_open_in_russian() {
         let settings: Settings = serde_json::from_str(r#"{"backend":"vulkan"}"#).unwrap();
         assert_eq!(settings.language, Language::Russian);
+        assert!(settings.replication_workers.is_none());
         assert_eq!(settings.backend, Backend::Vulkan);
         assert_eq!(settings.graphics_quality, render::GraphicsQuality::Balanced);
         let english = Settings {
