@@ -153,6 +153,7 @@ fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
         scrap: end_tick.map(|_| false),
     };
     let observations = ObservationFile {
+        robot_evidence: None,
         controllers: Vec::new(),
         version: VERSION,
         scene: "scene".into(),
@@ -166,14 +167,30 @@ fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
             conditions: None,
             failure: None,
             seed: "1".into(),
-            samples: vec![sample(Some(20)), sample(Some(40)), sample(None)],
+            samples: vec![sample(Some(20))],
+        }, Replication {
+            conditions: None,
+            failure: Some(observations::ReplicationFailure {
+                status: observations::FailureStatus::ControllerError,
+                end_tick: 50,
+                error: "PLC scan failed".into(),
+            }),
+            seed: "2".into(),
+            samples: vec![sample(Some(40)), sample(None), Sample {node:"unfinished_only".into(), ..sample(None)}],
         }],
     };
     let mut routed=routed_cut(false)?;
     routed.technology.as_mut().unwrap().nodes[1].equipment=Some("machine".into());
     let review=measurement_review::review(&routed,&observations);
     let machine=&review.machines[0];
-    assert_eq!((machine.completed,machine.unfinished,machine.mean_ms),(2,1,30.));
+    assert_eq!((review.runs, review.failed_runs), (2, 1));
+    assert_eq!((machine.completed,machine.unfinished,machine.mean_ms),(2,1,Some(30.)));
+    let unfinished = &review.machines[1];
+    assert_eq!((unfinished.completed, unfinished.unfinished), (0, 1));
+    let serialized = serde_json::to_value(unfinished)?;
+    for field in ["mean_ms", "min_ms", "max_ms"] {
+        assert_eq!(serialized.get(field), Some(&serde_json::Value::Null));
+    }
     let suggested=&review.targets[machine.suggested.unwrap()];
     let selected=measurement_review::Choice{physical:"machine".into(),node:suggested.node.clone(),operation:suggested.operation.clone(),mode:SampleMode::Mean};
     let updated=measurement_review::apply(&routed,&observations,&[selected],Some("Автоматизация"))?;

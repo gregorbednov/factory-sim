@@ -82,6 +82,8 @@ jobs:
           $installer = Get-Item "dist/Factory-Sim-$env:APP_VERSION-Windows-x64.exe"
           $install = Start-Process $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$folder`"" -PassThru -Wait
           if ($install.ExitCode -ne 0) { exit $install.ExitCode }
+          python scripts/audit-robot-license-materials.py --verify-shipped docs/benchmarks/robot-license-materials.json --installed-root "$folder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $test = Start-Process "$folder/factory-sim.exe" -ArgumentList 'examples' -Wait -PassThru
           if ($test.ExitCode -ne 0) { exit $test.ExitCode }
       - uses: actions/upload-artifact@v4

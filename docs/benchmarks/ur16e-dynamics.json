@@ -1,0 +1,39 @@
+{
+  "pinocchio": "4.1.0",
+  "seed": 20261204,
+  "difference_step_rad": 1e-05,
+  "velocity_difference_step_s": 0.0002,
+  "rate_range_rad_s": [
+    -1,
+    1
+  ],
+  "acceleration_range_rad_s2": [
+    -1,
+    1
+  ],
+  "gravity_m_s2": [
+    0,
+    0,
+    -10
+  ],
+  "models": [
+    {
+      "package": "equipment/experimental/universal-robots-ur16e-1.0.0.equipment.factory",
+      "urdf_sha256": "32f23217f1dcb37a81f62e1183e50891e3dd9881e3eb94de821a9eedb611fa49",
+      "configurations": 65,
+      "max_mass_matrix_entry_error_kg_m2": 8.151097574682353e-10,
+      "max_gravity_error_Nm": 4.860311264565098e-09,
+      "max_velocity_torque_error_Nm": 1.0401936506587717e-07,
+      "max_inverse_dynamics_error_Nm": 1.039842523198331e-07,
+      "max_forward_error_rad_s2": 3.343235157604596e-07,
+      "max_torque_error_Nm_per_unit_tool_wrench": [
+        5.6826210403926325e-11,
+        4.572231482313782e-11,
+        3.8910985544760024e-11,
+        9.873346584754472e-11,
+        6.913614125636514e-11,
+        9.659295585606742e-11
+      ]
+    }
+  ]
+}

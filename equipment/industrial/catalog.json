@@ -5,7 +5,57 @@
     "name": "ABB IRB 120-3/0.58",
     "digest": "c38c16d8d0b1f6c312d791c57a38b54ed7a52a788b8cd9edd44dfeed91649d5e",
     "asset": "industrial/abb-irb120-3-58-1.0.0.equipment.factory",
-    "kind": "model"
+    "archive_sha256": "aa323bfc293b97cb992c789e968deeec3c189af2b1f388c6d97bae150d84cf76",
+    "kind": "model",
+    "passport": {
+      "category": "Kinematic only",
+      "detail": "L2",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/ros-industrial/abb/tree/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb120_support",
+      "validation_sources": {
+        "Manufacturer specifications": "https://library.e.abb.com/public/b11cfa9db47643579c66187c2c755952/3HAC035960%20PS%20IRB%20120-en.pdf#page=13",
+        "CAD mass and inertia calculation": "https://github.com/ros-industrial/abb_experimental/pull/18"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V0",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Reachability": "Nominal wrist center: seven ABB table positions within 0.90 mm; height differs by 20.27 mm at D and 19.73 mm at H",
+        "Collision prediction": "Unverified",
+        "Unloaded joint motion": "Kinematic only",
+        "Contact experiments": "Unavailable",
+        "PLC programming": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable",
+        "Wrist rigid-body dynamics": "Unverified. If the wrist mass lies within the collision mesh hull, the three packaged moments of inertia exceed their geometric upper bounds by factors of 14.6 to 16.2."
+      },
+      "limitation": "CAD masses total 18.146 kg including the base. The cable harness was omitted. Link 6 uses a simplified inertia. All six drive effort limits are zero.",
+      "dynamics_scope": null
+    },
+    "link_inertia_provenance": {
+      "origin": "CadDerived",
+      "method": "Calculated in SolidWorks. The modeled masses exclude the cable harness.",
+      "source": "https://github.com/ros-industrial/abb_experimental/pull/18",
+      "overrides": {
+        "link_6": {
+          "inertia": {
+            "origin": "Assumed",
+            "method": "Simplified tensor substituted for Gazebo stability."
+          }
+        }
+      }
+    },
+    "joint_parameter_origin": "ThirdPartyModel",
+    "model_sha256": "c01effc202815cbde5b8d786113a2e1f74d4030d5a997efd4a0be86c25acd4ad"
   },
   {
     "id": "fanuc-lrmate200id",
@@ -13,7 +63,158 @@
     "name": "FANUC LR Mate 200iD",
     "digest": "75327484f1fcb69eea715ad054115068bbb7b0778e4e83428e88f344d7046749",
     "asset": "industrial/fanuc-lrmate200id-1.0.0.equipment.factory",
-    "kind": "model"
+    "archive_sha256": "0f0f56c2a6c4cf00c9435a9d09134b97b4ec0682475673a613b07d881a58a528",
+    "kind": "model",
+    "passport": {
+      "category": "Archive",
+      "detail": "L2",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/ros-industrial/fanuc/tree/d8f42bd73584b255df87098395512538882caea1/fanuc_lrmate200id_support",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V0",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Reachability": "Nominal geometry",
+        "Collision prediction": "Unverified · 198 intersecting facet pairs on link 2",
+        "Unloaded joint motion": "Kinematic only",
+        "Contact experiments": "Unavailable",
+        "PLC programming": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable"
+      },
+      "limitation": "Link inertias are missing. All six effort limits are zero.",
+      "dynamics_scope": null
+    },
+    "joint_parameter_origin": "ThirdPartyModel",
+    "model_sha256": "39a88db7a40c67eb1459dac96d2f200dc7c39583258221cfac39905bf654aadb"
+  },
+  {
+    "id": "fanuc-lrmate200id",
+    "version": "2.0.0",
+    "name": "FANUC LR Mate 200iD",
+    "digest": "85bca6691b70673024de2e9c051266915fe6228592d74161b6a2a11409cfa664",
+    "asset": "experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+    "archive_sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+    "kind": "model",
+    "passport": {
+      "category": "Main catalog",
+      "catalog_scenarios": [
+        "Reachability",
+        "Position-only inverse kinematics",
+        "Unloaded joint motion",
+        "Joint torques and accelerations",
+        "Tool forces and moments",
+        "Attached tool and part"
+      ],
+      "detail": "L3",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/FANUC-CORPORATION/fanuc_description/tree/fb40c9803a826ba68c7c8e28ba904a25efa7fcd2/fanuc_lrmate_description",
+      "validation_sources": {
+        "Ballbar measurements for this model (figure 3); hardware comparison pending": "https://doi.org/10.3390/app11041777",
+        "Manufacturer specifications": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Reachability": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Position-only inverse kinematics": "V2 · 11/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Collision prediction": "Nonadjacent mesh surfaces intersect in 57 of 257 sampled poses. Both Coal and CGAL found intersections at all 64 combinations of joint limits. Hardware collision prediction is unverified.",
+        "Unloaded joint motion": "V2 · Compared with Pinocchio at 0–80 ms",
+        "Unloaded round-trip cycle": "1 to 0.5 ms: simulated cycle changed from 1.052 to 1.000 s (4.94%, limit 1%). Largest peak torque change: 0.154% (limit 5%).",
+        "Controlled motion convergence": "1 to 0.5 ms: settling time changed 6.82% (limit 1%), peak torque at most 0.155% (limit 5%)",
+        "Joint torques and accelerations": "V2 · 65 unloaded states, joint speeds up to 1 rad/s and accelerations up to 1 rad/s²",
+        "Tool forces and moments": "V2 · Six unit loads at tool0 in 65 configurations",
+        "Static wrist load": "6 kg at 250 mm along the flange axis: J5 load inertia at home is 0.6598 kg·m² (limit 0.47). Static load moments were compared with Pinocchio in 13 poses.",
+        "Moving payload torque": "2 kg eccentric load, 2 s trajectory, 41 samples. Maximum difference from Pinocchio across six joints: 4.59 µN·m.",
+        "Attached tool and part": "V2 · Three fixed load assemblies, initial acceleration and position at 40 ms",
+        "Passive mechanical energy": "Step convergence checked from 2 to 0.25 ms at 20, 40 and 80 ms",
+        "Contact experiments": "Unverified",
+        "PLC programming": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable",
+        "Passive motion at the J3 stop": "During simulated free fall, J5 exceeded its URDF speed limit by 4.25 to 17.77 rad/s on the first tick constrained by the J3 stop (four integration steps)."
+      },
+      "unloaded_round_trip_convergence": {
+        "coarse_step_us": 1000,
+        "fine_step_us": 500,
+        "coarse_cycle_us": 1052000,
+        "fine_cycle_us": 1000000,
+        "cycle_limit_fraction": 0.01,
+        "cycle_pass": false
+      },
+      "limitation": "Drive effort limits come from the manufacturer model. Hardware torque curves are unknown.",
+      "dynamics_scope": "Unloaded arm from rest in the nominal pose, constant effort, 0–80 ms"
+    },
+    "link_inertia_provenance": {
+      "origin": "ManufacturerModel",
+      "method": "Nominal link parameters in the published robot description.",
+      "source": "https://github.com/FANUC-CORPORATION/fanuc_description/tree/fb40c9803a826ba68c7c8e28ba904a25efa7fcd2/fanuc_lrmate_description"
+    },
+    "joint_parameter_origin": "ManufacturerModel",
+    "model_sha256": "1b039afac469272184b3b83ef03a7e39d44adf791cf2048d1fffb7c93b845ded",
+    "payload_rating": {
+      "max_mass_kg": 7,
+      "configuration_dependent_wrist_limits": {
+        "J4": {
+          "maximum_load_moment_nm": 16.6,
+          "maximum_kg_m2": 0.47
+        },
+        "J5": {
+          "maximum_load_moment_nm": 16.6,
+          "maximum_kg_m2": 0.47
+        }
+      },
+      "wrist_axis_inertia": {
+        "joint": "J6",
+        "maximum_kg_m2": 0.15,
+        "maximum_load_moment_nm": 9.4,
+        "axis_through_frame_origin": {
+          "J6_link": [
+            1,
+            0,
+            0
+          ],
+          "flange": [
+            1,
+            0,
+            0
+          ],
+          "tool0": [
+            1,
+            0,
+            0
+          ],
+          "fanuc_flange": [
+            0,
+            0,
+            1
+          ]
+        }
+      },
+      "source": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1"
+    }
   },
   {
     "id": "kuka-kr6r900sixx",
@@ -21,7 +222,47 @@
     "name": "KUKA KR 6 R900 sixx",
     "digest": "cdf66467793c919f129fb6d2627b92dbd7fe077ccd0a03e3f33af77fbc28ced0",
     "asset": "industrial/kuka-kr6r900sixx-1.0.0.equipment.factory",
-    "kind": "model"
+    "local_import_only": true,
+    "archive_sha256": "5fd259322bea51c9bfd33b0dba5a9e92594a4bb8bcbacb7de6b16fdc1c5c6302",
+    "kind": "model",
+    "passport": {
+      "category": "Kinematic only",
+      "detail": "L2",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/ros-industrial/kuka_experimental/tree/8d9292b04a22628b1b78d989e2ddd3abb913bf92/kuka_kr6_support",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000205456_en.pdf#page=1",
+        "Flange sensor measurements": "https://zenodo.org/records/11078469",
+        "Package license declaration": "https://github.com/ros-industrial/kuka_experimental/blob/8d9292b04a22628b1b78d989e2ddd3abb913bf92/kuka_kr6_support/package.xml",
+        "Repository license text": "https://github.com/ros-industrial/kuka_experimental/blob/8d9292b04a22628b1b78d989e2ddd3abb913bf92/LICENSE",
+        "Upstream zero pose": "https://github.com/ros-industrial/kuka_experimental/pull/52"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V0",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Reachability": "Nominal geometry",
+        "Collision prediction": "Unverified · 4161 intersecting facet pairs on links 2 and 4",
+        "Unloaded joint motion": "Kinematic only",
+        "Contact experiments": "Unavailable",
+        "PLC programming": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable"
+      },
+      "limitation": "Link inertias are missing. All six effort limits are zero. The upstream package declares BSD while its bundled repository license says Apache-2.0. The terms for these meshes remain unresolved.",
+      "dynamics_scope": null
+    },
+    "joint_parameter_origin": "ThirdPartyModel",
+    "model_sha256": "98c890461f7be07e61d2b86ef2f3af05e3102e6e21fee7e30d94c97de62220f3"
   },
   {
     "id": "universal-robots-ur5e-cell",
@@ -29,7 +270,146 @@
     "name": "UR5e — обработка заготовки",
     "digest": "867772f3e806aa501c60da7a3a36089b3cf1d55a03b38d4e1124da1a23750331",
     "asset": "robotics/ur5e-cell.factory",
-    "kind": "robot_cell"
+    "archive_sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+    "kind": "robot_cell",
+    "passport": {
+      "category": "Experimental",
+      "detail": "L4",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/prod-usr-man/complianceUR5e/H_g5_sections/appendix_g5/tech_spec_sheet.htm",
+        "UR5e transfer measurements": "https://zenodo.org/records/5849300"
+      },
+      "controller": "Factory Sim joint controller and Nautilus PLC",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Controller torque targets": "Bare arm versus RTDE targets in one transfer: shoulder and elbow RMS errors of 5.54 and 4.88 Nm",
+        "Reference cell gripper": "Spring-damper grip with free part rotation. The 0.1 kg blank completed the cycle at a 20 N limit; capture failed at 0.5 N and retention failed at 1.01 N.",
+        "Reference cell trajectory": "At a 6 ms robot scan, refining the physics step from 0.5 to 0.25 ms shifted release by 30 ms. Peak sampled part-position difference was 10.40 mm at 3.18 s (60 ms samples).",
+        "UR5e reference cell cycle": "Simulated transfer with ideal joint velocities: 4.190 s at 1, 0.5 and 0.25 ms with a 5 ms robot scan",
+        "Recorded arm supply power": "Held-out transfer: 917.79 J measured, 926.36 J estimated from controller torque, current and speed targets",
+        "Controller-reported TCP velocity": "Held-out transfer, 2250 samples. RMS difference from controller TCP velocity: 0.288 mm/s linear with fixed tool alignment and 0.001194 rad/s angular.",
+        "Controller-reported TCP pose": "Held-out UR5e RTDE trace, 2250 samples: RMS 1.472 mm nominal, 0.358 mm after fixed tool alignment",
+        "Reachability": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Position-only inverse kinematics": "V2 · 12/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Collision prediction": "Nonadjacent mesh surfaces intersect in 94 of 257 sampled poses. Both Coal and CGAL found intersections at all 64 combinations of joint limits. Hardware collision prediction is unverified.",
+        "Unloaded joint motion": "V2 · Compared with Pinocchio at 0–80 ms",
+        "Unloaded round-trip cycle": "1 to 0.5 ms: simulated cycle changed from 1.052 to 1.000 s (4.94%, limit 1%). Largest peak torque change: 0.160% (limit 5%).",
+        "Controlled motion convergence": "1 to 0.5 ms: settling time changed 6.46% (limit 1%), peak torque at most 0.165% (limit 5%)",
+        "Joint torques and accelerations": "V2 · 65 unloaded states, joint speeds up to 1 rad/s and accelerations up to 1 rad/s²",
+        "Tool forces and moments": "V2 · Six unit loads at tool0 in 65 configurations",
+        "Attached tool and part": "V2 · Three fixed load assemblies, initial acceleration and position at 40 ms",
+        "Passive mechanical energy": "Step convergence checked from 2 to 0.25 ms at 20, 40 and 80 ms",
+        "Contact experiments": "Experimental",
+        "PLC programming": "Supported",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable"
+      },
+      "unloaded_round_trip_convergence": {
+        "coarse_step_us": 1000,
+        "fine_step_us": 500,
+        "coarse_cycle_us": 1052000,
+        "fine_cycle_us": 1000000,
+        "cycle_limit_fraction": 0.01,
+        "cycle_pass": false
+      },
+      "limitation": "The base mass is uncertain. Its inertia is calculated as a solid cylinder. The reference cell gripper and its force limit have no hardware calibration.",
+      "dynamics_scope": "Unloaded arm from rest in the nominal pose, constant effort, 0–80 ms"
+    },
+    "link_inertia_provenance": {
+      "origin": "ManufacturerModel",
+      "method": "Nominal link parameters in the published robot description.",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+      "overrides": {
+        "base_link_inertia": {
+          "mass": {
+            "origin": "ManufacturerModel",
+            "method": "The upstream source questions the nominal 4 kg base mass."
+          },
+          "inertia": {
+            "origin": "Assumed",
+            "method": "Calculated for a solid cylinder using the nominal base mass and radius."
+          }
+        }
+      }
+    },
+    "joint_parameter_origin": "ManufacturerModel",
+    "model_sha256": "6868fa63b976dc2ac7ce7acfdebc74ecb2ae094137de3363bfe10dd52ab03399",
+    "payload_rating": {
+      "max_mass_kg": 5,
+      "radial_load_diagram": {
+        "flange_center_frames": [
+          "flange",
+          "tool0",
+          "wrist_3_link"
+        ],
+        "offset_m_mass_kg": [
+          [
+            0,
+            5
+          ],
+          [
+            0.35,
+            5
+          ],
+          [
+            0.375,
+            4.74
+          ],
+          [
+            0.4,
+            4.5
+          ],
+          [
+            0.425,
+            4.28
+          ],
+          [
+            0.45,
+            4.08
+          ],
+          [
+            0.475,
+            3.91
+          ],
+          [
+            0.5,
+            3.74
+          ],
+          [
+            0.525,
+            3.59
+          ],
+          [
+            0.55,
+            3.46
+          ],
+          [
+            0.575,
+            3.32
+          ],
+          [
+            0.6,
+            3.2
+          ]
+        ],
+        "reading_margin_kg": 0.03,
+        "source": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/GeneratedImages/PDFs/UR5Simple_1.png",
+        "source_sha256": "ab8644b19ffec0e45b283449ad84dfbe76f713a8afe5b96fe69fa50ad26f642c"
+      },
+      "source": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/prod-usr-man/complianceUR5e/H_g5_sections/appendix_g5/tech_spec_sheet.htm"
+    }
   },
   {
     "id": "yaskawa-motoman-gp7",
@@ -37,6 +417,353 @@
     "name": "Yaskawa Motoman GP7",
     "digest": "aafe8c788972ee6213dd7fc00a27954919d918abe8b719663046be0628840aca",
     "asset": "industrial/yaskawa-motoman-gp7-1.0.0.equipment.factory",
-    "kind": "model"
+    "archive_sha256": "829ee30dfbc48ca501956302f48187d4c4d472f5ca2b6ed994a6d6123e71d472",
+    "kind": "model",
+    "passport": {
+      "category": "Kinematic only",
+      "detail": "L2",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/ros-industrial/motoman/tree/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp7_support",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.yaskawa.eu.com/Global%20Assets/Downloads/Brochures_Catalogues/Robotics/MOTOMAN_Robots/GP-Series/Flyer_Robot_GP7_E_10.2021.pdf#page=2"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Nominal link and tool poses": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Position-only inverse kinematics": "V2 · 12/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Reachability": "Point P matches drawing-based kinematics in 250 poses. Radial reach 926.814 mm and maximum height 1216.814 mm. Self-collision and tilted mounting remain unverified.",
+        "Collision prediction": "Unverified",
+        "Unloaded joint motion": "Kinematic only",
+        "Contact experiments": "Unavailable",
+        "PLC programming": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable"
+      },
+      "limitation": "Package lacks link inertias. The published GP7 segment 6 tensor (Mlinarič 2024, table 3.3) is physically invalid. Drive torque ratings remain unverified.",
+      "dynamics_scope": null
+    },
+    "joint_parameter_origin": "ThirdPartyModel",
+    "model_sha256": "ee753a35e10856f0e8353989262e94423e579e1c33ea1bf31412489b32ae4253"
+  },
+  {
+    "id": "kuka-kr6-r900-2",
+    "version": "1.0.0",
+    "name": "KUKA KR 6 R900-2",
+    "digest": "b2aee0ceb4734cfeacdd2ec8c606ababf81e7a6beaa923d9b73d77f3e6c7b7be",
+    "asset": "experimental/kuka-kr6-r900-2-1.0.0.equipment.factory",
+    "archive_sha256": "9db3937a542dedeafa78b639df4f8036a758f3dd8019471dad6bb4275faa992c",
+    "kind": "model",
+    "passport": {
+      "category": "Experimental",
+      "detail": "L3",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/kuka-ros/kuka_robot_descriptions/tree/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/kuka_agilus_support",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000290001_en.pdf?hash=1F3BBC12C57FADF59BCB037AD19E3B69&rev=30f1dd3a8f5d4e09a45de3fc24613cd9"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Reachability": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Position-only inverse kinematics": "V2 · 11/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Collision prediction": "Unverified · 876 intersecting facet pairs on the base and links 1, 2 and 4",
+        "Unloaded joint motion": "V2 · Initial acceleration compared with Pinocchio",
+        "Attached tool and part": "V2 · Three fixed load assemblies, initial acceleration and position at 40 ms",
+        "Contact experiments": "Unavailable",
+        "PLC programming": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable",
+        "Joint torques and accelerations": "V2 · 65 unloaded states, joint speeds up to 1 rad/s and accelerations up to 1 rad/s²",
+        "Tool forces and moments": "V2 · Six unit loads at tool0 in 65 configurations"
+      },
+      "limitation": "Rated payload is 6 kg. Loads above 6 kg up to 6.7 kg require reduced load-center distances, favorable supplementary loads and individual verification with KUKA. Drive torque curves, gearbox ratios and the complete load envelope are unverified.",
+      "dynamics_scope": "Unloaded from rest in the nominal pose, first 1 ms"
+    },
+    "link_inertia_provenance": {
+      "origin": "ManufacturerModel",
+      "method": "Nominal link parameters in the published robot description.",
+      "source": "https://github.com/kuka-ros/kuka_robot_descriptions/tree/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/kuka_agilus_support"
+    },
+    "joint_parameter_origin": "ManufacturerModel",
+    "model_sha256": "4d2bb9e7dd64dd9219e3c7d9d13dfaad5c1d865b6ec55df39acc22406f3c5a4b",
+    "payload_rating": {
+      "max_mass_kg": 6.7,
+      "rated_payload": {
+        "mass_kg": 6,
+        "above_rating_conditions": "Reduced load-center distances and favorable supplementary loads. Verify the specific load case with KUKA."
+      },
+      "source": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000290001_en.pdf?hash=1F3BBC12C57FADF59BCB037AD19E3B69&rev=30f1dd3a8f5d4e09a45de3fc24613cd9"
+    }
+  },
+  {
+    "id": "fanuc-lrmate200id7l",
+    "version": "1.0.0",
+    "name": "FANUC LR Mate 200iD/7L",
+    "digest": "940fd82a5fb6034245a47c3a73e639d0880ea519205fec0ef5dbf20bee67753e",
+    "asset": "experimental/fanuc-lrmate200id7l-1.0.0.equipment.factory",
+    "archive_sha256": "0aa54c50d3c5623cae0760ec2caec2a8471e28e290f1ce55875b204eafee647a",
+    "kind": "model",
+    "passport": {
+      "category": "Experimental",
+      "detail": "L3",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/FANUC-CORPORATION/fanuc_description/tree/fb40c9803a826ba68c7c8e28ba904a25efa7fcd2/fanuc_lrmate_description",
+      "validation_sources": {
+        "Ballbar measurements for this model (figure 4); hardware comparison pending": "https://doi.org/10.3390/app11041777",
+        "Manufacturer specifications": "https://www.fanucamerica.com/docs/default-source/robotics-files/lr-mate/lr-mate-200id-7l-data-sheet.pdf#page=1"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Joint torques and accelerations": "V2 · 65 unloaded states, joint speeds up to 1 rad/s and accelerations up to 1 rad/s²",
+        "Tool forces and moments": "V2 · Six unit loads at tool0 in 65 configurations",
+        "Nominal link and tool poses": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Position-only inverse kinematics": "V2 · 11/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Reachability": "Unverified",
+        "Collision prediction": "Unverified",
+        "Unloaded joint motion": "Unverified",
+        "Static wrist load": "6 kg at 250 mm along the flange axis: J5 load inertia at home is 0.6598 kg·m² (limit 0.47). Static load moments were compared with Pinocchio in 13 poses.",
+        "Moving payload torque": "2 kg eccentric load, 2 s trajectory, 41 samples. Maximum difference from Pinocchio across six joints: 5.43 µN·m.",
+        "Attached tool and part": "V2 · Three fixed load assemblies, initial acceleration and position at 40 ms",
+        "Contact experiments": "Unverified",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable"
+      },
+      "limitation": "The J3 interval in the manufacturer URDF spans 283 degrees. The data sheet lists 430 degrees. Hardware drive limits and the loaded workspace are unverified.",
+      "dynamics_scope": null
+    },
+    "link_inertia_provenance": {
+      "origin": "ManufacturerModel",
+      "method": "Nominal link parameters in the published robot description.",
+      "source": "https://github.com/FANUC-CORPORATION/fanuc_description/tree/fb40c9803a826ba68c7c8e28ba904a25efa7fcd2/fanuc_lrmate_description"
+    },
+    "joint_parameter_origin": "ManufacturerModel",
+    "model_sha256": "3696386f5362c53ebdd43f91c1197ca6f67ac7a8cdf07ce9a1acd15a3c981651",
+    "payload_rating": {
+      "max_mass_kg": 7,
+      "source": "https://www.fanucamerica.com/docs/default-source/robotics-files/lr-mate/lr-mate-200id-7l-data-sheet.pdf#page=1",
+      "configuration_dependent_wrist_limits": {
+        "J4": {
+          "maximum_load_moment_nm": 16.6,
+          "maximum_kg_m2": 0.47
+        },
+        "J5": {
+          "maximum_load_moment_nm": 16.6,
+          "maximum_kg_m2": 0.47
+        }
+      },
+      "wrist_axis_inertia": {
+        "joint": "J6",
+        "maximum_kg_m2": 0.15,
+        "maximum_load_moment_nm": 9.4,
+        "axis_through_frame_origin": {
+          "J6_link": [
+            -1,
+            0,
+            0
+          ],
+          "flange": [
+            -1,
+            0,
+            0
+          ],
+          "tool0": [
+            -1,
+            0,
+            0
+          ],
+          "fanuc_flange": [
+            0,
+            0,
+            -1
+          ]
+        }
+      }
+    }
+  },
+  {
+    "id": "universal-robots-ur16e",
+    "version": "1.0.0",
+    "name": "Universal Robots UR16e",
+    "digest": "43dafcdcd4a7065a8ee83d1f4df4e86507dcbd9e0e0d748d35344b2f61fc90eb",
+    "asset": "experimental/universal-robots-ur16e-1.0.0.equipment.factory",
+    "archive_sha256": "36c738da50580dd117cfacc44a2cb0812e5c337bcba661cd4295b3a544ee65e9",
+    "kind": "model",
+    "passport": {
+      "category": "Experimental",
+      "detail": "L3",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.universal-robots.com/manuals/EN/TechSheets/UR16e_techsheet_pdf_online/UR16e_techsheet_en.pdf",
+        "Manufacturer payload diagram (SW5.19)": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/prod-usr-man/complianceUR16e/H_g5_sections/mechanical_interface_g5/maximum_payload_en_16e.htm",
+        "Manufacturer dynamics table": "https://www.universal-robots.com/articles/ur/application-installation/dh-parameters-for-calculations-of-kinematics-and-dynamics/"
+      },
+      "controller": "Factory Sim",
+      "validation": {
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Rigid-body dynamics": "V0",
+        "Drives": "V0",
+        "Contacts": "V0",
+        "Payload": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Energy consumption": "V0"
+      },
+      "scenarios": {
+        "Joint torques and accelerations": "V2 · 65 unloaded states, joint speeds up to 1 rad/s and accelerations up to 1 rad/s²",
+        "Tool forces and moments": "V2 · Six unit loads at tool0 in 65 configurations",
+        "Nominal link and tool poses": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Position-only inverse kinematics": "V2 · 12/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Reachability": "V2 · Tool pose and six link centers of mass compared with manufacturer DH parameters in 1013 nominal configurations",
+        "Collision prediction": "Unverified",
+        "Unloaded joint motion": "V2 · Initial acceleration compared with Pinocchio",
+        "Rated payload at flange offset": "SW5.19 diagram for combined tool and part mass, 0–800 mm. Load-dependent controller accelerations and extended tool-down operation are unverified.",
+        "Attached tool and part": "V2 · Three fixed load assemblies, initial acceleration and position at 40 ms",
+        "Contact experiments": "Unverified",
+        "Hardware cycle time": "Unverified",
+        "Energy consumption": "Unavailable"
+      },
+      "limitation": "The nominal model totals 31.26 kg. The data sheet specifies 33.1 kg with cable. The base mass is uncertain and the elbow is limited to ±180° in the model.",
+      "dynamics_scope": "Unloaded from rest in the nominal pose, first 1 ms"
+    },
+    "link_inertia_provenance": {
+      "origin": "ManufacturerModel",
+      "method": "Nominal link parameters in the published robot description.",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+      "overrides": {
+        "base_link_inertia": {
+          "mass": {
+            "origin": "ManufacturerModel",
+            "method": "The upstream source questions the nominal 4 kg base mass."
+          },
+          "inertia": {
+            "origin": "Assumed",
+            "method": "Calculated for a solid cylinder using the nominal base mass and radius."
+          }
+        }
+      }
+    },
+    "joint_parameter_origin": "ManufacturerModel",
+    "model_sha256": "a77eaa7821271c0f595e36ca8a13da0fd588ea52cbcbccc38affea3a5c0513c9",
+    "payload_rating": {
+      "max_mass_kg": 16,
+      "radial_load_diagram": {
+        "flange_center_frames": [
+          "flange",
+          "tool0"
+        ],
+        "offset_m_mass_kg": [
+          [
+            0,
+            16
+          ],
+          [
+            0.1,
+            16
+          ],
+          [
+            0.12,
+            16
+          ],
+          [
+            0.15,
+            15.58
+          ],
+          [
+            0.175,
+            14.4
+          ],
+          [
+            0.2,
+            13.27
+          ],
+          [
+            0.25,
+            11.49
+          ],
+          [
+            0.3,
+            10.14
+          ],
+          [
+            0.35,
+            9.04
+          ],
+          [
+            0.4,
+            8.17
+          ],
+          [
+            0.45,
+            7.45
+          ],
+          [
+            0.5,
+            6.85
+          ],
+          [
+            0.55,
+            6.35
+          ],
+          [
+            0.6,
+            5.91
+          ],
+          [
+            0.65,
+            5.53
+          ],
+          [
+            0.7,
+            5.19
+          ],
+          [
+            0.75,
+            4.9
+          ],
+          [
+            0.8,
+            4.62
+          ]
+        ],
+        "reading_margin_kg": 0.1,
+        "source": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/GeneratedImages/PDFs/UR16Simple_1.png",
+        "source_sha256": "b70badf0a6dc3c3efa5f5032c671b0cd7e56b780481218fef94c13daab928792"
+      },
+      "source": "https://www.universal-robots.com/manuals/EN/TechSheets/UR16e_techsheet_pdf_online/UR16e_techsheet_en.pdf"
+    }
   }
 ]

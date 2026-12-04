@@ -66,6 +66,7 @@ def run():
     fixture = gz.TestFixture(load["world"])
     links, joints = {}, {}
     velocities = {}
+    efforts = {}
     tick = 0
     final_tick = 0
     state = None
@@ -86,11 +87,14 @@ def run():
                 if not joint.valid(ecm):
                     raise ValueError(f"missing Gazebo joint {name}")
                 joint.enable_position_check(ecm)
+                joint.enable_velocity_check(ecm)
                 joints[name] = joint
         if cell:
-            cell.advance(ecm, closed, info.dt.total_seconds())
+            cell.advance(ecm, closed, info.dt.total_seconds(), info.iterations)
         for name, velocity in velocities.items():
             joints[name].set_velocity(ecm, [velocity])
+        for name, effort in efforts.items():
+            joints[name].set_force(ecm, [effort])
 
     def post(info, ecm):
         nonlocal state
@@ -109,6 +113,7 @@ def run():
             "time_ns": round(info.sim_time.total_seconds() * 1e9),
             "bodies": bodies,
             "joints": {name: j.position(ecm)[0] for name, j in joints.items()},
+            "joint_velocities": {name: j.velocity(ecm)[0] for name, j in joints.items()},
         }
 
         if cell:
@@ -137,9 +142,12 @@ def run():
     for line in sys.stdin:
         request = json.loads(line)
         count, velocities = request["ticks"], request["velocities"]
+        efforts = request.get("efforts", {})
+        if efforts and velocities:
+            raise ValueError("joint velocity and effort modes are mutually exclusive")
         closed = request.get("gripper_closed", False)
         if not 1 <= count <= 1_000_000 or not all(
-            math.isfinite(v) for v in velocities.values()
+            math.isfinite(v) for v in (*velocities.values(), *efforts.values())
         ):
             raise ValueError("invalid step request")
         final_tick = tick + count

@@ -28,17 +28,17 @@ mod tests {
 
     #[test]
     fn distributed_models_have_renderable_collision_meshes() -> Result<()> {
-        let mut paths = vec![std::path::PathBuf::from(
-            "examples/robotics/ur5e-cell.factory",
-        )];
-        for entry in std::fs::read_dir("equipment/industrial")? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|e| e == "factory") {
-                paths.push(path);
+        let entries: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../equipment/industrial/catalog.json"
+        ))?;
+        assert!(!entries.is_empty());
+        for entry in entries {
+            if entry["local_import_only"].as_bool() == Some(true) {
+                continue;
             }
-        }
-        assert_eq!(paths.len(), 5);
-        for path in paths {
+            let asset = std::path::Path::new(entry["asset"].as_str().context("catalog asset")?);
+            let root = if asset.starts_with("robotics") { "examples" } else { "equipment" };
+            let path = std::path::Path::new(root).join(asset);
             let arm = Geometry::stand_arm(&path).with_context(|| path.display().to_string())?;
             let kin = arm.kin()?;
             let (poses, tcp) = kin.poses(&kin.home())?;
@@ -89,6 +89,7 @@ impl Geometry {
                 let bytes = doc
                     .resources
                     .get(&filename)
+                    .or_else(|| filename.strip_prefix("package://").and_then(|p| doc.resources.get(p)))
                     .or_else(|| package_path.and_then(|p| doc.resources.get(p)))
                     .with_context(|| format!("collision mesh missing: {filename}"))?;
                 anyhow::ensure!(
@@ -175,6 +176,7 @@ impl Geometry {
             let file = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
             if file.starts_with("license")
                 || file.starts_with("copying")
+                || file == "notice"
                 || file == "factory-equipment.json"
             {
                 arm.notices

@@ -8,6 +8,8 @@ use super::{Scenario, VERSION};
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ObservationFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub robot_evidence: Option<crate::project::robot_evidence::RobotEvidence>,
     pub version: u32,
     pub engine_version: String,
     pub scene: String,
@@ -151,6 +153,12 @@ impl ObservationFile {
                 && self.commands_sha256.as_deref().is_none_or(valid_hash),
             "invalid experiment input fingerprint"
         );
+        if let Some(evidence) = &self.robot_evidence {
+            ensure!(evidence.model_sha256 == self.scene_sha256
+                    && evidence.integration_step_ns.checked_mul(u64::from(self.ticks_per_second)) == Some(1_000_000_000)
+                    && evidence.controller_period_ticks > 0,
+                    "robot evidence does not match observation model or clock");
+        }
         let mut ids = std::collections::BTreeSet::new();
         for c in &self.controllers {
             ensure!(
