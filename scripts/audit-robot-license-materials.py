@@ -84,7 +84,7 @@ def audit(row):
 
 
 if __name__ == "__main__":
-    catalog = json.loads((ROOT / "equipment/industrial/catalog.json").read_text())
+    catalog = json.loads((ROOT / "equipment/industrial/catalog.json").read_text(encoding="utf-8"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-shipped", type=Path, metavar="REPORT",
                         help="verify the shipped packages against an existing audit without network access")
@@ -93,7 +93,7 @@ if __name__ == "__main__":
     if args.installed_root and not args.verify_shipped:
         parser.error("--installed-root requires --verify-shipped")
     if args.verify_shipped:
-        count = verify_shipped(catalog, json.loads(args.verify_shipped.read_text()), args.installed_root)
+        count = verify_shipped(catalog, json.loads(args.verify_shipped.read_text(encoding="utf-8")), args.installed_root)
         print(f"Verified {count} embedded resources and their package hashes against the recorded audit")
     else:
         print(json.dumps({row["asset"]: audit(row) for row in catalog}, indent=2))
