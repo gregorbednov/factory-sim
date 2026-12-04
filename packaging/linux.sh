@@ -9,7 +9,14 @@ app="$work/FactorySim.AppDir"
 mkdir -p "$app/usr/bin"
 install -m 755 "$binary" "$app/usr/bin/factory-sim"
 mkdir -p "$app/usr/share/factory-sim"
-cp -R equipment/industrial examples/robotics "$app/usr/share/factory-sim/"
+mkdir -p "$app/usr/share/factory-sim/industrial"
+# The upstream license for the KR 6 R900 sixx meshes is unresolved.
+for asset in equipment/industrial/*; do
+    [[ ${asset##*/} == kuka-kr6r900sixx-1.0.0.equipment.factory ]] && continue
+    cp -R "$asset" "$app/usr/share/factory-sim/industrial/"
+done
+cp -R equipment/experimental examples/robotics "$app/usr/share/factory-sim/"
+python3 scripts/audit-robot-license-materials.py --verify-shipped docs/benchmarks/robot-license-materials.json --installed-root "$app/usr/share/factory-sim"
 # Optional embedded-controller distribution. The adapter build produces the license tree beside the library.
 if [[ -n "${3:-}" ]]; then
     library="$3"

@@ -1,5 +1,6 @@
 pub mod media;
 pub mod replay;
+pub mod robot_evidence;
 pub mod stand_robot;
 use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
@@ -178,12 +179,34 @@ pub struct Part {
     pub kind: PartKind,
 }
 
+/// Parameters of the abstract moving surface in the native scene.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BeltSurface {
+    pub acceleration_m_s2: f32,
+    pub friction: f32,
+}
+
+impl Default for BeltSurface {
+    fn default() -> Self {
+        Self { acceleration_m_s2: 4.0, friction: 1.2 }
+    }
+}
+
+impl BeltSurface {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PartKind {
     Conveyor {
         size: [f32; 3],
         speed: f32,
+        #[serde(default, skip_serializing_if = "BeltSurface::is_default")]
+        surface: BeltSurface,
     },
     Pusher {
         stroke: f32,
@@ -2304,7 +2327,10 @@ impl Project {
                     .all(|v| v.is_finite() && *v > 0.0 && *v <= 1000.0)
             };
             let ok = match part.kind {
-                PartKind::Conveyor { size, speed } => positive(&size) && positive(&[speed]),
+                PartKind::Conveyor { size, speed, surface } => {
+                    positive(&size) && positive(&[speed, surface.acceleration_m_s2])
+                        && surface.friction.is_finite() && surface.friction >= 0.0
+                }
                 PartKind::Pusher { stroke, speed } => positive(&[stroke, speed]),
                 PartKind::Sensor { range } => positive(&[range]),
                 PartKind::Emitter {

@@ -1,0 +1,118 @@
+{
+  "model_sha256": "6868fa63b976dc2ac7ce7acfdebc74ecb2ae094137de3363bfe10dd52ab03399",
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "step_ns": 1000000,
+  "cases": [
+    {
+      "max_force_n": 20.0,
+      "completed": true,
+      "overloads": [],
+      "grasp_events": [
+        {
+          "held": "blank",
+          "positions": {
+            "blank": [
+              0.8172000001599963,
+              0.3329,
+              0.062799999900001
+            ]
+          },
+          "previous": null,
+          "tick": 25
+        },
+        {
+          "held": null,
+          "positions": {
+            "blank": [
+              0.666409441034045,
+              0.5813662977309707,
+              0.08037090809868398
+            ]
+          },
+          "previous": "blank",
+          "tick": 1985
+        },
+        {
+          "held": "blank",
+          "positions": {
+            "blank": [
+              0.6664083279562448,
+              0.5813659117360938,
+              0.06426915535730604
+            ]
+          },
+          "previous": null,
+          "tick": 2155
+        },
+        {
+          "held": null,
+          "positions": {
+            "blank": [
+              0.44212853636085586,
+              0.7659056116022962,
+              0.08037532080791969
+            ]
+          },
+          "previous": "blank",
+          "tick": 4080
+        }
+      ],
+      "final_tick": 4190
+    },
+    {
+      "max_force_n": 0.5,
+      "completed": false,
+      "overloads": [
+        {
+          "tick": 21,
+          "workpiece": "blank",
+          "phase": "capture",
+          "required_force_n": 1.0,
+          "max_force_n": 0.5
+        }
+      ],
+      "grasp_events": [],
+      "final_tick": 1000
+    },
+    {
+      "max_force_n": 1.01,
+      "completed": false,
+      "overloads": [
+        {
+          "tick": 53,
+          "workpiece": "blank",
+          "phase": "retention",
+          "required_force_n": 1.0322358223269787,
+          "max_force_n": 1.01
+        }
+      ],
+      "grasp_events": [
+        {
+          "held": "blank",
+          "positions": {
+            "blank": [
+              0.8172000001599963,
+              0.3329,
+              0.062799999900001
+            ]
+          },
+          "previous": null,
+          "tick": 25
+        },
+        {
+          "held": null,
+          "positions": {
+            "blank": [
+              0.8172012035044761,
+              0.3329,
+              0.06279999688047329
+            ]
+          },
+          "previous": "blank",
+          "tick": 55
+        }
+      ],
+      "final_tick": 1000
+    }
+  ]
+}

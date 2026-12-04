@@ -1,0 +1,108 @@
+{
+  "revision": "5ddbc41ce8726fd680bcc19562d78bcabfbdf96d",
+  "upstream_verification_table": "https://github.com/kuka-ros/kuka_robot_descriptions/blob/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/README.md",
+  "models": {
+    "kr4_r600": {
+      "source": "https://github.com/kuka-ros/kuka_robot_descriptions/blob/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/kuka_agilus_support/urdf/kr4_r600_macro.xacro",
+      "sha256": "60935f919fd25c1e24d8ed7d04b1496bdd12b64d3cbe890db98c562f71268419",
+      "reported_mass_sum_kg": 26.0335,
+      "links_with_mass": 7,
+      "link_issues": {
+        "${prefix}base_link": [],
+        "${prefix}link_1": [],
+        "${prefix}link_2": [],
+        "${prefix}link_3": [],
+        "${prefix}link_4": [],
+        "${prefix}link_5": [],
+        "${prefix}link_6": []
+      },
+      "source_effort": {
+        "${prefix}joint_1": "1.1901599999999999E2",
+        "${prefix}joint_2": "1.058514984E2",
+        "${prefix}joint_3": "5.431496248E1",
+        "${prefix}joint_4": "1.181160928E1",
+        "${prefix}joint_5": "1.232779518E1",
+        "${prefix}joint_6": "6.916321312E0"
+      },
+      "joint_issues": {
+        "${prefix}base_link-base": [],
+        "${prefix}joint_1": [],
+        "${prefix}joint_2": [],
+        "${prefix}joint_3": [],
+        "${prefix}joint_4": [],
+        "${prefix}joint_5": [],
+        "${prefix}joint_6": [],
+        "${prefix}link6-flange": [],
+        "${prefix}link6-tool0": []
+      }
+    },
+    "kr6_r900_2": {
+      "source": "https://github.com/kuka-ros/kuka_robot_descriptions/blob/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/kuka_agilus_support/urdf/kr6_r900_2_macro.xacro",
+      "sha256": "dde077703f020d3784066959cc7ded27c0ed98ac4ddbc75266317f2785de3b74",
+      "reported_mass_sum_kg": 55.15955262,
+      "links_with_mass": 7,
+      "link_issues": {
+        "${prefix}base_link": [],
+        "${prefix}link_1": [],
+        "${prefix}link_2": [],
+        "${prefix}link_3": [],
+        "${prefix}link_4": [],
+        "${prefix}link_5": [],
+        "${prefix}link_6": []
+      },
+      "source_effort": {
+        "${prefix}joint_1": "3.3480000000000007E2",
+        "${prefix}joint_2": "2.6065652967616722E2",
+        "${prefix}joint_3": "1.3782737531209466E2",
+        "${prefix}joint_4": "4.3282069018283245E1",
+        "${prefix}joint_5": "4.5669606843995879E1",
+        "${prefix}joint_6": "2.32939212E1"
+      },
+      "joint_issues": {
+        "${prefix}base_link-base": [],
+        "${prefix}joint_1": [],
+        "${prefix}joint_2": [],
+        "${prefix}joint_3": [],
+        "${prefix}joint_4": [],
+        "${prefix}joint_5": [],
+        "${prefix}joint_6": [],
+        "${prefix}link6-flange": [],
+        "${prefix}link6-tool0": []
+      }
+    },
+    "kr7_r900_3": {
+      "source": "https://github.com/kuka-ros/kuka_robot_descriptions/blob/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/kuka_agilus_support/urdf/kr7_r900_3_macro.xacro",
+      "sha256": "4084e84328151afaacd33d9f8b1d2d75e523eab0aaa346cb35cddd4b50d2e6da",
+      "reported_mass_sum_kg": 29.5321,
+      "links_with_mass": 7,
+      "link_issues": {
+        "${prefix}base_link": [],
+        "${prefix}link_1": [],
+        "${prefix}link_2": [],
+        "${prefix}link_3": [],
+        "${prefix}link_4": [],
+        "${prefix}link_5": [],
+        "${prefix}link_6": []
+      },
+      "source_effort": {
+        "${prefix}joint_1": "1.5252E2",
+        "${prefix}joint_2": "1.59748169743646E2",
+        "${prefix}joint_3": "7.15577421496457E1",
+        "${prefix}joint_4": "3.61485195538605E1",
+        "${prefix}joint_5": "4.53350255749554E1",
+        "${prefix}joint_6": "1.03259100001316E1"
+      },
+      "joint_issues": {
+        "${prefix}base_link-base": [],
+        "${prefix}joint_1": [],
+        "${prefix}joint_2": [],
+        "${prefix}joint_3": [],
+        "${prefix}joint_4": [],
+        "${prefix}joint_5": [],
+        "${prefix}joint_6": [],
+        "${prefix}link6-flange": [],
+        "${prefix}link6-tool0": []
+      }
+    }
+  }
+}

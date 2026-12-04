@@ -1,0 +1,16 @@
+{
+  "cell_sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+  "jobs_requested": 100,
+  "cpu_affinity_count": 8,
+  "poll_interval_s": 0.1,
+  "samples": 558,
+  "observed_distinct_worker_pids": 100,
+  "observed_peak_workers": 8,
+  "observed_wall_time_s": 68.74098648299696,
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "completed": 100,
+  "elapsed_ns": 60403859516,
+  "errors": 0,
+  "jobs": 8,
+  "runs": 100
+}

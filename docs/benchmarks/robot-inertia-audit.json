@@ -1,0 +1,1674 @@
+{
+  "abb-irb120-3-58@1.0.0": {
+    "reported_mass_sum_kg": 18.146,
+    "links_with_mass": 7,
+    "source_mass_kg": {
+      "base_link": [
+        "6.215"
+      ],
+      "link_1": [
+        "3.067"
+      ],
+      "link_2": [
+        "3.909"
+      ],
+      "link_3": [
+        "2.944"
+      ],
+      "link_4": [
+        "1.328"
+      ],
+      "link_5": [
+        "0.546"
+      ],
+      "link_6": [
+        "0.137"
+      ]
+    },
+    "link_issues": {
+      "base_link": [],
+      "link_1": [],
+      "link_2": [],
+      "link_3": [],
+      "link_4": [],
+      "link_5": [],
+      "link_6": []
+    },
+    "source_effort": {
+      "joint_1": "0",
+      "joint_2": "0",
+      "joint_3": "0",
+      "joint_4": "0",
+      "joint_5": "0",
+      "joint_6": "0"
+    },
+    "joint_issues": {
+      "joint_1": [
+        "nonpositive effort limit"
+      ],
+      "joint_2": [
+        "nonpositive effort limit"
+      ],
+      "joint_3": [
+        "nonpositive effort limit"
+      ],
+      "joint_4": [
+        "nonpositive effort limit"
+      ],
+      "joint_5": [
+        "nonpositive effort limit"
+      ],
+      "joint_6": [
+        "nonpositive effort limit"
+      ],
+      "base_link-base": [],
+      "joint_6-flange": [],
+      "link_6-tool0": []
+    },
+    "source_joint_axes_and_limits": {
+      "joint_1": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.87979",
+          "upper": "2.87979",
+          "velocity": "4.36332",
+          "effort": "0"
+        }
+      },
+      "joint_2": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.91986",
+          "upper": "1.91986",
+          "velocity": "4.36332",
+          "effort": "0"
+        }
+      },
+      "joint_3": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.91986",
+          "upper": "1.22173",
+          "velocity": "4.36332",
+          "effort": "0"
+        }
+      },
+      "joint_4": {
+        "type": "revolute",
+        "axis_xyz": "1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.79253",
+          "upper": "2.79253",
+          "velocity": "5.58505",
+          "effort": "0"
+        }
+      },
+      "joint_5": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.094395",
+          "upper": "2.094395",
+          "velocity": "5.58505",
+          "effort": "0"
+        }
+      },
+      "joint_6": {
+        "type": "revolute",
+        "axis_xyz": "1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.98132",
+          "upper": "6.98132",
+          "velocity": "7.33038",
+          "effort": "0"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "joint_1": {
+        "damping": "0.0",
+        "friction": "0.0"
+      },
+      "joint_2": {
+        "damping": "0.0",
+        "friction": "0.0"
+      },
+      "joint_3": {
+        "damping": "0.0",
+        "friction": "0.0"
+      },
+      "joint_4": {
+        "damping": "0.0",
+        "friction": "0.0"
+      },
+      "joint_5": {
+        "damping": "0.0",
+        "friction": "0.0"
+      },
+      "joint_6": {
+        "damping": "0.0",
+        "friction": "0.0"
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "base_link"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "flange",
+          "link_1",
+          "link_2",
+          "link_3",
+          "link_4",
+          "link_5",
+          "link_6",
+          "tool0"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "aa323bfc293b97cb992c789e968deeec3c189af2b1f388c6d97bae150d84cf76",
+    "manufacturer_mass": {
+      "mass_kg": 25,
+      "source": "https://library.e.abb.com/public/b11cfa9db47643579c66187c2c755952/3HAC035960%20PS%20IRB%20120-en.pdf#page=13",
+      "document": "3HAC035960-001 revision V, section 1.1.2",
+      "applies_to": "IRB 120, 3 kg payload, 0.58 m reach"
+    },
+    "mass_difference_kg": -6.853999999999999
+  },
+  "fanuc-lrmate200id@1.0.0": {
+    "reported_mass_sum_kg": null,
+    "links_with_mass": 0,
+    "source_mass_kg": {
+      "base_link": [],
+      "link_1": [],
+      "link_2": [],
+      "link_3": [],
+      "link_4": [],
+      "link_5": [],
+      "link_6": []
+    },
+    "link_issues": {
+      "base_link": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_1": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_2": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_3": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_4": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_5": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_6": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ]
+    },
+    "source_effort": {
+      "joint_1": "0",
+      "joint_2": "0",
+      "joint_3": "0",
+      "joint_4": "0",
+      "joint_5": "0",
+      "joint_6": "0"
+    },
+    "joint_issues": {
+      "joint_1": [
+        "nonpositive effort limit"
+      ],
+      "joint_2": [
+        "nonpositive effort limit"
+      ],
+      "joint_3": [
+        "nonpositive effort limit"
+      ],
+      "joint_4": [
+        "nonpositive effort limit"
+      ],
+      "joint_5": [
+        "nonpositive effort limit"
+      ],
+      "joint_6": [
+        "nonpositive effort limit"
+      ],
+      "base_link-base": [],
+      "link_6-flange": [],
+      "flange-tool0": []
+    },
+    "source_joint_axes_and_limits": {
+      "joint_1": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.9670597283903604",
+          "upper": "2.9670597283903604",
+          "velocity": "7.853981633974483",
+          "effort": "0"
+        }
+      },
+      "joint_2": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.7453292519943295",
+          "upper": "2.530727415391778",
+          "velocity": "6.632251157578453",
+          "effort": "0"
+        }
+      },
+      "joint_3": {
+        "type": "revolute",
+        "axis_xyz": "0 -1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.2217304763960306",
+          "upper": "3.5779249665883754",
+          "velocity": "9.075712110370514",
+          "effort": "0"
+        }
+      },
+      "joint_4": {
+        "type": "revolute",
+        "axis_xyz": "-1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.3161255787892263",
+          "upper": "3.3161255787892263",
+          "velocity": "9.599310885968812",
+          "effort": "0"
+        }
+      },
+      "joint_5": {
+        "type": "revolute",
+        "axis_xyz": "0 -1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.181661564992912",
+          "upper": "2.181661564992912",
+          "velocity": "9.512044423369096",
+          "effort": "0"
+        }
+      },
+      "joint_6": {
+        "type": "revolute",
+        "axis_xyz": "-1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "17.453292519943297",
+          "effort": "0"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "joint_1": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_2": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_3": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_4": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_5": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_6": {
+        "damping": null,
+        "friction": null
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "base_link"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "flange",
+          "link_1",
+          "link_2",
+          "link_3",
+          "link_4",
+          "link_5",
+          "link_6",
+          "tool0"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "0f0f56c2a6c4cf00c9435a9d09134b97b4ec0682475673a613b07d881a58a528",
+    "manufacturer_mass": {
+      "mass_kg": 25,
+      "source": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1",
+      "document": "LR Mate 200iD specifications, mechanical weight",
+      "applies_to": "Standard LR Mate 200iD, 717 mm reach"
+    },
+    "mass_difference_kg": null
+  },
+  "fanuc-lrmate200id@2.0.0": {
+    "reported_mass_sum_kg": 24.9994,
+    "links_with_mass": 7,
+    "source_mass_kg": {
+      "base_link": [
+        " 5.3"
+      ],
+      "J1_link": [
+        " 5.62"
+      ],
+      "J2_link": [
+        " 9.05"
+      ],
+      "J3_link": [
+        " 2.15"
+      ],
+      "J4_link": [
+        " 2.42"
+      ],
+      "J5_link": [
+        " .446"
+      ],
+      "J6_link": [
+        " .0134"
+      ]
+    },
+    "link_issues": {
+      "base_link": [],
+      "J1_link": [],
+      "J2_link": [],
+      "J3_link": [],
+      "J4_link": [],
+      "J5_link": [],
+      "J6_link": []
+    },
+    "source_effort": {
+      "J1": "500",
+      "J2": "500",
+      "J3": "200",
+      "J4": "70",
+      "J5": "40",
+      "J6": "20"
+    },
+    "joint_issues": {
+      "J1": [],
+      "J2": [],
+      "J3": [],
+      "J4": [],
+      "J5": [],
+      "J6": [],
+      "base_link-wbase": [],
+      "J6-flange": [],
+      "flange-fanuc_flange": [],
+      "base_joint": [],
+      "child_joint": []
+    },
+    "source_joint_axes_and_limits": {
+      "J1": {
+        "type": "revolute",
+        "axis_xyz": " 0  0  1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.141592653589793",
+          "upper": "3.141592653589793",
+          "velocity": "7.853981633974483",
+          "effort": "500"
+        }
+      },
+      "J2": {
+        "type": "revolute",
+        "axis_xyz": " 0  1  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.7453292519943295",
+          "upper": "2.530727415391778",
+          "velocity": "6.632251157578453",
+          "effort": "500"
+        }
+      },
+      "J3": {
+        "type": "revolute",
+        "axis_xyz": " 0 -1  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.2217304763960306",
+          "upper": "3.5779249665883754",
+          "velocity": "9.075712110370514",
+          "effort": "200"
+        }
+      },
+      "J4": {
+        "type": "revolute",
+        "axis_xyz": "-1  0  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.3161255787892263",
+          "upper": "3.3161255787892263",
+          "velocity": "9.599310885968812",
+          "effort": "70"
+        }
+      },
+      "J5": {
+        "type": "revolute",
+        "axis_xyz": " 0 -1  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.181661564992912",
+          "upper": "2.181661564992912",
+          "velocity": "9.512044423369096",
+          "effort": "40"
+        }
+      },
+      "J6": {
+        "type": "revolute",
+        "axis_xyz": "-1  0  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "17.453292519943297",
+          "effort": "20"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "J1": {
+        "damping": null,
+        "friction": null
+      },
+      "J2": {
+        "damping": null,
+        "friction": null
+      },
+      "J3": {
+        "damping": null,
+        "friction": null
+      },
+      "J4": {
+        "damping": null,
+        "friction": null
+      },
+      "J5": {
+        "damping": null,
+        "friction": null
+      },
+      "J6": {
+        "damping": null,
+        "friction": null
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "world"
+      ],
+      "components": [
+        [
+          "J1_link",
+          "J2_link",
+          "J3_link",
+          "J4_link",
+          "J5_link",
+          "J6_link",
+          "base_link",
+          "fanuc_flange",
+          "flange",
+          "tool0",
+          "wbase",
+          "world"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+    "manufacturer_mass": {
+      "mass_kg": 25,
+      "source": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1",
+      "document": "LR Mate 200iD specifications, mechanical weight",
+      "applies_to": "Standard LR Mate 200iD, 717 mm reach"
+    },
+    "mass_difference_kg": -0.0005999999999986017
+  },
+  "kuka-kr6r900sixx@1.0.0": {
+    "reported_mass_sum_kg": null,
+    "links_with_mass": 0,
+    "source_mass_kg": {
+      "base_link": [],
+      "link_1": [],
+      "link_2": [],
+      "link_3": [],
+      "link_4": [],
+      "link_5": [],
+      "link_6": []
+    },
+    "link_issues": {
+      "base_link": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_1": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_2": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_3": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_4": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_5": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_6": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ]
+    },
+    "source_effort": {
+      "joint_a1": "0",
+      "joint_a2": "0",
+      "joint_a3": "0",
+      "joint_a4": "0",
+      "joint_a5": "0",
+      "joint_a6": "0"
+    },
+    "joint_issues": {
+      "joint_a1": [
+        "nonpositive effort limit"
+      ],
+      "joint_a2": [
+        "nonpositive effort limit"
+      ],
+      "joint_a3": [
+        "nonpositive effort limit"
+      ],
+      "joint_a4": [
+        "nonpositive effort limit"
+      ],
+      "joint_a5": [
+        "nonpositive effort limit"
+      ],
+      "joint_a6": [
+        "nonpositive effort limit"
+      ],
+      "joint_a6-flange": [],
+      "base_link-base": [],
+      "flange-tool0": []
+    },
+    "source_joint_axes_and_limits": {
+      "joint_a1": {
+        "type": "revolute",
+        "axis_xyz": "0 0 -1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.9670597283903604",
+          "upper": "2.9670597283903604",
+          "velocity": "6.283185307179586",
+          "effort": "0"
+        }
+      },
+      "joint_a2": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.3161255787892263",
+          "upper": "0.7853981633974483",
+          "velocity": "5.235987755982989",
+          "effort": "0"
+        }
+      },
+      "joint_a3": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.0943951023931953",
+          "upper": "2.722713633111154",
+          "velocity": "6.283185307179586",
+          "effort": "0"
+        }
+      },
+      "joint_a4": {
+        "type": "revolute",
+        "axis_xyz": "-1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.2288591161895095",
+          "upper": "3.2288591161895095",
+          "velocity": "6.649704450098396",
+          "effort": "0"
+        }
+      },
+      "joint_a5": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.0943951023931953",
+          "upper": "2.0943951023931953",
+          "velocity": "6.771877497737998",
+          "effort": "0"
+        }
+      },
+      "joint_a6": {
+        "type": "revolute",
+        "axis_xyz": "-1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.1086523819801535",
+          "upper": "6.1086523819801535",
+          "velocity": "10.733774899765127",
+          "effort": "0"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "joint_a1": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_a2": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_a3": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_a4": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_a5": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_a6": {
+        "damping": null,
+        "friction": null
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "base_link"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "flange",
+          "link_1",
+          "link_2",
+          "link_3",
+          "link_4",
+          "link_5",
+          "link_6",
+          "tool0"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "5fd259322bea51c9bfd33b0dba5a9e92594a4bb8bcbacb7de6b16fdc1c5c6302",
+    "manufacturer_mass": {
+      "mass_kg": 52,
+      "source": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000205456_en.pdf#page=1",
+      "document": "0000-205-456 / V6.1 / 23.09.2022, technical data, approximate weight",
+      "applies_to": "Standard floor-mounted KR 6 R900 sixx, 901.5 mm reach"
+    },
+    "mass_difference_kg": null
+  },
+  "universal-robots-ur5e-cell@1.0.0": {
+    "reported_mass_sum_kg": 21.7,
+    "links_with_mass": 7,
+    "source_mass_kg": {
+      "base_link_inertia": [
+        "4.0"
+      ],
+      "shoulder_link": [
+        "3.761"
+      ],
+      "upper_arm_link": [
+        "8.058"
+      ],
+      "forearm_link": [
+        "2.846"
+      ],
+      "wrist_1_link": [
+        "1.37"
+      ],
+      "wrist_2_link": [
+        "1.3"
+      ],
+      "wrist_3_link": [
+        "0.365"
+      ]
+    },
+    "link_issues": {
+      "base_link_inertia": [],
+      "shoulder_link": [],
+      "upper_arm_link": [],
+      "forearm_link": [],
+      "wrist_1_link": [],
+      "wrist_2_link": [],
+      "wrist_3_link": []
+    },
+    "source_effort": {
+      "shoulder_pan_joint": "150.0",
+      "shoulder_lift_joint": "150.0",
+      "elbow_joint": "150.0",
+      "wrist_1_joint": "28.0",
+      "wrist_2_joint": "28.0",
+      "wrist_3_joint": "28.0"
+    },
+    "joint_issues": {
+      "base_joint": [],
+      "base_link-base_link_inertia": [],
+      "shoulder_pan_joint": [],
+      "shoulder_lift_joint": [],
+      "elbow_joint": [],
+      "wrist_1_joint": [],
+      "wrist_2_joint": [],
+      "wrist_3_joint": [],
+      "wrist_3_link-ft_frame": [],
+      "base_link-base_fixed_joint": [],
+      "wrist_3-flange": [],
+      "flange-tool0": []
+    },
+    "source_joint_axes_and_limits": {
+      "shoulder_pan_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "150.0"
+        }
+      },
+      "shoulder_lift_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "150.0"
+        }
+      },
+      "elbow_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.141592653589793",
+          "upper": "3.141592653589793",
+          "velocity": "3.141592653589793",
+          "effort": "150.0"
+        }
+      },
+      "wrist_1_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "28.0"
+        }
+      },
+      "wrist_2_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "28.0"
+        }
+      },
+      "wrist_3_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "28.0"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "shoulder_pan_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "shoulder_lift_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "elbow_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "wrist_1_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "wrist_2_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "wrist_3_joint": {
+        "damping": "0",
+        "friction": "0"
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "world"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "base_link_inertia",
+          "flange",
+          "forearm_link",
+          "ft_frame",
+          "shoulder_link",
+          "tool0",
+          "upper_arm_link",
+          "world",
+          "wrist_1_link",
+          "wrist_2_link",
+          "wrist_3_link"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+    "manufacturer_mass": {
+      "mass_kg": 20.7,
+      "source": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/prod-usr-man/complianceUR5e/H_g5_sections/appendix_g5/tech_spec_sheet.htm",
+      "document": "UR5e User Manual SW5.19, Technical Specifications",
+      "applies_to": "UR5e robot arm"
+    },
+    "mass_difference_kg": 1.0
+  },
+  "yaskawa-motoman-gp7@1.0.0": {
+    "reported_mass_sum_kg": null,
+    "links_with_mass": 0,
+    "source_mass_kg": {
+      "base_link": [],
+      "link_1_s": [],
+      "link_2_l": [],
+      "link_3_u": [],
+      "link_4_r": [],
+      "link_5_b": [],
+      "link_6_t": []
+    },
+    "link_issues": {
+      "base_link": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_1_s": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_2_l": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_3_u": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_4_r": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_5_b": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ],
+      "link_6_t": [
+        "missing inertia tensor",
+        "missing or invalid mass"
+      ]
+    },
+    "source_effort": {
+      "joint_1_s": "212.66",
+      "joint_2_l": "205.80",
+      "joint_3_u": "106.82",
+      "joint_4_r": "55.86",
+      "joint_5_b": "32.68",
+      "joint_6_t": "22.54"
+    },
+    "joint_issues": {
+      "joint_1_s": [],
+      "joint_2_l": [],
+      "joint_3_u": [],
+      "joint_4_r": [],
+      "joint_5_b": [],
+      "joint_6_t": [],
+      "joint_6_t-flange": [],
+      "flange-tool0": [],
+      "base_link-base": []
+    },
+    "source_joint_axes_and_limits": {
+      "joint_1_s": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.9670597283903604",
+          "upper": "2.9670597283903604",
+          "velocity": "6.544984694978735",
+          "effort": "212.66"
+        }
+      },
+      "joint_2_l": {
+        "type": "revolute",
+        "axis_xyz": "0 1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.1344640137963142",
+          "upper": "2.530727415391778",
+          "velocity": "5.497787143782138",
+          "effort": "205.80"
+        }
+      },
+      "joint_3_u": {
+        "type": "revolute",
+        "axis_xyz": "0 -1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.2217304763960306",
+          "upper": "3.3161255787892263",
+          "velocity": "7.155849933176751",
+          "effort": "106.82"
+        }
+      },
+      "joint_4_r": {
+        "type": "revolute",
+        "axis_xyz": "-1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.3161255787892263",
+          "upper": "3.3161255787892263",
+          "velocity": "9.599310885968812",
+          "effort": "55.86"
+        }
+      },
+      "joint_5_b": {
+        "type": "revolute",
+        "axis_xyz": "0 -1 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.356194490192345",
+          "upper": "2.356194490192345",
+          "velocity": "9.599310885968812",
+          "effort": "32.68"
+        }
+      },
+      "joint_6_t": {
+        "type": "revolute",
+        "axis_xyz": "-1 0 0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "17.453292519943297",
+          "effort": "22.54"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "joint_1_s": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_2_l": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_3_u": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_4_r": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_5_b": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_6_t": {
+        "damping": null,
+        "friction": null
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "base_link"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "flange",
+          "link_1_s",
+          "link_2_l",
+          "link_3_u",
+          "link_4_r",
+          "link_5_b",
+          "link_6_t",
+          "tool0"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "829ee30dfbc48ca501956302f48187d4c4d472f5ca2b6ed994a6d6123e71d472",
+    "manufacturer_mass": {
+      "mass_kg": 37,
+      "source": "https://www.yaskawa.eu.com/Global%20Assets/Downloads/Brochures_Catalogues/Robotics/MOTOMAN_Robots/GP-Series/Flyer_Robot_GP7_E_10.2021.pdf#page=2",
+      "document": "MOTOMAN GP7, E-03-2024, A-No. 206020, page 2",
+      "applies_to": "GP7 YR-1-06VX7-A00, 7 kg payload, 927 mm reach"
+    },
+    "mass_difference_kg": null
+  },
+  "kuka-kr6-r900-2@1.0.0": {
+    "reported_mass_sum_kg": 55.15955262,
+    "links_with_mass": 7,
+    "source_mass_kg": {
+      "base_link": [
+        "1.6916E1"
+      ],
+      "link_1": [
+        "8.4159999999999986E0"
+      ],
+      "link_2": [
+        "1.67929E1"
+      ],
+      "link_3": [
+        "5.988E0"
+      ],
+      "link_4": [
+        "4.69985262E0"
+      ],
+      "link_5": [
+        "1.6128E0"
+      ],
+      "link_6": [
+        "7.34E-1"
+      ]
+    },
+    "link_issues": {
+      "base_link": [],
+      "link_1": [],
+      "link_2": [],
+      "link_3": [],
+      "link_4": [],
+      "link_5": [],
+      "link_6": []
+    },
+    "source_effort": {
+      "joint_1": "3.3480000000000007E2",
+      "joint_2": "2.6065652967616722E2",
+      "joint_3": "1.3782737531209466E2",
+      "joint_4": "4.3282069018283245E1",
+      "joint_5": "4.5669606843995879E1",
+      "joint_6": "2.32939212E1"
+    },
+    "joint_issues": {
+      "base_link-base": [],
+      "joint_1": [],
+      "joint_2": [],
+      "joint_3": [],
+      "joint_4": [],
+      "joint_5": [],
+      "joint_6": [],
+      "link6-flange": [],
+      "link6-tool0": [],
+      "world_base": []
+    },
+    "source_joint_axes_and_limits": {
+      "joint_1": {
+        "type": "revolute",
+        "axis_xyz": "0.0 0.0 1.0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.967059725E0",
+          "upper": "2.967059725E0",
+          "velocity": "6.2831853071795862E0",
+          "effort": "3.3480000000000007E2"
+        }
+      },
+      "joint_2": {
+        "type": "revolute",
+        "axis_xyz": "0.0 0.0 1.0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.316125575E0",
+          "upper": "7.853981625E-1",
+          "velocity": "5.2359877559829888E0",
+          "effort": "2.6065652967616722E2"
+        }
+      },
+      "joint_3": {
+        "type": "revolute",
+        "axis_xyz": "0.0 0.0 1.0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.0943951E0",
+          "upper": "2.72271363E0",
+          "velocity": "6.2831853071795862E0",
+          "effort": "1.3782737531209466E2"
+        }
+      },
+      "joint_4": {
+        "type": "revolute",
+        "axis_xyz": "0.0 0.0 1.0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.2288591125E0",
+          "upper": "3.2288591125E0",
+          "velocity": "7.8539816339744828E0",
+          "effort": "4.3282069018283245E1"
+        }
+      },
+      "joint_5": {
+        "type": "revolute",
+        "axis_xyz": "0.0 0.0 1.0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.0943951E0",
+          "upper": "2.0943951E0",
+          "velocity": "7.8539816339744828E0",
+          "effort": "4.5669606843995879E1"
+        }
+      },
+      "joint_6": {
+        "type": "revolute",
+        "axis_xyz": "0.0 0.0 1.0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.108652375E0",
+          "upper": "6.108652375E0",
+          "velocity": "9.42477796076938E0",
+          "effort": "2.32939212E1"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "joint_1": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_2": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_3": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_4": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_5": {
+        "damping": null,
+        "friction": null
+      },
+      "joint_6": {
+        "damping": null,
+        "friction": null
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "world"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "flange",
+          "link_1",
+          "link_2",
+          "link_3",
+          "link_4",
+          "link_5",
+          "link_6",
+          "tool0",
+          "world"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "9db3937a542dedeafa78b639df4f8036a758f3dd8019471dad6bb4275faa992c",
+    "manufacturer_mass": {
+      "mass_kg": 55,
+      "source": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000290001_en.pdf",
+      "document": "0000-290-001 / V15.1, approximate weight",
+      "applies_to": "Standard KR 6 R900-2, 901 mm reach"
+    },
+    "mass_difference_kg": 0.15955261999999948
+  },
+  "fanuc-lrmate200id7l@1.0.0": {
+    "reported_mass_sum_kg": 26.9809,
+    "links_with_mass": 7,
+    "source_mass_kg": {
+      "base_link": [
+        " 5.09"
+      ],
+      "J1_link": [
+        " 5.41"
+      ],
+      "J2_link": [
+        " 10.9"
+      ],
+      "J3_link": [
+        " 2.07"
+      ],
+      "J4_link": [
+        " 3.07"
+      ],
+      "J5_link": [
+        " .428"
+      ],
+      "J6_link": [
+        " .0129"
+      ]
+    },
+    "link_issues": {
+      "base_link": [],
+      "J1_link": [],
+      "J2_link": [],
+      "J3_link": [],
+      "J4_link": [],
+      "J5_link": [],
+      "J6_link": []
+    },
+    "source_effort": {
+      "J1": "600",
+      "J2": "600",
+      "J3": "300",
+      "J4": "70",
+      "J5": "40",
+      "J6": "20"
+    },
+    "joint_issues": {
+      "J1": [],
+      "J2": [],
+      "J3": [],
+      "J4": [],
+      "J5": [],
+      "J6": [],
+      "base_link-wbase": [],
+      "J6-flange": [],
+      "flange-fanuc_flange": [],
+      "base_joint": [],
+      "child_joint": []
+    },
+    "source_joint_axes_and_limits": {
+      "J1": {
+        "type": "revolute",
+        "axis_xyz": " 0  0  1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.141592653589793",
+          "upper": "3.141592653589793",
+          "velocity": "6.457718232379019",
+          "effort": "600"
+        }
+      },
+      "J2": {
+        "type": "revolute",
+        "axis_xyz": " 0  1  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.7453292519943295",
+          "upper": "2.530727415391778",
+          "velocity": "5.410520681182422",
+          "effort": "600"
+        }
+      },
+      "J3": {
+        "type": "revolute",
+        "axis_xyz": " 0 -1  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-1.2217304763960306",
+          "upper": "3.717551306747922",
+          "velocity": "7.155849933176751",
+          "effort": "300"
+        }
+      },
+      "J4": {
+        "type": "revolute",
+        "axis_xyz": "-1  0  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.3161255787892263",
+          "upper": "3.3161255787892263",
+          "velocity": "9.599310885968812",
+          "effort": "70"
+        }
+      },
+      "J5": {
+        "type": "revolute",
+        "axis_xyz": " 0 -1  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-2.181661564992912",
+          "upper": "2.181661564992912",
+          "velocity": "9.512044423369096",
+          "effort": "40"
+        }
+      },
+      "J6": {
+        "type": "revolute",
+        "axis_xyz": "-1  0  0",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "17.453292519943297",
+          "effort": "20"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "J1": {
+        "damping": null,
+        "friction": null
+      },
+      "J2": {
+        "damping": null,
+        "friction": null
+      },
+      "J3": {
+        "damping": null,
+        "friction": null
+      },
+      "J4": {
+        "damping": null,
+        "friction": null
+      },
+      "J5": {
+        "damping": null,
+        "friction": null
+      },
+      "J6": {
+        "damping": null,
+        "friction": null
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "world"
+      ],
+      "components": [
+        [
+          "J1_link",
+          "J2_link",
+          "J3_link",
+          "J4_link",
+          "J5_link",
+          "J6_link",
+          "base_link",
+          "fanuc_flange",
+          "flange",
+          "tool0",
+          "wbase",
+          "world"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "0aa54c50d3c5623cae0760ec2caec2a8471e28e290f1ce55875b204eafee647a",
+    "manufacturer_mass": {
+      "mass_kg": 27,
+      "source": "https://www.fanucamerica.com/docs/default-source/robotics-files/lr-mate/lr-mate-200id-7l-data-sheet.pdf#page=1",
+      "document": "LR Mate 200iD/7L data sheet, page 1",
+      "applies_to": "LR Mate 200iD/7L, 911 mm reach"
+    },
+    "mass_difference_kg": -0.01910000000000167
+  },
+  "universal-robots-ur16e@1.0.0": {
+    "reported_mass_sum_kg": 31.259999999999998,
+    "links_with_mass": 7,
+    "source_mass_kg": {
+      "base_link_inertia": [
+        "4.0"
+      ],
+      "shoulder_link": [
+        "7.369"
+      ],
+      "upper_arm_link": [
+        "10.45"
+      ],
+      "forearm_link": [
+        "4.321"
+      ],
+      "wrist_1_link": [
+        "2.18"
+      ],
+      "wrist_2_link": [
+        "2.033"
+      ],
+      "wrist_3_link": [
+        "0.907"
+      ]
+    },
+    "link_issues": {
+      "base_link_inertia": [],
+      "shoulder_link": [],
+      "upper_arm_link": [],
+      "forearm_link": [],
+      "wrist_1_link": [],
+      "wrist_2_link": [],
+      "wrist_3_link": []
+    },
+    "source_effort": {
+      "shoulder_pan_joint": "330.0",
+      "shoulder_lift_joint": "330.0",
+      "elbow_joint": "150.0",
+      "wrist_1_joint": "54.0",
+      "wrist_2_joint": "54.0",
+      "wrist_3_joint": "54.0"
+    },
+    "joint_issues": {
+      "base_joint": [],
+      "base_link-base_link_inertia": [],
+      "shoulder_pan_joint": [],
+      "shoulder_lift_joint": [],
+      "elbow_joint": [],
+      "wrist_1_joint": [],
+      "wrist_2_joint": [],
+      "wrist_3_joint": [],
+      "wrist_3_link-ft_frame": [],
+      "base_link-base_fixed_joint": [],
+      "wrist_3-flange": [],
+      "flange-tool0": []
+    },
+    "source_joint_axes_and_limits": {
+      "shoulder_pan_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "2.0943951023931953",
+          "effort": "330.0"
+        }
+      },
+      "shoulder_lift_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "2.0943951023931953",
+          "effort": "330.0"
+        }
+      },
+      "elbow_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-3.141592653589793",
+          "upper": "3.141592653589793",
+          "velocity": "3.141592653589793",
+          "effort": "150.0"
+        }
+      },
+      "wrist_1_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "54.0"
+        }
+      },
+      "wrist_2_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "54.0"
+        }
+      },
+      "wrist_3_joint": {
+        "type": "revolute",
+        "axis_xyz": "0 0 1",
+        "axis_defaulted": false,
+        "limits": {
+          "lower": "-6.283185307179586",
+          "upper": "6.283185307179586",
+          "velocity": "3.141592653589793",
+          "effort": "54.0"
+        }
+      }
+    },
+    "source_joint_dynamics": {
+      "shoulder_pan_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "shoulder_lift_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "elbow_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "wrist_1_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "wrist_2_joint": {
+        "damping": "0",
+        "friction": "0"
+      },
+      "wrist_3_joint": {
+        "damping": "0",
+        "friction": "0"
+      }
+    },
+    "kinematic_tree": {
+      "root_links": [
+        "world"
+      ],
+      "components": [
+        [
+          "base",
+          "base_link",
+          "base_link_inertia",
+          "flange",
+          "forearm_link",
+          "ft_frame",
+          "shoulder_link",
+          "tool0",
+          "upper_arm_link",
+          "world",
+          "wrist_1_link",
+          "wrist_2_link",
+          "wrist_3_link"
+        ]
+      ],
+      "issues": []
+    },
+    "package_sha256": "36c738da50580dd117cfacc44a2cb0812e5c337bcba661cd4295b3a544ee65e9",
+    "manufacturer_mass": {
+      "mass_kg": 33.1,
+      "source": "https://www.universal-robots.com/manuals/EN/TechSheets/UR16e_techsheet_pdf_online/UR16e_techsheet_en.pdf",
+      "document": "UR16e Technical specification, weight including cable",
+      "applies_to": "UR16e with cable"
+    },
+    "mass_difference_kg": -1.8400000000000034
+  }
+}

@@ -113,7 +113,7 @@ pub(super) fn properties(
             }
         }
         match &mut part.kind {
-            PartKind::Conveyor { size, speed } => {
+            PartKind::Conveyor { size, speed, surface } => {
                 ui.label(
                     RichText::new(language.text("Length / height / width"))
                         .color(ui.visuals().weak_text_color()),
@@ -126,6 +126,10 @@ pub(super) fn properties(
                     0.02..=1000.0,
                     0.05,
                 );
+                changed |= parameter(ui, language.text("Belt acceleration (m/s²)"),
+                    &mut surface.acceleration_m_s2, 0.001..=1000.0, 0.05);
+                changed |= parameter(ui, language.text("Surface friction coefficient"),
+                    &mut surface.friction, 0.0..=f32::MAX, 0.01);
             }
             PartKind::Pusher { stroke, speed } => {
                 changed |= parameter(ui, language.text("Stroke (m)"), stroke, 0.02..=1000.0, 0.02);

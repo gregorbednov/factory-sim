@@ -22,9 +22,9 @@ pub struct Machine {
     pub completed: usize,
     pub unfinished: usize,
     pub scrap: usize,
-    pub min_ms: f64,
-    pub max_ms: f64,
-    pub mean_ms: f64,
+    pub min_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+    pub mean_ms: Option<f64>,
     pub suggested: Option<usize>,
 }
 
@@ -133,15 +133,11 @@ pub fn review(s: &Scenario, source: &ObservationFile) -> Review {
         });
         if let Some(end) = sample.end_tick {
             let ms = (end - sample.start_tick) as f64 * 1000. / f64::from(source.ticks_per_second);
-            row.min_ms = if row.completed == 0 {
-                ms
-            } else {
-                row.min_ms.min(ms)
-            };
-            row.max_ms = row.max_ms.max(ms);
+            row.min_ms = Some(row.min_ms.map_or(ms, |v| v.min(ms)));
+            row.max_ms = Some(row.max_ms.map_or(ms, |v| v.max(ms)));
             row.completed += 1;
             row.scrap += usize::from(sample.scrap == Some(true));
-            row.mean_ms += (ms - row.mean_ms) / row.completed as f64;
+            row.mean_ms = Some(row.mean_ms.map_or(ms, |v| v + (ms - v) / row.completed as f64));
         } else {
             row.unfinished += 1;
         }

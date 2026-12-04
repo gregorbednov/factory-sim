@@ -1,0 +1,221 @@
+{
+  "revision": "3852128295499b52f38f82171f5ff3f21ecdfa22",
+  "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+  "origin": "ManufacturerModel",
+  "source_sha256": {
+    "LICENSE": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+    "meshes/ur5e/collision/base.stl": "9a145e0d46f2130afdf2a2e8825a00a929870c4c3d6d8e4d1adc5f04db3aac1b",
+    "meshes/ur5e/collision/forearm.stl": "2e7423cab807c34160ec4f770daee5e747d70e777eb01b7beeace2b8c5751816",
+    "meshes/ur5e/collision/shoulder.stl": "ceb92532177daa77682f5fbd628e01c2137d168f949a7a706ce1dabe9f002387",
+    "meshes/ur5e/collision/upperarm.stl": "ee893044caf00075cb55b4cf666d1f1311c7979786212a501009f33bee945209",
+    "meshes/ur5e/collision/wrist1.stl": "f8c9f9337b6fd98c75f052e96de10e14a107ddb6874ba6b904e546f8a4e4f43a",
+    "meshes/ur5e/collision/wrist2.stl": "2964a63f60ce3e3cf3ad55bcf190d7876d50e373cb64b70a57cea5885eaf3c86",
+    "meshes/ur5e/collision/wrist3.stl": "83b3666b4ae2badd54af0d2c25a921682ecbc29e849eec646c3ed55fb74c78a3",
+    "meshes/ur5e/visual/base.dae": "c30e4d7228ef633dca2a02c26df2316741f6642cb6333e8289dba6e6d0b22819",
+    "meshes/ur5e/visual/forearm.dae": "04694bf57dac46e9b8bc7c30f2eec75a1bc762e1f1a879ea30c944f24cacbad8",
+    "meshes/ur5e/visual/shoulder.dae": "c581bfa55b86061d9b99d315ed53817b6b693e6a500643bbf9bbb783322d585d",
+    "meshes/ur5e/visual/upperarm.dae": "c040a05bb224f14cfab6aa6704d70cbb773ada940eca9a3e34e6ce486c4c4c29",
+    "meshes/ur5e/visual/wrist1.dae": "a07a3d96d2540f9be12e4a07bcb8577d9f1e36005920c396a407804343a3b588",
+    "meshes/ur5e/visual/wrist2.dae": "982fa42933c6f81629882ad7975e9ba5dac5d474a6b56694e233708376cf840e",
+    "meshes/ur5e/visual/wrist3.dae": "7a7664ac4adcd53b0870fe6a2b8b975693d846dd4d07a5f44194c7d16f4890ba",
+    "config/ur5e/physical_parameters.yaml": "79ea65367aa306015bf2e91b60b1edf7d1a7a6309671b8051a8d419675ca93ae",
+    "config/ur5e/joint_limits.yaml": "1e908454a0fb073761a0c675f708eb003ca7d5333a9e0863ef87fe40d9abb3c7",
+    "README.md": "7bf26581913a851476323daab7226fb5fb8aa19b0acbda3969abe58be2689a18",
+    "urdf/ur_macro.xacro": "808259e06257a43c15b5d9bdf290c567af9f23686e65fe5b994dfb19529c55d6",
+    "urdf/inc/ur_common.xacro": "75e937278fb37995f7f7e745f2b16ce1d66563d4ddcf5acc91ff1f42f3e86f13"
+  },
+  "links": {
+    "base_link_inertia": {
+      "mass_kg": 4.0,
+      "com_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "inertial_rpy_rad": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.00443333156,
+        "iyy": 0.00443333156,
+        "izz": 0.0072,
+        "ixy": 0.0,
+        "ixz": 0.0,
+        "iyz": 0.0
+      }
+    },
+    "shoulder_link": {
+      "mass_kg": 3.761,
+      "com_m": [
+        0.0,
+        -0.00193,
+        -0.02561
+      ],
+      "inertial_rpy_rad": [
+        1.570796326794897,
+        0,
+        0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.0070021,
+        "ixy": 7.3e-07,
+        "ixz": -1.053e-05,
+        "iyy": 0.00648091,
+        "iyz": 0.00049994,
+        "izz": 0.00657286
+      }
+    },
+    "upper_arm_link": {
+      "mass_kg": 8.058,
+      "com_m": [
+        -0.2125,
+        0.0,
+        0.11336
+      ],
+      "inertial_rpy_rad": [
+        0,
+        0,
+        0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.01505885,
+        "ixy": -5.4e-05,
+        "ixz": 5.63e-06,
+        "iyy": 0.33388086,
+        "iyz": -1.81e-06,
+        "izz": 0.33247207
+      }
+    },
+    "forearm_link": {
+      "mass_kg": 2.846,
+      "com_m": [
+        -0.2422,
+        0.0,
+        0.0265
+      ],
+      "inertial_rpy_rad": [
+        0,
+        0,
+        0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.00399632,
+        "ixy": -1.365e-05,
+        "ixz": 0.00137272,
+        "iyy": 0.07879254,
+        "iyz": -6.6e-06,
+        "izz": 0.0784851
+      }
+    },
+    "wrist_1_link": {
+      "mass_kg": 1.37,
+      "com_m": [
+        0.0,
+        -0.01634,
+        -0.0018
+      ],
+      "inertial_rpy_rad": [
+        1.570796326794897,
+        0,
+        0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.00165491,
+        "ixy": -2.82e-06,
+        "ixz": -4.38e-06,
+        "iyy": 0.00135962,
+        "iyz": 0.00010157,
+        "izz": 0.00126279
+      }
+    },
+    "wrist_2_link": {
+      "mass_kg": 1.3,
+      "com_m": [
+        0.0,
+        0.01634,
+        -0.0018
+      ],
+      "inertial_rpy_rad": [
+        -1.570796326794897,
+        0,
+        0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.00135617,
+        "ixy": -2.74e-06,
+        "ixz": 4.44e-06,
+        "iyy": 0.00127827,
+        "iyz": -5.048e-05,
+        "izz": 0.00096614
+      }
+    },
+    "wrist_3_link": {
+      "mass_kg": 0.365,
+      "com_m": [
+        0.0,
+        0.0,
+        -0.001159
+      ],
+      "inertial_rpy_rad": [
+        0,
+        0,
+        0
+      ],
+      "inertia_kg_m2": {
+        "ixx": 0.00018694,
+        "ixy": 6e-08,
+        "ixz": -1.7e-07,
+        "iyy": 0.00018908,
+        "iyz": -9.2e-07,
+        "izz": 0.00025756
+      }
+    }
+  },
+  "joint_limits_SI": {
+    "shoulder_pan_joint": {
+      "lower": -6.283185307179586,
+      "upper": 6.283185307179586,
+      "velocity": 3.141592653589793,
+      "effort": 150.0
+    },
+    "shoulder_lift_joint": {
+      "lower": -6.283185307179586,
+      "upper": 6.283185307179586,
+      "velocity": 3.141592653589793,
+      "effort": 150.0
+    },
+    "elbow_joint": {
+      "lower": -3.141592653589793,
+      "upper": 3.141592653589793,
+      "velocity": 3.141592653589793,
+      "effort": 150.0
+    },
+    "wrist_1_joint": {
+      "lower": -6.283185307179586,
+      "upper": 6.283185307179586,
+      "velocity": 3.141592653589793,
+      "effort": 28.0
+    },
+    "wrist_2_joint": {
+      "lower": -6.283185307179586,
+      "upper": 6.283185307179586,
+      "velocity": 3.141592653589793,
+      "effort": 28.0
+    },
+    "wrist_3_joint": {
+      "lower": -6.283185307179586,
+      "upper": 6.283185307179586,
+      "velocity": 3.141592653589793,
+      "effort": 28.0
+    }
+  },
+  "uncertainty": null,
+  "caveats": [
+    "Upstream questions the 4 kg base mass. Base inertia uses a solid cylinder approximation.",
+    "The elbow position range is narrowed by the upstream motion-planning model.",
+    "Acceleration bounds are unavailable. Effort limits are nominal software model values.",
+    "No serial-number calibration or independent hardware measurement is included."
+  ]
+}

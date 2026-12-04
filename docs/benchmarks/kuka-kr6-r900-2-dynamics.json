@@ -1,0 +1,39 @@
+{
+  "pinocchio": "4.1.0",
+  "seed": 20261204,
+  "difference_step_rad": 1e-05,
+  "velocity_difference_step_s": 0.0002,
+  "rate_range_rad_s": [
+    -1,
+    1
+  ],
+  "acceleration_range_rad_s2": [
+    -1,
+    1
+  ],
+  "gravity_m_s2": [
+    0,
+    0,
+    -10
+  ],
+  "models": [
+    {
+      "package": "equipment/experimental/kuka-kr6-r900-2-1.0.0.equipment.factory",
+      "urdf_sha256": "4b2cd2c01515a2ccdd060f8a0121444b1ddab991f50f769e60aa51d271e2bee5",
+      "configurations": 65,
+      "max_mass_matrix_entry_error_kg_m2": 4.0045211591177576e-10,
+      "max_gravity_error_Nm": 3.84457621294132e-09,
+      "max_velocity_torque_error_Nm": 1.6625113863355523e-07,
+      "max_inverse_dynamics_error_Nm": 1.6612832798301724e-07,
+      "max_forward_error_rad_s2": 2.7724384654703726e-07,
+      "max_torque_error_Nm_per_unit_tool_wrench": [
+        3.7064351587901e-11,
+        3.3708508206942156e-11,
+        3.321376507159357e-11,
+        4.624656213536582e-11,
+        4.416289556274933e-11,
+        6.726974532966778e-11
+      ]
+    }
+  ]
+}

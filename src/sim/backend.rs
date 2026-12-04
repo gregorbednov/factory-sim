@@ -16,9 +16,14 @@ use crate::model_io::ModelDocument;
 use crate::robotics::workcell::{Cell, Sample};
 
 mod gazebo_system;
+mod payload;
+pub use payload::Payload;
 pub(crate) mod kinematic;
 mod world_commands;
 pub use world_commands::WorldCommand;
+
+pub(crate) const GAZEBO_WORKER: &[u8] = include_bytes!("../../adapters/gazebo/worker.py");
+pub(crate) const GAZEBO_WORKCELL: &[u8] = include_bytes!("../../adapters/gazebo/workcell.py");
 
 pub const STEP_NS: u64 = 1_000_000;
 const MAX_STEPS: u32 = 1_000_000;
@@ -45,6 +50,10 @@ pub struct State {
     pub time_ns: u64,
     pub bodies: BTreeMap<String, BodyState>,
     pub joints: BTreeMap<String, f64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub joint_velocities: Commands,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub applied_servo_efforts: Commands,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell: Option<Sample>,
 }
@@ -79,19 +88,22 @@ pub trait PhysicsBackend {
     fn set_gripper(&mut self, _: bool) -> Result<()> {
         bail!("backend does not support a gripper")
     }
+    fn servo_tick(&mut self, _: &Commands) -> Result<State> {
+        bail!("effort-limited servo requires Gazebo")
+    }
     fn advance(&mut self, ticks: u32, velocities: &Commands) -> Result<State>;
 }
 
 pub fn velocities(args: &[String]) -> Result<Commands> {
     let mut result = BTreeMap::new();
     for arg in args {
-        let (joint, rate) = arg.split_once('=').context("expected JOINT=RATE")?;
+        let (joint, rate) = arg.split_once('=').context("expected JOINT=VALUE")?;
         let rate: f64 = rate.parse()?;
         ensure!(
             !joint.is_empty()
                 && rate.is_finite()
                 && result.insert(joint.to_owned(), rate).is_none(),
-            "duplicate joint or invalid velocity"
+            "duplicate joint or invalid joint command"
         );
     }
     Ok(result)
@@ -348,12 +360,15 @@ impl Native {
             time_ns: self.tick * STEP_NS,
             bodies,
             joints: BTreeMap::new(),
+            joint_velocities: Commands::new(),
+            applied_servo_efforts: Commands::new(),
             cell: None,
         }
     }
 }
 
 struct Gazebo {
+    step_ns: u64,
     version: String,
     gripper_closed: bool,
     worker: crate::worker::Worker,
@@ -407,33 +422,30 @@ pub fn axis_limits(doc: &ModelDocument) -> Result<BTreeMap<String, (f64, f64, f6
     Ok(axes)
 }
 
-pub(super) fn zero_effort(doc: &ModelDocument) -> Result<BTreeSet<String>> {
-    let xml = Document::parse(&doc.sdf)?;
-    let mut blocked = BTreeSet::new();
-    for joint in xml.descendants().filter(|n| n.has_tag_name("joint")) {
-        if let Some(e) = child(joint, "axis")
-            .and_then(|a| child(a, "limit"))
-            .and_then(|l| child(l, "effort"))
-            .and_then(|e| e.text())
-            && e.trim().parse::<f64>()? == 0.
-        {
-            blocked.insert(named(joint)?.into());
-        }
-    }
-    Ok(blocked)
+fn effort_limit(model: Node<'_, '_>, name: &str) -> Result<f64> {
+    let joint = model.children()
+        .find(|n| n.has_tag_name("joint") && n.attribute("name") == Some(name))
+        .with_context(|| format!("unknown joint {name}"))?;
+    ensure!(matches!(joint.attribute("type"), Some("prismatic" | "revolute" | "continuous")),
+            "unsupported driven joint {name}");
+    let bound = child(joint, "axis")
+        .and_then(|a| child(a, "limit"))
+        .and_then(|l| child(l, "effort"))
+        .and_then(|e| e.text())
+        .with_context(|| format!("missing effort limit on {name}"))?
+        .trim().parse::<f64>()?;
+    ensure!(bound != 0., "joint {name} has zero effort in the source model");
+    ensure!(bound.is_finite() && bound > 0., "{name} requires a positive finite model effort limit");
+    Ok(bound)
 }
 
-pub fn check_effort(doc: &ModelDocument, driven: &BTreeSet<&str>) -> Result<()> {
-    if driven.is_empty() {
-        return Ok(());
+pub fn drive_limits(doc: &ModelDocument, commands: &Commands) -> Result<Commands> {
+    if commands.is_empty() {
+        return Ok(Commands::new());
     }
-    for disabled in zero_effort(doc)? {
-        ensure!(
-            !driven.contains(disabled.as_str()),
-            "joint {disabled} has zero effort in the source model. Use kinematic motion or a documented drive model"
-        );
-    }
-    Ok(())
+    let xml = Document::parse(&doc.sdf)?;
+    let model = required(xml.root_element(), "model")?;
+    commands.keys().map(|name| Ok((name.clone(), effort_limit(model, name)?))).collect()
 }
 fn check_commands(limits: &BTreeMap<String, f64>, commands: &Commands) -> Result<()> {
     for (name, rate) in commands {
@@ -574,35 +586,31 @@ impl Gazebo {
         commands: &Commands,
         cell: Option<&Cell>,
         seed: u64,
+        step_ns: u64,
     ) -> Result<Self> {
         let (links, limits) = Self::layout(doc, model)?;
         check_commands(&limits, commands)?;
-        check_effort(
-            doc,
-            &commands
-                .iter()
-                .filter(|(_, v)| **v != 0.)
-                .map(|(k, _)| k.as_str())
-                .collect(),
-        )?;
+        for name in commands.keys() {
+            effort_limit(model, name)?;
+        }
         let directory = tempfile::tempdir()?;
         doc.export(&directory.path().join("model"))?;
         let world_path = directory.path().join("world.sdf");
         std::fs::write(
             &world_path,
-            r#"<sdf version="1.11"><world name="factory">
-<gravity>0 0 -10</gravity><physics name="lockstep" type="ignored"><max_step_size>0.001</max_step_size><real_time_factor>0</real_time_factor></physics>
+            format!(r#"<sdf version="1.11"><world name="factory">
+<gravity>0 0 -10</gravity><physics name="lockstep" type="ignored"><max_step_size>{}</max_step_size><real_time_factor>0</real_time_factor></physics>
 <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
-<include><uri>model://model</uri><name>subject</name></include></world></sdf>"#,
+<include><uri>model://model</uri><name>subject</name></include></world></sdf>"#, step_ns as f64 * 1e-9),
         )?;
         let interpreter =
             std::env::var_os("FACTORY_GAZEBO_PYTHON").unwrap_or_else(|| "python3".into());
         let worker = directory.path().join("worker.py");
-        std::fs::write(&worker, include_str!("../../adapters/gazebo/worker.py"))?;
+        std::fs::write(&worker, GAZEBO_WORKER)?;
         if cell.is_some() {
             std::fs::write(
                 directory.path().join("workcell.py"),
-                include_str!("../../adapters/gazebo/workcell.py"),
+                GAZEBO_WORKCELL,
             )?;
         }
         let system = gazebo_system::System::inspect(doc, model)?;
@@ -622,6 +630,7 @@ impl Gazebo {
         let process = crate::worker::Worker::start("Gazebo", &mut command)?;
         let mut backend = Self {
             gripper_closed: false,
+            step_ns,
             worker: process,
             version: String::new(),
             _directory: directory,
@@ -637,7 +646,46 @@ impl Gazebo {
             .as_str()
             .context("missing Gazebo runtime identity")?
             .into();
+        // Keep every axis observable, even when its drive has no usable rating.
+        // A velocity target of zero still engages the drive to resist motion.
+        backend.limits.retain(|name, _| effort_limit(model, name).is_ok());
         Ok(backend)
+    }
+}
+/// Run an isolated joint-effort experiment. Undriven axes are passive.
+pub fn run_efforts(
+    doc: &ModelDocument,
+    ticks: u32,
+    requested: &Commands,
+    step_us: u32,
+) -> Result<(State, Commands, String)> {
+    ensure!((1..=MAX_STEPS).contains(&ticks), "invalid step count");
+    doc.validate()?;
+    let xml = Document::parse(&doc.sdf).context("effort control requires a dynamic SDF model")?;
+    let model = required(xml.root_element(), "model")?;
+    let mut applied = Commands::new();
+    for (name, value) in requested {
+        let bound = effort_limit(model, name)?;
+        ensure!(value.is_finite(), "expected finite effort on {name}");
+        applied.insert(name.clone(), value.clamp(-bound, bound));
+    }
+    ensure!((1..=1_000_000).contains(&step_us), "invalid Gazebo time step");
+    let mut world = Gazebo::new(doc, model, &Commands::new(), None, 0, u64::from(step_us) * 1000)?;
+    let state = world.step(ticks, &Commands::new(), &applied)?;
+    Ok((state, applied, world.version))
+}
+
+impl Gazebo {
+    fn step(&mut self, ticks: u32, velocities: &Commands, efforts: &Commands) -> Result<State> {
+        let result: State = serde_json::from_value(
+            self.worker.request(serde_json::json!({"ticks":ticks,"velocities":velocities,"efforts":efforts,"gripper_closed":self.gripper_closed}))?,
+        )?;
+        self.tick += u64::from(ticks);
+        ensure!(
+            result.tick == self.tick && result.time_ns == self.tick * self.step_ns,
+            "Gazebo clock diverged"
+        );
+        Ok(result)
     }
 }
 impl PhysicsBackend for Gazebo {
@@ -648,18 +696,15 @@ impl PhysicsBackend for Gazebo {
         self.gripper_closed = closed;
         Ok(())
     }
+    fn servo_tick(&mut self, efforts: &Commands) -> Result<State> {
+        let mut state = self.step(1, &Commands::new(), efforts)?;
+        state.applied_servo_efforts = efforts.clone();
+        Ok(state)
+    }
     fn advance(&mut self, ticks: u32, velocities: &Commands) -> Result<State> {
         ensure!((1..=MAX_STEPS).contains(&ticks), "invalid step count");
         check_commands(&self.limits, velocities)?;
-        let result: State = serde_json::from_value(
-            self.worker.request(serde_json::json!({"ticks":ticks,"velocities":velocities,"gripper_closed":self.gripper_closed}))?,
-        )?;
-        self.tick += u64::from(ticks);
-        ensure!(
-            result.tick == self.tick && result.time_ns == self.tick * STEP_NS,
-            "Gazebo clock diverged"
-        );
-        Ok(result)
+        self.step(ticks, velocities, &Commands::new())
     }
 }
 pub fn compatibility(doc: &ModelDocument) -> Result<BTreeMap<&'static str, serde_json::Value>> {
@@ -704,7 +749,7 @@ pub fn open(
     doc: &ModelDocument,
     commands: &Commands,
 ) -> Result<Box<dyn PhysicsBackend>> {
-    open_cell(kind, doc, commands, None, 0)
+    open_cell(kind, doc, commands, None, 0, STEP_NS)
 }
 
 pub fn open_cell(
@@ -713,6 +758,7 @@ pub fn open_cell(
     commands: &Commands,
     cell: Option<&Cell>,
     seed: u64,
+    step_ns: u64,
 ) -> Result<Box<dyn PhysicsBackend>> {
     if let Some(cell) = cell {
         ensure!(
@@ -739,7 +785,7 @@ pub fn open_cell(
             );
             Ok(Box::new(Native::new(model)?))
         }
-        Kind::Gazebo => Ok(Box::new(Gazebo::new(doc, model, commands, cell, seed)?)),
+        Kind::Gazebo => Ok(Box::new(Gazebo::new(doc, model, commands, cell, seed, step_ns)?)),
         Kind::Kinematic => unreachable!(),
     }
 }

@@ -6,6 +6,7 @@ use std::{
     sync::Arc,
 };
 
+use super::robot_evidence::ModelPassport;
 use super::equipment_package::EquipmentPackage;
 use crate::{factory, model_io::ModelDocument, robotics::RobotCell};
 use anyhow::{Context, Result, ensure};
@@ -19,9 +20,95 @@ struct BundledEntry {
     name: String,
     digest: String,
     asset: PathBuf,
+    archive_sha256: String,
+    #[serde(default)]
+    local_import_only: bool,
+    payload_rating: Option<PayloadRating>,
+    link_inertia_provenance: Option<LinkInertiaProvenance>,
+    joint_parameter_origin: Option<String>,
+    model_sha256: String,
+    passport: ModelPassport,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct PayloadRating {
+    pub max_mass_kg: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rated_payload: Option<RatedPayload>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub configuration_dependent_wrist_limits: std::collections::BTreeMap<String, WristLoadLimit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrist_axis_inertia: Option<WristAxisInertia>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radial_load_diagram: Option<RadialLoadDiagram>,
+    pub source: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct RatedPayload {
+    pub mass_kg: f64,
+    pub above_rating_conditions: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct RadialLoadDiagram {
+    pub flange_center_frames: Vec<String>,
+    pub offset_m_mass_kg: Vec<[f64; 2]>,
+    pub reading_margin_kg: f64,
+    pub source: String,
+    pub source_sha256: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct WristLoadLimit {
+    pub maximum_load_moment_nm: f64,
+    pub maximum_kg_m2: f64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct WristAxisInertia {
+    pub joint: String,
+    pub maximum_kg_m2: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_load_moment_nm: Option<f64>,
+    pub axis_through_frame_origin: std::collections::BTreeMap<String, [f64; 3]>,
+}
+
+#[derive(serde::Deserialize)]
+pub struct LinkInertiaProvenance {
+    pub origin: String,
+    pub method: String,
+    pub source: String,
+    #[serde(default)]
+    pub overrides: std::collections::BTreeMap<String, std::collections::BTreeMap<String, ParameterMethod>>,
+}
+
+#[derive(serde::Deserialize)]
+pub struct ParameterMethod {
+    pub origin: String,
+    pub method: String,
+}
+
+pub fn parameter_sources(model_sha256: &str) -> Result<(Option<LinkInertiaProvenance>, Option<(String, String)>)> {
+    let entries: Vec<BundledEntry> =
+        serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
+    Ok(entries.into_iter().find(|e| e.model_sha256 == model_sha256).map(|e| (e.link_inertia_provenance, e.joint_parameter_origin.map(|origin| (origin, e.passport.source)))).unwrap_or_default())
+}
+
+pub fn payload_rating(model_sha256: &str) -> Result<Option<PayloadRating>> {
+    let entries: Vec<BundledEntry> =
+        serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
+    Ok(entries.into_iter().find(|e| e.model_sha256 == model_sha256).and_then(|e| e.payload_rating))
+}
+
+pub fn model_passport(model_sha256: &str) -> Result<Option<ModelPassport>> {
+    let entries: Vec<BundledEntry> =
+        serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
+    Ok(entries.into_iter().find(|e| e.model_sha256 == model_sha256).map(|e| e.passport))
 }
 
 pub struct Physical {
+    pub passport: Option<ModelPassport>,
     pub kind: factory::Kind,
     pub path: PathBuf,
     pub id: String,
@@ -62,6 +149,9 @@ impl Release {
         };
         let name = label.unwrap_or_else(|| format!("{} {}", identity.manufacturer, identity.model));
         Ok(Self::Physical(Physical {
+            passport: serde_json::from_str::<Vec<BundledEntry>>(include_str!(
+                "../../equipment/industrial/catalog.json"
+            ))?.into_iter().find(|e| e.kind == file.kind() && e.digest == digest).map(|e| e.passport),
             kind: file.kind(),
             path: path.into(),
             id,
@@ -128,7 +218,7 @@ pub struct Repository {
     pub errors: Vec<String>,
 }
 
-fn bundled_models() -> Result<Vec<Physical>> {
+fn bundled_models(errors: &mut Vec<String>) -> Result<Vec<Physical>> {
     let binary = std::env::current_exe()?;
     let bin = binary.parent().context("missing executable directory")?;
     let roots = [
@@ -141,6 +231,7 @@ fn bundled_models() -> Result<Vec<Physical>> {
         serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
     Ok(entries
         .into_iter()
+        .filter(|entry| !entry.local_import_only)
         .filter_map(|entry| {
             let path = roots
                 .iter()
@@ -151,7 +242,30 @@ fn bundled_models() -> Result<Vec<Physical>> {
                     source.join("equipment").join(&entry.asset)
                 }))
                 .find(|path| path.is_file())?;
+            let bytes = match fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(err) => {
+                    errors.push(format!("{}: {err}", path.display()));
+                    return None;
+                }
+            };
+            if format!("{:x}", Sha256::digest(&bytes)) != entry.archive_sha256 {
+                // Repacking the same content preserves its release identity. Changed
+                // content must provide its own identity and qualify for its own passport.
+                return match Release::read(&path, &bytes) {
+                    Ok(Release::Physical(model)) => Some(model),
+                    Ok(_) => {
+                        errors.push(format!("{}: expected a physical model or cell", path.display()));
+                        None
+                    }
+                    Err(err) => {
+                        errors.push(format!("{}: {err:#}", path.display()));
+                        None
+                    }
+                };
+            }
             Some(Physical {
+                passport: Some(entry.passport),
                 kind: entry.kind,
                 path,
                 id: entry.id,
@@ -178,7 +292,7 @@ impl Repository {
         dirs.sort();
         dirs.dedup();
         let mut physical_versions = std::collections::BTreeMap::new();
-        let mut physical_paths = bundled_models().unwrap_or_else(|e| {
+        let mut physical_paths = bundled_models(&mut repository.errors).unwrap_or_else(|e| {
             repository.errors.push(e.to_string());
             Vec::new()
         });
@@ -244,11 +358,49 @@ mod tests {
 
     #[test]
     fn bundled_catalog_matches_the_distributed_packages() -> Result<()> {
-        let models = bundled_models()?;
-        assert_eq!(models.len(), 5);
+        let mut errors = Vec::new();
+        let models = bundled_models(&mut errors)?;
+        assert!(errors.is_empty(), "{errors:?}");
+        let entries: Vec<BundledEntry> =
+            serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
+        assert!(!entries.is_empty());
+        for entry in &entries {
+            if entry.local_import_only {
+                assert!(!models.iter().any(|m| m.id == entry.id && m.version == entry.version));
+                continue;
+            }
+            assert!(
+                models.iter().any(|m| m.id == entry.id && m.version == entry.version),
+                "missing catalog release {} {} ({})", entry.id, entry.version, entry.asset.display()
+            );
+        }
+        let mut releases = std::collections::BTreeSet::new();
         for model in models {
+            let passport = model.passport.as_ref().unwrap();
+            assert!(releases.insert((model.id.clone(), model.version.clone())),
+                    "duplicate catalog release {} {}", model.id, model.version);
+            for subsystem in [
+                "Geometry", "Kinematics", "Rigid-body dynamics", "Drives", "Contacts",
+                "Payload", "Controller", "Cycle time", "Energy consumption",
+            ] {
+                assert!(
+                    matches!(passport.validation.get(subsystem).map(String::as_str),
+                             Some("V0" | "V1" | "V2" | "V3" | "V4" | "V5")),
+                    "{} {}: missing or invalid validation level for {subsystem}",
+                    model.id, model.version
+                );
+            }
+            assert_eq!(passport.category == "Main catalog", !passport.catalog_scenarios.is_empty());
+            for scenario in &passport.catalog_scenarios {
+                let result = &passport.scenarios[scenario];
+                assert!(!matches!(result.as_str(), "Unverified" | "Unavailable"));
+            }
+            assert!(passport.source.starts_with("https://"));
+            assert_eq!(passport.scenarios["Unloaded joint motion"].starts_with("V2"), passport.dynamics_scope.is_some());
+            let actual = ModelDocument::read(&model.path)?.fingerprint()?;
+            assert_eq!(model_passport(&actual)?.as_ref(), Some(passport));
             let value = Release::read(&model.path, &fs::read(&model.path)?)?;
-            assert!(matches!(&value, Release::Physical(p) if p.kind == model.kind));
+            assert!(matches!(&value, Release::Physical(p) if p.kind == model.kind && p.passport == model.passport));
             let (id, version, digest) = value.identity()?;
             assert_eq!(
                 (id, version, digest),
@@ -257,6 +409,49 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    fn passport_cycle_results_match_the_benchmarked_archives() -> Result<()> {
+        let entries: Vec<BundledEntry> =
+            serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
+        let report: serde_json::Value = serde_json::from_str(include_str!(
+            "../../docs/benchmarks/reference-round-trip-convergence.json"
+        ))?;
+        let models = report["models"].as_array().unwrap();
+        assert_eq!(entries.iter().filter(|e| e.passport.unloaded_round_trip_convergence.is_some()).count(), models.len());
+        for model in models {
+            let entry = entries.iter().find(|e| model["sha256"].as_str() == Some(e.archive_sha256.as_str())).unwrap();
+            let result = entry.passport.unloaded_round_trip_convergence.as_ref().unwrap();
+            assert_eq!((result.coarse_step_us, result.fine_step_us), (1000, 500));
+            for (step, duration) in [(result.coarse_step_us, result.coarse_cycle_us),
+                                     (result.fine_step_us, result.fine_cycle_us)] {
+                let run = model["runs"].as_array().unwrap().iter()
+                    .find(|r| r["step_us"].as_u64() == Some(step)).unwrap();
+                assert_eq!(run["cycle_us"].as_u64(), Some(duration));
+            }
+            let gate = &model["criteria_1000_to_500_us"];
+            assert_eq!(gate["cycle_limit_fraction"].as_f64(), Some(result.cycle_limit_fraction));
+            assert_eq!(gate["cycle_pass"].as_bool(), Some(result.cycle_pass));
+            let change = result.coarse_cycle_us.abs_diff(result.fine_cycle_us) as f64 / result.coarse_cycle_us as f64;
+            assert_eq!(result.cycle_pass, change <= result.cycle_limit_fraction);
+        }
+        Ok(())
+    }
+    #[test]
+    fn changed_cell_program_does_not_inherit_the_catalog_release_passport() -> Result<()> {
+        let path = Path::new("examples/robotics/ur5e-cell.factory");
+        let bytes = fs::read(path)?;
+        let mut reader = factory::Reader::new(&bytes)?;
+        let mut content = reader.content()?;
+        content["program"]["cell"]["tool"]["max_force_n"] = serde_json::json!(0.5);
+        let changed = factory::encode_typed(factory::Kind::RobotCell, &content)?;
+        let Release::Physical(release) = Release::read(path, &changed)? else {
+            anyhow::bail!("expected a physical release")
+        };
+        assert_eq!(release.id, "universal-robots-ur5e-cell");
+        assert!(release.passport.is_none());
+        Ok(())
+    }
+
     #[test]
     fn simultaneous_install_preserves_release() -> Result<()> {
         let directory = tempfile::tempdir()?;

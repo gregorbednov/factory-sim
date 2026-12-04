@@ -18,6 +18,41 @@ use crate::{
     sim::Snapshot,
 };
 
+pub(super) fn model_passport(
+    ui: &mut Ui,
+    language: Language,
+    p: &crate::project::robot_evidence::ModelPassport,
+) {
+    ui.collapsing(language.text("Model passport"), |ui| {
+        ui.label(format!("{} · {} · {}", language.text(&p.category), p.detail,
+            format_args!("{} {}", language.text("Last reviewed"), p.reviewed)));
+        ui.label(language.text(&p.limitation));
+        ui.hyperlink_to(language.text("Parameter source"), &p.source);
+        for (label, url) in &p.validation_sources {
+            ui.hyperlink_to(language.text(label), url);
+        }
+        ui.label(format!("{} · {}", language.text("Controller"), language.text(&p.controller)));
+        for (scenario, status) in &p.scenarios {
+            let label = format!("{} · {}", language.text(scenario), language.text(status));
+            if p.catalog_scenarios.contains(scenario) {
+                ui.label(format!("{} · {label}", language.text("Main catalog")));
+            } else {
+                ui.label(label);
+            }
+            if scenario == "Unloaded joint motion"
+                && let Some(scope) = &p.dynamics_scope
+            {
+                ui.small(language.text(scope));
+            }
+        }
+        ui.collapsing(language.text("Subsystem validation"), |ui| {
+            for (subsystem, level) in &p.validation {
+                ui.label(format!("{} · {}", language.text(subsystem), level));
+            }
+        });
+    });
+}
+
 pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -> f32 {
     spec.map_or_else(
         || match *kind {
@@ -400,6 +435,9 @@ impl ModelCard {
             .as_ref()
             .map_err(String::as_str)
     }
+    fn classification(&self) -> &str {
+        self.model.passport.as_ref().map_or("Validation unknown", |p| p.category.as_str())
+    }
     fn is_cell(&self) -> bool {
         self.model.kind == crate::factory::Kind::RobotCell
     }
@@ -499,9 +537,9 @@ impl Card {
                 ui.visuals().text_color(),
             );
         }
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name()));
         match self {
             Self::Equipment(entry) => {
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.name()));
                 if response.drag_started() {
                     response.dnd_set_drag_payload(entry.clone());
                 }
@@ -525,12 +563,21 @@ impl Card {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Self::Model(m) => {
+                let classification = format!("{} · {}", language.text(m.classification()), m.model.version);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true,
+                    format!("{} · {classification}", self.name())));
                 if response.drag_started()
                     && let Ok(arm) = m.arm()
                 {
                     response.dnd_set_drag_payload(arm.clone());
                 }
                 let mut place = response.clicked();
+                ui.push_id((&m.model.id, &m.model.version), |ui| {
+                    ui.small(classification);
+                    if let Some(p) = &m.model.passport {
+                        model_passport(ui, language, p);
+                    }
+                });
                 let mut open = false;
                 let title = language.text(if m.is_cell() {
                     "Open cell"
@@ -576,6 +623,8 @@ pub(super) struct Library {
     textures: HashMap<usize, Result<TextureHandle, String>>,
     filter: Option<Category>,
     query: String,
+    #[cfg(not(target_arch = "wasm32"))]
+    robot_category: Option<&'static str>,
 }
 
 impl Library {
@@ -587,6 +636,8 @@ impl Library {
         if self.filter != category {
             self.filter = category;
             self.query.clear();
+            #[cfg(not(target_arch = "wasm32"))]
+            { self.robot_category = None; }
         }
     }
 
@@ -650,29 +701,28 @@ impl Library {
         );
         let cards = entries.into_iter().map(Card::Equipment);
         #[cfg(not(target_arch = "wasm32"))]
-        let cards = cards.chain(
-            repository
-                .physical
-                .into_iter()
-                .filter(|p| {
-                    project
-                        .library_allowlist
-                        .as_ref()
-                        .is_none_or(|s| s.contains(&p.id))
-                })
-                .map(|model| {
-                    Card::Model(ModelCard {
-                        model,
-                        arm: OnceLock::new(),
-                    })
-                }),
-        );
+        let cards = {
+            let mut models: Vec<_> = repository.physical.into_iter()
+                .filter(|model| project.library_allowlist.as_ref().is_none_or(|s| s.contains(&model.id)))
+                .map(|model| ModelCard { model, arm: OnceLock::new() })
+                .collect();
+            models.sort_by_key(|model| match model.classification() {
+                "Main catalog" => 0,
+                "Experimental" => 1,
+                "Kinematic only" => 2,
+                "Archive" => 4,
+                _ => 3,
+            });
+            cards.chain(models.into_iter().map(Card::Model))
+        };
         Self {
             cards: cards.collect(),
             errors,
             textures: HashMap::new(),
             filter: None,
             query: String::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            robot_category: None,
         }
     }
 
@@ -686,6 +736,17 @@ impl Library {
         ui.add(
             egui::TextEdit::singleline(&mut self.query).hint_text(language.text("Search elements")),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.filter.is_none_or(|f| f == Category::Stations) {
+            egui::ComboBox::from_label(language.text("Robot catalog"))
+                .selected_text(language.text(self.robot_category.unwrap_or("All elements")))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.robot_category, None, language.text("All elements"));
+                    for category in ["Main catalog", "Experimental", "Kinematic only", "Archive", "Validation unknown"] {
+                        ui.selectable_value(&mut self.robot_category, Some(category), language.text(category));
+                    }
+                });
+        }
         ui.label(
             egui::RichText::new(language.text("Click to add or drag to the scene"))
                 .color(ui.visuals().weak_text_color()),
@@ -698,7 +759,14 @@ impl Library {
             .cards
             .iter()
             .enumerate()
-            .filter(|(_, card)| card.matches(self.filter, &query))
+            .filter(|(_, card)| {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(category) = self.robot_category {
+                    let Card::Model(m) = card else { return false };
+                    if m.classification() != category { return false; }
+                }
+                card.matches(self.filter, &query)
+            })
             .map(|(index, _)| index)
             .collect();
         if visible.is_empty() {
@@ -939,6 +1007,27 @@ mod tests {
         assert_eq!(found(Some(Category::Stations), "ur5e"), 1);
         assert_eq!(found(Some(Category::Transport), "ur5e"), 0);
         assert_eq!(found(None, "yaskawa"), 0);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn fanuc_releases_show_their_own_catalog_status() {
+        let mut project = Project::empty("FANUC releases");
+        project.library_allowlist = Some(["fanuc-lrmate200id".to_owned()].into());
+        let library = Library::new(&project, Language::Russian);
+        let status = |version: &str| library.cards.iter().find_map(|card| match card {
+            Card::Model(m) if m.model.id == "fanuc-lrmate200id" && m.model.version == version =>
+                Some(m.classification()),
+            _ => None,
+        });
+        let versions: Vec<_> = library.cards.iter().filter_map(|card| match card {
+            Card::Model(m) if m.model.id == "fanuc-lrmate200id" => Some(m.model.version.as_str()),
+            _ => None,
+        }).collect();
+        assert!(versions.iter().position(|&v| v == "2.0.0").unwrap()
+            < versions.iter().position(|&v| v == "1.0.0").unwrap());
+        assert_eq!(status("1.0.0"), Some("Archive"));
+        assert_eq!(status("2.0.0"), Some("Main catalog"));
     }
 
     #[test]

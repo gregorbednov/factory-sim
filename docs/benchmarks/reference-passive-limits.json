@@ -1,0 +1,1517 @@
+{
+  "pinocchio": "4.1.0",
+  "gravity_m_s2": [
+    0,
+    0,
+    -10
+  ],
+  "initial_state": "all joint angles and rates zero, fixed base, no payload",
+  "models": [
+    {
+      "package": "equipment/experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+      "sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+      "engine": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+      "joint_names": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "J5",
+        "J6"
+      ],
+      "speed_limits_rad_s": [
+        7.853981633974483,
+        6.632251157578453,
+        9.075712110370514,
+        9.599310885968812,
+        9.512044423369096,
+        17.453292519943297
+      ],
+      "lower_position_limits_rad": [
+        -3.141592653589793,
+        -1.7453292519943295,
+        -1.2217304763960306,
+        -3.3161255787892263,
+        -2.181661564992912,
+        -6.283185307179586
+      ],
+      "upper_position_limits_rad": [
+        3.141592653589793,
+        2.530727415391778,
+        3.5779249665883754,
+        3.3161255787892263,
+        2.181661564992912,
+        6.283185307179586
+      ],
+      "runs": [
+        {
+          "step_us": 2000,
+          "last_matching_time_us": 270000,
+          "max_abs_energy_change_before_divergence_J": 0.0706146109873913,
+          "first_divergence": {
+            "constraint": {
+              "axis": "J3",
+              "velocity_bound_rad_s": -6.1903898758254305,
+              "post_step_speed_excess_rad_s": {
+                "J5": 4.24537561713087
+              },
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                0.0,
+                0.25165051327905036,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                1.6263032587282567e-19,
+                2.0643209364124004e-16,
+                0.25165051302735686,
+                -3.612595520039591e-18,
+                -2.6020852139652106e-18,
+                1.6940658945086007e-21
+              ],
+              "predicted_velocities_rad_s": [
+                -0.0681866713482072,
+                2.5950541320315366,
+                -6.1903898758254305,
+                0.9353664082080604,
+                -13.757420045099838,
+                -0.02389418928619108
+              ],
+              "max_velocity_error_rad_s": 4.59987248291327e-09,
+              "kinetic_energy_change_at_step_start_configuration_J": -1.7213191535870396
+            },
+            "time_us": 272000,
+            "free_position_rad": [
+              -0.004981424250094871,
+              0.149158882238823,
+              -1.2243293880661503,
+              0.07446521842550213,
+              0.8964853734875152,
+              -0.006808377926719886
+            ],
+            "position_rad": [
+              -0.004991180123434117,
+              0.14913768180097656,
+              -1.2217304763986299,
+              0.07591817836751044,
+              0.8872871919164144,
+              -0.007844063717213284
+            ],
+            "free_velocity_rad_s": [
+              -0.06330873467370575,
+              2.6056543509653682,
+              -7.489845710885277,
+              0.20888643647730676,
+              -9.158329254949534,
+              0.49394870647843986
+            ],
+            "velocity_rad_s": [
+              -0.06818667134332841,
+              2.5950541320421388,
+              -6.190389877125108,
+              0.9353664074814555,
+              -13.757420040499966,
+              -0.02389418876825855
+            ],
+            "free_speed_limit_exceeded": [],
+            "free_position_limit_exceeded": [
+              "J3"
+            ],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {
+                  "J5": 4.24537561713087
+                }
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        },
+        {
+          "step_us": 1000,
+          "last_matching_time_us": 272000,
+          "max_abs_energy_change_before_divergence_J": 0.03547925486488168,
+          "first_divergence": {
+            "constraint": {
+              "axis": "J3",
+              "velocity_bound_rad_s": -2.51147566747445,
+              "post_step_speed_excess_rad_s": {
+                "J5": 17.76559853171485
+              },
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                0.0,
+                0.9602514843940839,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                -3.686287386450715e-18,
+                1.8041124150158794e-16,
+                0.9602514834337467,
+                -5.758129975434734e-18,
+                -6.938893903907228e-18,
+                8.470329472543003e-22
+              ],
+              "predicted_velocities_rad_s": [
+                -0.08141094975269253,
+                2.5980288273401855,
+                -2.51147566747445,
+                2.977850469061515,
+                -27.277642972904943,
+                -1.523588054712912
+              ],
+              "max_velocity_error_rad_s": 1.7820994457906636e-08,
+              "kinetic_energy_change_at_step_start_configuration_J": -4.794992071280491
+            },
+            "time_us": 273000,
+            "free_position_rad": [
+              -0.0050296152914657746,
+              0.15177087780777196,
+              -1.226694475665602,
+              0.07443817268075462,
+              0.8875738367121343,
+              -0.0066252113952868326
+            ],
+            "position_rad": [
+              -0.005047495448820021,
+              0.15172181078535035,
+              -1.221730476400995,
+              0.07721336576444471,
+              0.8697544309588842,
+              -0.008639175391328984
+            ],
+            "free_velocity_rad_s": [
+              -0.06353079238056401,
+              2.647095849810869,
+              -7.47547493704582,
+              0.20265738259597313,
+              -9.45823720183382,
+              0.4903759433433834
+            ],
+            "velocity_rad_s": [
+              -0.08141094973481075,
+              2.5980288273892573,
+              -2.511475672438893,
+              2.977850466286072,
+              -27.277642955083948,
+              -1.523588052698767
+            ],
+            "free_speed_limit_exceeded": [],
+            "free_position_limit_exceeded": [
+              "J3"
+            ],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {
+                  "J5": 17.76559853171485
+                }
+              },
+              {
+                "elapsed_us": 1000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        },
+        {
+          "step_us": 500,
+          "last_matching_time_us": 272500,
+          "max_abs_energy_change_before_divergence_J": 0.01778193786562099,
+          "first_divergence": {
+            "constraint": {
+              "axis": "J3",
+              "velocity_bound_rad_s": -2.6661563911196673,
+              "post_step_speed_excess_rad_s": {
+                "J5": 17.252977221108665
+              },
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                0.0,
+                0.9283342810290015,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                2.1250362580715887e-17,
+                -6.938893903907228e-17,
+                0.9283342801004955,
+                1.820951430007295e-17,
+                -1.734723475976807e-18,
+                8.470329472543003e-22
+              ],
+              "predicted_velocities_rad_s": [
+                -0.08064199043031064,
+                2.60592439875865,
+                -2.6661563911196673,
+                2.8860099799246597,
+                -26.76502166176953,
+                -1.4683652879378097
+              ],
+              "max_velocity_error_rad_s": 1.7291768017457798e-08,
+              "kinetic_energy_change_at_step_start_configuration_J": -4.703207196086398
+            },
+            "time_us": 273000,
+            "free_position_rad": [
+              -0.005021762656203387,
+              0.15174994068695927,
+              -1.2241306062470534,
+              0.07432465232454948,
+              0.8878991661453265,
+              -0.006781946323437997
+            ],
+            "position_rad": [
+              -0.005030329344581007,
+              0.15172571522481504,
+              -1.2217304763984311,
+              0.0756664805184437,
+              0.8792548810878856,
+              -0.007759809492193135
+            ],
+            "free_velocity_rad_s": [
+              -0.0635086136579337,
+              2.6543753230955893,
+              -7.466416093165157,
+              0.20235358945205997,
+              -9.476451529595874,
+              0.4873610515285511
+            ],
+            "velocity_rad_s": [
+              -0.08064199041317413,
+              2.60592439880711,
+              -2.666156395920815,
+              2.8860099772405103,
+              -26.765021644477763,
+              -1.4683652859817231
+            ],
+            "free_speed_limit_exceeded": [],
+            "free_position_limit_exceeded": [
+              "J3"
+            ],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {
+                  "J5": 17.252977221108665
+                }
+              },
+              {
+                "elapsed_us": 500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        },
+        {
+          "step_us": 250,
+          "last_matching_time_us": 272750,
+          "max_abs_energy_change_before_divergence_J": 0.008901453829977868,
+          "first_divergence": {
+            "constraint": {
+              "axis": "J3",
+              "velocity_bound_rad_s": -2.987888903582814,
+              "post_step_speed_excess_rad_s": {
+                "J5": 16.113452409773487
+              },
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                0.0,
+                0.8651215536664597,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                6.071532165918825e-18,
+                -4.996003610813204e-16,
+                0.8651215528009945,
+                5.86570315973603e-18,
+                0.0,
+                -1.6940658945086007e-21
+              ],
+              "predicted_velocities_rad_s": [
+                -0.07939257421594925,
+                2.612390607914436,
+                -2.987888903582814,
+                2.7034543468158203,
+                -25.625496849288954,
+                -1.3407615535423838
+              ],
+              "max_velocity_error_rad_s": 1.6146373127412517e-08,
+              "kinetic_energy_change_at_step_start_configuration_J": -4.520157264781902
+            },
+            "time_us": 273000,
+            "free_position_rad": [
+              -0.005017811548356348,
+              0.1517384797540759,
+              -1.222848972499919,
+              0.07426794898529626,
+              0.8880629599483809,
+              -0.006860198775873413
+            ],
+            "position_rad": [
+              -0.005021785459662391,
+              0.151727074361577,
+              -1.2217304763971495,
+              0.0748932613072247,
+              0.88402796824968,
+              -0.007316851359924132
+            ],
+            "free_velocity_rad_s": [
+              -0.06349692897587385,
+              2.6580121779555586,
+              -7.461873319136261,
+              0.2022050565997881,
+              -9.485530038338933,
+              0.4858487844878289
+            ],
+            "velocity_rad_s": [
+              -0.0793925742000473,
+              2.612390607960075,
+              -2.9878889080585758,
+              2.7034543443135792,
+              -25.62549683314258,
+              -1.340761551715049
+            ],
+            "free_speed_limit_exceeded": [],
+            "free_position_limit_exceeded": [
+              "J3"
+            ],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {
+                  "J5": 16.113452409773487
+                }
+              },
+              {
+                "elapsed_us": 250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "package": "examples/robotics/ur5e-cell.factory",
+      "sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+      "engine": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+      "joint_names": [
+        "shoulder_pan_joint",
+        "shoulder_lift_joint",
+        "elbow_joint",
+        "wrist_1_joint",
+        "wrist_2_joint",
+        "wrist_3_joint"
+      ],
+      "speed_limits_rad_s": [
+        3.141592653589793,
+        3.141592653589793,
+        3.141592653589793,
+        3.141592653589793,
+        3.141592653589793,
+        3.141592653589793
+      ],
+      "lower_position_limits_rad": [
+        -6.283185307179586,
+        -6.283185307179586,
+        -3.141592653589793,
+        -6.283185307179586,
+        -6.283185307179586,
+        -6.283185307179586
+      ],
+      "upper_position_limits_rad": [
+        6.283185307179586,
+        6.283185307179586,
+        3.141592653589793,
+        6.283185307179586,
+        6.283185307179586,
+        6.283185307179586
+      ],
+      "runs": [
+        {
+          "step_us": 2000,
+          "last_matching_time_us": 130000,
+          "max_abs_energy_change_before_divergence_J": 0.13423548525896223,
+          "first_divergence": {
+            "constraint": {
+              "axis": "shoulder_lift_joint",
+              "velocity_bound_rad_s": 3.141592653589793,
+              "post_step_speed_excess_rad_s": {},
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                -0.008365039632373845,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                2.2357434642777257e-17,
+                -0.008365039624009255,
+                -2.0107333970043571e-16,
+                -9.520438568901522e-18,
+                2.681071036296674e-18,
+                -6.945670167485263e-20
+              ],
+              "predicted_velocities_rad_s": [
+                -0.046138233776144226,
+                3.141592653589793,
+                -3.079568693831307,
+                -2.697716319996119,
+                0.06914250911356219,
+                2.6352776998532033
+              ],
+              "max_velocity_error_rad_s": 1.9698465081319227e-11,
+              "kinetic_energy_change_at_step_start_configuration_J": -0.026318981901185295
+            },
+            "time_us": 132000,
+            "free_position_rad": [
+              -0.0015769911369646528,
+              0.21408127429483084,
+              -0.21853964712769136,
+              -0.08656072133935433,
+              0.002404561414455081,
+              0.09100479287406071
+            ],
+            "position_rad": [
+              -0.0015767103287649444,
+              0.21406241731538983,
+              -0.21850025059544603,
+              -0.08656533800851737,
+              0.002404148267528804,
+              0.09098887248622689
+            ],
+            "free_velocity_rad_s": [
+              -0.046278637876138846,
+              3.1510211433197255,
+              -3.0992669599736784,
+              -2.6954079854122868,
+              0.06934908257690707,
+              2.6432378937780694
+            ],
+            "velocity_rad_s": [
+              -0.04613823377628462,
+              3.1415926535992216,
+              -3.0795686938510056,
+              -2.6977163199938112,
+              0.06914250911376874,
+              2.6352776998611636
+            ],
+            "free_speed_limit_exceeded": [
+              "shoulder_lift_joint"
+            ],
+            "free_position_limit_exceeded": [],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        },
+        {
+          "step_us": 1000,
+          "last_matching_time_us": 131000,
+          "max_abs_energy_change_before_divergence_J": 0.06775685797946096,
+          "first_divergence": {
+            "constraint": {
+              "axis": "shoulder_lift_joint",
+              "velocity_bound_rad_s": 3.141592653589793,
+              "post_step_speed_excess_rad_s": {},
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                -0.008055766789963805,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                9.244094069859807e-18,
+                -0.008055766781907864,
+                7.760261752859723e-17,
+                2.170416048220738e-18,
+                -5.368071303224128e-19,
+                6.776263578034403e-20
+              ],
+              "predicted_velocities_rad_s": [
+                -0.04649302764827118,
+                3.141592653589793,
+                -3.0782028452615315,
+                -2.719084139381126,
+                0.06967453555938251,
+                2.6552764777182674
+              ],
+              "max_velocity_error_rad_s": 1.8956836100869623e-11,
+              "kinetic_energy_change_at_step_start_configuration_J": -0.025344495993586916
+            },
+            "time_us": 132000,
+            "free_position_rad": [
+              -0.0015694417582724697,
+              0.21249648480708172,
+              -0.2169394734318971,
+              -0.08615026479198755,
+              0.002393642449058219,
+              0.09057901734575226
+            ],
+            "position_rad": [
+              -0.0015693055550255513,
+              0.21248740851971626,
+              -0.21692051646858315,
+              -0.08615243068425574,
+              0.0023934424549793107,
+              0.09057130377099294
+            ],
+            "free_velocity_rad_s": [
+              -0.04662923089532575,
+              3.1506689409643203,
+              -3.097159808594427,
+              -2.716918247110775,
+              0.0698745296384908,
+              2.6629900524853
+            ],
+            "velocity_rad_s": [
+              -0.04649302764840738,
+              3.1415926535988694,
+              -3.0782028452804884,
+              -2.71908413937896,
+              0.06967453555958253,
+              2.655276477725981
+            ],
+            "free_speed_limit_exceeded": [
+              "shoulder_lift_joint"
+            ],
+            "free_position_limit_exceeded": [],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        },
+        {
+          "step_us": 500,
+          "last_matching_time_us": 131500,
+          "max_abs_energy_change_before_divergence_J": 0.03403960886469548,
+          "first_divergence": {
+            "constraint": {
+              "axis": "shoulder_lift_joint",
+              "velocity_bound_rad_s": 3.141592653589793,
+              "post_step_speed_excess_rad_s": {},
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                -0.007903735737282733,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                -2.893337492878602e-17,
+                -0.007903735729379809,
+                -3.373865636603071e-16,
+                -8.778649465343569e-18,
+                2.6480367513537564e-18,
+                -8.173867941003998e-20
+              ],
+              "predicted_velocities_rad_s": [
+                -0.04667037077031801,
+                3.141592653589793,
+                -3.0775166889733336,
+                -2.7297732376978248,
+                0.0699409414324201,
+                2.6652778222226727
+              ],
+              "max_velocity_error_rad_s": 1.859312703800242e-11,
+              "kinetic_energy_change_at_step_start_configuration_J": -0.02486550247162991
+            },
+            "time_us": 132000,
+            "free_position_rad": [
+              -0.0015655989765811192,
+              0.211704177977782,
+              -0.21613979383209622,
+              -0.08594093108216137,
+              0.002388085699359661,
+              0.09036234406110029
+            ],
+            "position_rad": [
+              -0.0015655319174457732,
+              0.21169972636849216,
+              -0.21613049744184282,
+              -0.08594197961652558,
+              0.00238798733180493,
+              0.09035854840929662
+            ],
+            "free_velocity_rad_s": [
+              -0.04680448904114411,
+              3.150495872178371,
+              -3.096109469498709,
+              -2.7276761689672946,
+              0.0701376765420787,
+              2.6728691258376065
+            ],
+            "velocity_rad_s": [
+              -0.046670370770452135,
+              3.141592653598696,
+              -3.0775166889919268,
+              -2.7297732376957278,
+              0.06994094143261684,
+              2.665277822230264
+            ],
+            "free_speed_limit_exceeded": [
+              "shoulder_lift_joint"
+            ],
+            "free_position_limit_exceeded": [],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        },
+        {
+          "step_us": 250,
+          "last_matching_time_us": 131500,
+          "max_abs_energy_change_before_divergence_J": 0.01702321384941996,
+          "first_divergence": {
+            "constraint": {
+              "axis": "shoulder_lift_joint",
+              "velocity_bound_rad_s": 3.141592653589793,
+              "post_step_speed_excess_rad_s": {},
+              "predicted_generalized_impulse_Nm_s": [
+                0.0,
+                -0.002968917270806686,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "observed_generalized_impulse_Nm_s": [
+                3.086609235618352e-17,
+                -0.0029689172678371333,
+                2.282060019926979e-16,
+                9.642940708898175e-18,
+                -2.9220519097905226e-18,
+                2.3081647812679684e-20
+              ],
+              "predicted_velocities_rad_s": [
+                -0.04658037803845969,
+                3.141592653589793,
+                -3.084631489697884,
+                -2.717830834905594,
+                0.06982049218900784,
+                2.6604509571585915
+              ],
+              "max_velocity_error_rad_s": 6.985079181731635e-12,
+              "kinetic_energy_change_at_step_start_configuration_J": -0.009332093758649043
+            },
+            "time_us": 131750,
+            "free_position_rad": [
+              -0.001551937679090127,
+              0.21052044331928335,
+              -0.21496615753354406,
+              -0.08515198275161426,
+              0.0023677158359753933,
+              0.0895836161902005
+            ],
+            "position_rad": [
+              -0.001551925107309761,
+              0.21051960714381793,
+              -0.21496441123188986,
+              -0.08515218111118736,
+              0.002367697391180571,
+              0.08958290453510695
+            ],
+            "free_velocity_rad_s": [
+              -0.04663066515997458,
+              3.144937355454838,
+              -3.0916166963216503,
+              -2.7170373966124117,
+              0.06989427136836994,
+              2.663297577535631
+            ],
+            "velocity_rad_s": [
+              -0.04658037803850998,
+              3.141592653593138,
+              -3.084631489704869,
+              -2.7178308349048006,
+              0.06982049218908161,
+              2.660450957161438
+            ],
+            "free_speed_limit_exceeded": [
+              "shoulder_lift_joint"
+            ],
+            "free_position_limit_exceeded": [],
+            "bound_samples": [
+              {
+                "elapsed_us": 0,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 1750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 2750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 3750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 4750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 5750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 6750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 7750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 8750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9250,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9500,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 9750,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              },
+              {
+                "elapsed_us": 10000,
+                "position_excess_rad": {},
+                "speed_excess_rad_s": {}
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "horizon_us": 1000000,
+  "post_transition_window_us": 10000,
+  "speed_excess_threshold_rad_s": 1e-07,
+  "position_excess_threshold_rad": 1e-09,
+  "one_step_velocity_tolerance_rad_s": 1e-07,
+  "one_step_position_tolerance_rad": 1e-09
+}

@@ -860,6 +860,7 @@ pub fn observations(
         });
     }
     let file = ObservationFile {
+        robot_evidence: None,
         controllers: serde_json::from_value(series["controllers"].clone())
             .context("invalid commissioning controller metadata")?,
         version: des::VERSION,

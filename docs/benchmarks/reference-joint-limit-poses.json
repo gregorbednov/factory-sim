@@ -1,0 +1,105 @@
+[
+  {
+    "package": "equipment/experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+    "sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+    "urdf_sha256": "121efd08e706f6b0a038f027b6d23f7d0012006e77fb50d189135b69b1da6ce9",
+    "pinocchio": "4.1.0",
+    "joint_limits_rad": {
+      "J1": [
+        -3.141592653589793,
+        3.141592653589793
+      ],
+      "J2": [
+        -1.7453292519943295,
+        2.530727415391778
+      ],
+      "J3": [
+        -1.2217304763960306,
+        3.5779249665883754
+      ],
+      "J4": [
+        -3.3161255787892263,
+        3.3161255787892263
+      ],
+      "J5": [
+        -2.181661564992912,
+        2.181661564992912
+      ],
+      "J6": [
+        -6.283185307179586,
+        6.283185307179586
+      ]
+    },
+    "links": [
+      "tool0",
+      "base_link",
+      "J1_link",
+      "J2_link",
+      "J3_link",
+      "J4_link",
+      "J5_link",
+      "J6_link",
+      "wbase",
+      "flange",
+      "fanuc_flange"
+    ],
+    "configurations": 64,
+    "link_poses": 704,
+    "max_error": {
+      "translation_m": 2.779024842816778e-16,
+      "rotation_rad": 5.020998204742653e-16
+    }
+  },
+  {
+    "package": "examples/robotics/ur5e-cell.factory",
+    "sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+    "urdf_sha256": "aff27a11a11f31b799e6245167616e771d06a9e77c1cf5232fb0586acb99f136",
+    "pinocchio": "4.1.0",
+    "joint_limits_rad": {
+      "shoulder_pan_joint": [
+        -6.283185307179586,
+        6.283185307179586
+      ],
+      "shoulder_lift_joint": [
+        -6.283185307179586,
+        6.283185307179586
+      ],
+      "elbow_joint": [
+        -3.141592653589793,
+        3.141592653589793
+      ],
+      "wrist_1_joint": [
+        -6.283185307179586,
+        6.283185307179586
+      ],
+      "wrist_2_joint": [
+        -6.283185307179586,
+        6.283185307179586
+      ],
+      "wrist_3_joint": [
+        -6.283185307179586,
+        6.283185307179586
+      ]
+    },
+    "links": [
+      "base_link",
+      "base_link_inertia",
+      "shoulder_link",
+      "upper_arm_link",
+      "forearm_link",
+      "wrist_1_link",
+      "wrist_2_link",
+      "wrist_3_link",
+      "ft_frame",
+      "base",
+      "flange",
+      "tool0"
+    ],
+    "configurations": 64,
+    "link_poses": 768,
+    "max_error": {
+      "translation_m": 1.2719202621569003e-16,
+      "rotation_rad": 4.837603637844955e-16
+    }
+  }
+]

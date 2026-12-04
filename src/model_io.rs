@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{factory, project};
 mod fuel;
+mod parameters;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -64,6 +65,8 @@ pub enum Command {
         #[arg(long, default_value_t = 0.0001)]
         tolerance_m: f64,
     },
+    /// Evaluate link poses for complete joint maps, one JSON object per line on stdin.
+    LinkPoses { model: PathBuf },
     /// Bundle a physical model, fixtures, robot program and PLCs for offline use.
     PackCell {
         model: PathBuf,
@@ -146,7 +149,7 @@ pub enum Command {
         #[arg(long, value_enum)]
         backend: Option<crate::sim::backend::Kind>,
     },
-    /// Execute a robot and its embedded PLCs on an external millisecond clock.
+    /// Execute a robot and its embedded PLCs on an externally stepped simulation clock.
     Program {
         model: PathBuf,
         program: Option<PathBuf>,
@@ -167,6 +170,19 @@ pub enum Command {
         /// Holds joint velocity commands in rad/s or m/s during the run.
         #[arg(long = "velocity", value_name = "JOINT=RATE")]
         velocities: Vec<String>,
+        /// Hold joint torque (N m) or linear force (N), saturated at the model effort limit.
+        #[arg(
+            long = "effort",
+            value_name = "JOINT=VALUE",
+            conflicts_with = "velocities"
+        )]
+        efforts: Vec<String>,
+        /// Gazebo integration step in microseconds (default 1000).
+        #[arg(long, value_parser=clap::value_parser!(u32).range(1..=1_000_000))]
+        step_us: Option<u32>,
+        /// JSON description of rigid bodies attached to a named tool frame (Gazebo).
+        #[arg(long)]
+        payload: Option<PathBuf>,
     },
     /// Export the nominal physics of a native cuboid crate or fixed barrier.
     FromPart {
@@ -177,6 +193,8 @@ pub enum Command {
     },
     /// Print structure, resource omissions, conversions, plugins and backend requirements.
     Inspect { model: PathBuf },
+    /// Report URDF geometry, inertias and drive parameters with units and source evidence.
+    Parameters { model: PathBuf },
     /// Export a Gazebo model directory, including the original description.
     Export {
         model: PathBuf,
@@ -218,6 +236,7 @@ pub struct Identity {
 
 #[derive(Default, Serialize)]
 struct Summary {
+    model_passport: Option<project::robot_evidence::ModelPassport>,
     model_sha256: String,
     models: Vec<String>,
     links: Vec<String>,
@@ -719,14 +738,12 @@ impl ModelDocument {
                     );
                     source.clone()
                 };
+                let description = expanded_urdf.as_deref().unwrap_or(&original);
+                let parsed = xml(description)?;
+                ensure!(parsed.root_element().has_tag_name("robot"), "expected URDF robot");
+                parameters::validate_declarations(&parsed)?;
                 if kinematics_only {
-                    let source = fs::read_to_string(input)?;
-                    let parsed = xml(&source)?;
-                    ensure!(
-                        parsed.root_element().has_tag_name("robot"),
-                        "expected URDF robot"
-                    );
-                    let mut portable = source.clone();
+                    let mut portable = description.to_owned();
                     let mut replacements = Vec::new();
                     for node in parsed
                         .descendants()
@@ -770,6 +787,7 @@ impl ModelDocument {
             "package.xml",
             "factory-equipment.json",
             "factory-instance.json",
+            "factory-drive-parameters.json",
             "calibration.yaml",
         ] {
             if base.join(name).is_file() {
@@ -789,6 +807,9 @@ impl ModelDocument {
             missing: collector.missing,
         };
         doc.validate()?;
+        if doc.resources.contains_key("factory-drive-parameters.json") {
+            parameters::report(&doc).context("invalid drive parameter file")?;
+        }
         Ok(doc)
     }
 
@@ -841,8 +862,10 @@ impl ModelDocument {
         } else {
             models(&self.sdf)?
         };
+        let model_sha256 = self.fingerprint()?;
         let mut report = Summary {
-            model_sha256: self.fingerprint()?,
+            model_passport: project::equipment_repository::model_passport(&model_sha256)?,
+            model_sha256,
             resources: self.resources.keys().cloned().collect(),
             missing_resources: self.missing.clone(),
             conversion_notes: self.conversion_notes.clone(),
@@ -1056,6 +1079,22 @@ pub fn run(command: Command) -> Result<()> {
             )?;
             println!("{}", serde_json::to_string_pretty(&solution)?);
         }
+        Command::LinkPoses { model } => {
+            use crate::sim::backend::{Commands, Kind, PhysicsCheckpoint};
+            use std::io::{BufRead, Write};
+            let mut world = crate::sim::backend::open(
+                Kind::Kinematic, &ModelDocument::read(&model)?, &Commands::new()
+            )?;
+            let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+            for (i, line) in std::io::stdin().lock().lines().enumerate() {
+                let joints = serde_json::from_str(&line?).with_context(|| format!("invalid joint map on line {}", i+1))?;
+                let state = world.restore(&PhysicsCheckpoint::Kinematic { tick: 0, joints }, &Commands::new())
+                    .with_context(|| format!("invalid configuration on line {}", i+1))?;
+                serde_json::to_writer(&mut out, &state.bodies)?;
+                writeln!(out)?;
+            }
+            out.flush()?;
+        }
         Command::PackCell {
             model,
             program,
@@ -1259,12 +1298,47 @@ pub fn run(command: Command) -> Result<()> {
             backend,
             ticks,
             velocities,
+            efforts,
+            step_us,
+            payload,
         } => {
-            let doc = ModelDocument::read(&model)?;
-            let commands = crate::sim::backend::velocities(&velocities)?;
-            let mut world = crate::sim::backend::open(backend, &doc, &commands)?;
-            let state = world.advance(ticks, &commands)?;
-            println!("{}", serde_json::to_string_pretty(&state)?);
+            let mut doc = ModelDocument::read(&model)?;
+            let load = if let Some(path) = payload {
+                ensure!(backend == crate::sim::backend::Kind::Gazebo, "rigid payload requires --backend gazebo");
+                let payload: crate::sim::backend::Payload = serde_json::from_slice(&fs::read(path)?)?;
+                Some(payload.attach(&mut doc)?)
+            } else {
+                None
+            };
+            ensure!(step_us.is_none() || backend == crate::sim::backend::Kind::Gazebo,
+                    "--step-us requires --backend gazebo");
+            let step_us = step_us.unwrap_or(1000);
+            let mut report = if efforts.is_empty() {
+                let commands = crate::sim::backend::velocities(&velocities)?;
+                let mut world = crate::sim::backend::open_cell(
+                    backend, &doc, &commands, None, 0, u64::from(step_us) * 1000,
+                )?;
+                let mut report = serde_json::to_value(world.advance(ticks, &commands)?)?;
+                if backend == crate::sim::backend::Kind::Gazebo {
+                    report["step_us"] = serde_json::json!(step_us);
+                    report["engine_version"] = serde_json::json!(world.version());
+                }
+                report
+            } else {
+                ensure!(backend == crate::sim::backend::Kind::Gazebo, "joint effort requires --backend gazebo");
+                let requested = crate::sim::backend::velocities(&efforts)?;
+                let (state, applied, engine) = crate::sim::backend::run_efforts(&doc, ticks, &requested, step_us)?;
+                let mut report = serde_json::to_value(state)?;
+                report["step_us"] = serde_json::json!(step_us);
+                report["engine_version"] = serde_json::json!(engine);
+                report["requested_efforts"] = serde_json::to_value(requested)?;
+                report["applied_effort_commands"] = serde_json::to_value(applied)?;
+                report
+            };
+            if let Some(load) = load {
+                report["load"] = load;
+            }
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::Import {
             source,
@@ -1296,6 +1370,7 @@ pub fn run(command: Command) -> Result<()> {
             doc.export(&directory)?;
             println!("{}", serde_json::to_string_pretty(&doc.inspect()?)?);
         }
+        Command::Parameters { model } => println!("{}", serde_json::to_string_pretty(&parameters::report(&ModelDocument::read(&model)?)?)?),
         Command::Inspect { model } => println!(
             "{}",
             serde_json::to_string_pretty(&ModelDocument::read(&model)?.inspect()?)?
