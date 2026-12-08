@@ -144,6 +144,10 @@ impl Teach {
         };
         robot.base = base.to_array();
         robot.table = table.map(|p| p.id.clone());
+        if let Some(top) = table.and_then(TableTop::of) {
+            if let Some(base) = top.clamp_mount(&robot, robot.base) { robot.base = base; }
+            // If impossible, keep binding; set_robot returns a diagnostic instead of silently detaching.
+        }
         self.change = Some((key, robot));
     }
     fn sync(&mut self, id: &str, s: &Snapshot) {
@@ -407,7 +411,9 @@ impl Teach {
                                 .and_then(|id| p.parts.iter().find(|part| &part.id == id))
                                 .and_then(TableTop::of)
                         {
-                            base = top.clamp_base(base.to_array()).into();
+                            if let Some(clamped) = top.clamp_mount(r, base.to_array()) {
+                                base = clamped.into();
+                            }
                         }
                         self.base = Some(base);
                     } else {
@@ -439,12 +445,14 @@ impl Teach {
                     }
                 }
                 if response.drag_stopped_by(primary) || !ui.input(|i| i.pointer.primary_down()) {
+                    let vertical_base_drag = self.mode == Mode::Base && d.axis == 1;
                     self.drag = None;
                     if self.base.is_some() || self.base_yaw.is_some() {
                         let mut changed = r.clone();
                         if let Some(base) = self.base.take() {
                             changed.base = base.to_array();
-                            if let Some(table) = &changed.table
+                            if vertical_base_drag
+                                && let Some(table) = &changed.table
                                 && !p
                                     .parts
                                     .iter()

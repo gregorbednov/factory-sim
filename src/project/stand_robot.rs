@@ -57,20 +57,103 @@ impl TableTop {
             && z.abs() <= self.half[1] + 1e-4
     }
 
-    #[cfg(feature = "studio")]
-    pub(crate) fn clamp_base(&self, point: [f32; 3]) -> [f32; 3] {
-        self.at(self.local(point))
+    // Allowed origin interval after projecting the stationary assembly into table coordinates.
+    // None means unknown geometry or an assembly larger than the table.
+    fn mount_bounds(&self, vertices: &[[f64; 3]], yaw: f32) -> Option<([f64; 2], [f64; 2])> {
+        if vertices.len() < 3 || !yaw.is_finite() || !self.yaw.is_finite()
+            || !self.center.iter().all(|v| v.is_finite())
+            || !self.half.iter().all(|v| v.is_finite() && *v > 0.) {
+            return None;
+        }
+        let (s, c) = ((yaw as f64 - self.yaw as f64).to_radians()).sin_cos();
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        for &[x, y, z] in vertices {
+            if ![x, y, z].iter().all(|v| v.is_finite()) { return None; }
+            // URDF (x,y,z) -> stand (x,z,-y), then relative yaw.
+            let q = [c*x - s*y, -s*x - c*y];
+            for i in 0..2 { min[i] = min[i].min(q[i]); max[i] = max[i].max(q[i]); }
+        }
+        // Reject point/line projections in the URDF horizontal plane.
+        let a = vertices[0];
+        let b = vertices.iter().max_by(|u, v| {
+            let dist = |p: &[f64; 3]| (p[0]-a[0]).hypot(p[1]-a[1]);
+            dist(u).total_cmp(&dist(v))
+        })?;
+        let dx = b[0]-a[0];
+        let dy = b[1]-a[1];
+        let length = dx.hypot(dy);
+        if !length.is_finite() || length <= 1e-9 || !vertices.iter().any(|p| {
+            ((dx/length)*(p[1]-a[1]) - (dy/length)*(p[0]-a[0])).abs() > 1e-9
+        }) { return None; }
+        // Keep the legacy invariant that the origin itself lies on the table.
+        let lo = std::array::from_fn(|i| (-self.half[i] as f64 - min[i]).max(-self.half[i] as f64));
+        let hi = std::array::from_fn(|i| (self.half[i] as f64 - max[i]).min(self.half[i] as f64));
+        (0..2).all(|i| lo[i] <= hi[i]).then_some((lo, hi))
+    }
+
+    pub(crate) fn contains_mount(&self, robot: &StandRobot) -> bool {
+        let Ok(kin) = robot.arm.kin() else { return false; };
+        let Some((lo, hi)) = self.mount_bounds(&kin.mounting, robot.yaw) else { return false; };
+        let p = self.local(robot.base);
+        (robot.base[1] - self.height()).abs() <= 1e-4
+            && (0..2).all(|i| (p[i] as f64) >= lo[i] - 1e-4 && (p[i] as f64) <= hi[i] + 1e-4)
+    }
+
+    pub(crate) fn clamp_mount(&self, robot: &StandRobot, point: [f32; 3]) -> Option<[f32; 3]> {
+        if !point.iter().all(|v| v.is_finite()) { return None; }
+        let (lo, hi) = self.mount_bounds(&robot.arm.kin().ok()?.mounting, robot.yaw)?;
+        let p = self.local(point);
+        let [x, z] = std::array::from_fn(|i| (p[i] as f64).clamp(lo[i], hi[i]) as f32);
+        let (s, c) = self.yaw.to_radians().sin_cos();
+        Some([self.center[0] + c*x + s*z, self.height(), self.center[2] - s*x + c*z])
+    }
+
+    pub(crate) fn same_horizontal_size(&self, other: &Self) -> bool {
+        self.half == other.half
     }
 
     fn at(&self, [x, z]: [f32; 2]) -> [f32; 3] {
-        let x = x.clamp(-self.half[0], self.half[0]);
-        let z = z.clamp(-self.half[1], self.half[1]);
         let (s, c) = self.yaw.to_radians().sin_cos();
         [
             self.center[0] + c * x + s * z,
             self.height(),
             self.center[2] - s * x + c * z,
         ]
+    }
+}
+
+#[cfg(test)]
+mod mounting_tests {
+    use super::*;
+    #[test]
+    fn mounting_bounds_are_rotation_and_offset_aware() {
+        let top = TableTop { center: [0., 1., 0.], half: [0.2, 0.1], yaw: 30. };
+        let vertices = [[-0.08, -0.04, 0.], [0.12, 0.04, 0.], [-0.08, 0.04, 0.], [0.12, -0.04, 0.]];
+        let (lo, hi) = top.mount_bounds(&vertices, 30.).unwrap();
+        assert!((lo[0] + 0.12).abs() < 1e-7);
+        assert!((hi[0] - 0.08).abs() < 1e-7);
+        let (lo, hi) = top.mount_bounds(&vertices, 120.).unwrap();
+        for (actual, expected) in lo.into_iter().chain(hi).zip([-0.16, 0.02, 0.16, 0.02]) {
+            assert!((actual - expected).abs() < 1e-7, "{actual} != {expected}");
+        }
+        let (lo, hi) = top.mount_bounds(&vertices, 75.).unwrap();
+        let k = 2_f64.sqrt().recip();
+        for (actual, expected) in lo.into_iter().chain(hi).zip([
+            -0.2 + 0.12*k, -0.1 + 0.16*k, 0.2 - 0.16*k, 0.1 - 0.12*k,
+        ]) {
+            assert!((actual - expected).abs() < 1e-7, "{actual} != {expected}");
+        }
+        assert!(top.mount_bounds(&[], 30.).is_none());
+        assert!(top.mount_bounds(&vertices, f32::NAN).is_none());
+        assert!(top.mount_bounds(&[[0.,0.,0.], [1.,1.,0.], [2.,2.,0.]], 30.).is_none());
+        assert!(top.mount_bounds(&[[0.,0.,0.]; 3], 30.).is_none());
+        let shifted = [[0.12, -0.02, 0.], [0.18, -0.02, 0.], [0.12, 0.02, 0.]];
+        let (lo, hi) = top.mount_bounds(&shifted, 30.).unwrap();
+        assert!((lo[0] + 0.2).abs() < 1e-7);
+        assert!((hi[0] - 0.02).abs() < 1e-7);
+        let small = TableTop { half: [0.01, 0.01], ..top };
+        assert!(small.mount_bounds(&vertices, 30.).is_none());
     }
 }
 
@@ -89,6 +172,8 @@ pub struct Arm {
 pub struct Kinematics {
     chains: Mutex<Chains>,
     limits: Vec<(f64, f64, f64)>,
+    // Collision vertices of the fixed assembly in URDF root coordinates.
+    mounting: Vec<[f64; 3]>,
 }
 #[derive(Debug)]
 struct Chains {
@@ -220,7 +305,40 @@ impl Arm {
                 "Invalid robot link mesh"
             );
         }
+        // Mesh vertices already include collision origin and scale (stand_arm).
+        // Traverse only fixed joints; empty root links are common in URDF.
+        use k::nalgebra::{Translation3, UnitQuaternion, Point3};
+        let root = *links.iter().find(|&&name| !parents.contains_key(name))
+            .context("Missing robot root")?;
+        let mut fixed = BTreeMap::from([(root, Isometry3::<f64>::identity())]);
+        for _ in 0..links.len() {
+            let mut added = false;
+            for joint in &robot.joints {
+                if joint.joint_type != urdf_rs::JointType::Fixed || fixed.contains_key(joint.child.link.as_str()) {
+                    continue;
+                }
+                if let Some(parent) = fixed.get(joint.parent.link.as_str()) {
+                    let [x, y, z] = joint.origin.xyz.0;
+                    let [r, p, w] = joint.origin.rpy.0;
+                    let pose = *parent * Isometry3::from_parts(
+                        Translation3::new(x, y, z), UnitQuaternion::from_euler_angles(r, p, w));
+                    fixed.insert(joint.child.link.as_str(), pose);
+                    added = true;
+                }
+            }
+            if !added { break; }
+        }
+        let mut mounting = Vec::new();
+        for (link, mesh) in &self.meshes {
+            if let Some(pose) = fixed.get(link.as_str()) {
+                for v in &mesh.positions {
+                    let p = pose.transform_point(&Point3::new(v[0] as f64, v[1] as f64, v[2] as f64));
+                    mounting.push([p.x, p.y, p.z]);
+                }
+            }
+        }
         Ok(Kinematics {
+            mounting,
             chains: Mutex::new(Chains { tree, arm: chain }),
             limits,
         })
@@ -311,7 +429,24 @@ pub struct ArmState {
 }
 impl StandRobot {
     pub(crate) fn on_edited_table(&self, old: &TableTop, new: &TableTop) -> ([f32; 3], f32) {
-        (new.at(old.local(self.base)), self.yaw + (new.yaw - old.yaw))
+        let mut moved = self.clone();
+        moved.yaw += new.yaw - old.yaw;
+        let target = new.at(old.local(self.base));
+        let base = if old.same_horizontal_size(new) {
+            target
+        } else {
+            new.clamp_mount(&moved, target).unwrap_or(target)
+        };
+        (base, moved.yaw)
+    }
+
+    pub(crate) fn validate_mount(&self, project: &Project) -> Result<()> {
+        if let Some(id) = &self.table {
+            ensure!(project.parts.iter().find(|p| &p.id == id)
+                .and_then(TableTop::of).is_some_and(|t| t.contains_mount(self)),
+                "Robot mounting envelope does not fit table {id} (or geometry is missing)");
+        }
+        Ok(())
     }
 
     pub fn validate(&self, project: &Project) -> Result<()> {

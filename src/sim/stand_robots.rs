@@ -85,6 +85,11 @@ impl Simulation {
         if let Some(robot) = robot {
             robot.validate(&self.project)?;
             let old = self.project.robots.get(&id);
+            // Preserve legacy projects and edits of their programs, but require a valid new mount.
+            if old.is_none_or(|r| r.base != robot.base || r.yaw != robot.yaw
+                || r.table != robot.table || !Arc::ptr_eq(&r.arm, &robot.arm)) {
+                robot.validate_mount(&self.project)?;
+            }
             if let Some(old) = old
                 && Arc::ptr_eq(&old.arm, &robot.arm)
             {

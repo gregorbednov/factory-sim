@@ -1151,6 +1151,14 @@ impl Project {
                 }
             }
         }
+        // Reject impossible resize before mutating parts, mounts or signal configuration.
+        if let (Some(old), Some(new)) = (stand_robot::TableTop::of(&self.parts[index]), stand_robot::TableTop::of(&part)) {
+            for robot in self.robots.values().filter(|r| !old.same_horizontal_size(&new) && r.table.as_ref() == Some(&self.parts[index].id)) {
+                let mut moved = robot.clone();
+                (moved.base, moved.yaw) = robot.on_edited_table(&old, &new);
+                ensure!(new.contains_mount(&moved), "Robot mounting envelope does not fit resized table");
+            }
+        }
         self.update_robot_mounts(index, Some(&part));
         self.parts[index] = part;
         let disabled = if discontinued.is_empty() {
