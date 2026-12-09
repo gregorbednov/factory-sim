@@ -1,0 +1,2655 @@
+{
+  "pinocchio": "4.1.0",
+  "models": [
+    {
+      "package": "experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+      "sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+      "source": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1",
+      "gravity_world_m_s2": [
+        0,
+        0,
+        -9.80665
+      ],
+      "limits_moment_nm_inertia_kg_m2": {
+        "J4": [
+          16.6,
+          0.47
+        ],
+        "J5": [
+          16.6,
+          0.47
+        ],
+        "J6": [
+          9.4,
+          0.15
+        ]
+      },
+      "payload": {
+        "frame": "flange",
+        "bodies": [
+          {
+            "mass_kg": 6.0,
+            "size_m": [
+              0.08,
+              0.08,
+              0.08
+            ],
+            "xyz_m": [
+              0.25,
+              0,
+              0
+            ],
+            "rpy_rad": [
+              0,
+              0,
+              0
+            ],
+            "com_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "inertia_kg_m2": [
+              0.0064,
+              0.0,
+              0.0,
+              0.0064,
+              0.0,
+              0.0064
+            ]
+          }
+        ]
+      },
+      "rows": [
+        {
+          "j5_deg": -90,
+          "axes": {
+            "J4": {
+              "moment_nm": 19.41716699967638,
+              "inertia_kg_m2": 0.6597999999782198,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999578473,
+              "inertia_kg_m2": 0.6597999999716306,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 4.2152592527600063e-10,
+          "max_inertia_difference_kg_m2": 2.8369639970549088e-11
+        },
+        {
+          "j5_deg": -75,
+          "axes": {
+            "J4": {
+              "moment_nm": 18.755543078355235,
+              "inertia_kg_m2": 0.6160304993960549,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999765655,
+              "inertia_kg_m2": 0.6597999999842283,
+              "holding_torque_world_gravity_nm": 5.0255326215174545,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 3.1149583695717687e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 3.125961711702985e-10,
+          "max_inertia_difference_kg_m2": 2.032130019813394e-11
+        },
+        {
+          "j5_deg": -60,
+          "axes": {
+            "J4": {
+              "moment_nm": 16.81575989124461,
+              "inertia_kg_m2": 0.49644999998366485,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.41716699970261,
+              "inertia_kg_m2": 0.6597999999799851,
+              "holding_torque_world_gravity_nm": 9.708583500115862,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858844e-15,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.9739055662503233e-10,
+          "max_inertia_difference_kg_m2": 2.0015211710244785e-11
+        },
+        {
+          "j5_deg": -45,
+          "axes": {
+            "J4": {
+              "moment_nm": 13.730010456902816,
+              "inertia_kg_m2": 0.3330999999891099,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999459504,
+              "inertia_kg_m2": 0.6597999999636239,
+              "holding_torque_world_gravity_nm": 13.730010456912778,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 5.40495648237993e-10,
+          "max_inertia_difference_kg_m2": 3.637634637954079e-11
+        },
+        {
+          "j5_deg": -30,
+          "axes": {
+            "J4": {
+              "moment_nm": 9.70858349983819,
+              "inertia_kg_m2": 0.16974999999455495,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.41716699982216,
+              "inertia_kg_m2": 0.6597999999880313,
+              "holding_torque_world_gravity_nm": 16.81575989144121,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858843e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 1.7784174133339548e-10,
+          "max_inertia_difference_kg_m2": 1.1968981361576425e-11
+        },
+        {
+          "j5_deg": -15,
+          "axes": {
+            "J4": {
+              "moment_nm": 5.025532621452418,
+              "inertia_kg_m2": 0.0501695005821649,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999765655,
+              "inertia_kg_m2": 0.6597999999842283,
+              "holding_torque_world_gravity_nm": 18.755543078430232,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 7.787395923929422e-17,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.3434409968103864e-10,
+          "max_inertia_difference_kg_m2": 1.5771939310127436e-11
+        },
+        {
+          "j5_deg": 0,
+          "axes": {
+            "J4": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999578473,
+              "inertia_kg_m2": 0.6597999999716306,
+              "holding_torque_world_gravity_nm": 19.417166999578473,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 4.2152592527600063e-10,
+          "max_inertia_difference_kg_m2": 2.8369639970549088e-11
+        },
+        {
+          "j5_deg": 15,
+          "axes": {
+            "J4": {
+              "moment_nm": 5.025532621452418,
+              "inertia_kg_m2": 0.0501695005821649,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999765655,
+              "inertia_kg_m2": 0.6597999999842283,
+              "holding_torque_world_gravity_nm": 18.755543078430232,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 7.787395923929422e-17,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.3435120510839624e-10,
+          "max_inertia_difference_kg_m2": 1.5771939310127436e-11
+        },
+        {
+          "j5_deg": 30,
+          "axes": {
+            "J4": {
+              "moment_nm": 9.70858349983819,
+              "inertia_kg_m2": 0.16974999999455495,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.41716699982216,
+              "inertia_kg_m2": 0.6597999999880313,
+              "holding_torque_world_gravity_nm": 16.81575989144121,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858843e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 1.7783818861971668e-10,
+          "max_inertia_difference_kg_m2": 1.1968981361576425e-11
+        },
+        {
+          "j5_deg": 45,
+          "axes": {
+            "J4": {
+              "moment_nm": 13.730010456902816,
+              "inertia_kg_m2": 0.3330999999891099,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999459504,
+              "inertia_kg_m2": 0.6597999999636239,
+              "holding_torque_world_gravity_nm": 13.730010456912778,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 5.40495648237993e-10,
+          "max_inertia_difference_kg_m2": 3.637634637954079e-11
+        },
+        {
+          "j5_deg": 60,
+          "axes": {
+            "J4": {
+              "moment_nm": 16.81575989124461,
+              "inertia_kg_m2": 0.49644999998366485,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.41716699970261,
+              "inertia_kg_m2": 0.6597999999799851,
+              "holding_torque_world_gravity_nm": 9.708583500115862,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858844e-15,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.9739410933871113e-10,
+          "max_inertia_difference_kg_m2": 2.0015211710244785e-11
+        },
+        {
+          "j5_deg": 75,
+          "axes": {
+            "J4": {
+              "moment_nm": 18.755543078355235,
+              "inertia_kg_m2": 0.6160304993960549,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.41716699968112,
+              "inertia_kg_m2": 0.6597999999785388,
+              "holding_torque_world_gravity_nm": 5.025532621190827,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 3.1149583695717687e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 3.1888092166809656e-10,
+          "max_inertia_difference_kg_m2": 2.1461499244423976e-11
+        },
+        {
+          "j5_deg": 90,
+          "axes": {
+            "J4": {
+              "moment_nm": 19.41716699967638,
+              "inertia_kg_m2": 0.6597999999782198,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999578473,
+              "inertia_kg_m2": 0.6597999999716306,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 4.2152592527600063e-10,
+          "max_inertia_difference_kg_m2": 2.8369639970549088e-11
+        }
+      ],
+      "moving_payload": {
+        "payload": {
+          "frame": "flange",
+          "bodies": [
+            {
+              "mass_kg": 2.0,
+              "size_m": [
+                0.12,
+                0.08,
+                0.18
+              ],
+              "xyz_m": [
+                0.12,
+                0.04,
+                -0.03
+              ],
+              "rpy_rad": [
+                0.3,
+                -0.2,
+                0.1
+              ],
+              "com_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "inertia_kg_m2": [
+                0.006466666666666667,
+                0.0,
+                0.0,
+                0.007799999999999999,
+                0.0,
+                0.0034666666666666665
+              ]
+            }
+          ]
+        },
+        "joints": [
+          "J1",
+          "J2",
+          "J3",
+          "J4",
+          "J5",
+          "J6"
+        ],
+        "amplitudes_rad": [
+          0.25,
+          0.22,
+          0.28,
+          0.5,
+          0.7,
+          0.6
+        ],
+        "angular_frequencies_rad_s": [
+          1.0,
+          1.5,
+          2.0,
+          2.5,
+          3.0,
+          3.5
+        ],
+        "phases_rad": [
+          0.0,
+          0.3,
+          0.6,
+          0.8999999999999999,
+          1.2,
+          1.5
+        ],
+        "angle_step_rad": 1e-05,
+        "time_steps_s": [
+          0.002,
+          0.001
+        ],
+        "max_difference_nm": [
+          1.8371545828399505e-05,
+          4.592920554769009e-06
+        ],
+        "samples": [
+          {
+            "t_s": 0.0,
+            "payload_torque_nm": [
+              -0.09903914381924894,
+              -8.609594858763238,
+              8.455550818050112,
+              -0.8494490103773843,
+              2.6610411478756437,
+              0.06940728099076585
+            ],
+            "pinocchio_nm": [
+              -0.09904095777968244,
+              -8.609591037198548,
+              8.45554832410521,
+              -0.8494490566359987,
+              2.661039925490658,
+              0.0694073742685441
+            ]
+          },
+          {
+            "t_s": 0.05,
+            "payload_torque_nm": [
+              -0.317537820508487,
+              -8.524983088300482,
+              8.378440699855137,
+              -0.9598432351709649,
+              2.5032448636992504,
+              0.12468632073236648
+            ],
+            "pinocchio_nm": [
+              -0.317539888207407,
+              -8.524979726297902,
+              8.378438930428018,
+              -0.9598433729672793,
+              2.503243777369068,
+              0.1246864510140783
+            ]
+          },
+          {
+            "t_s": 0.1,
+            "payload_torque_nm": [
+              -0.48042533764467166,
+              -8.568484090272143,
+              8.381070766039448,
+              -1.0569162639445104,
+              2.4036984054490516,
+              0.1572615942916463
+            ],
+            "pinocchio_nm": [
+              -0.4804273801497391,
+              -8.568481331601287,
+              8.381069619042066,
+              -1.0569164533026283,
+              2.4036974850087813,
+              0.15726173997471407
+            ]
+          },
+          {
+            "t_s": 0.15000000000000002,
+            "payload_torque_nm": [
+              -0.5846432750659019,
+              -8.726747288606527,
+              8.450460971556184,
+              -1.131639915760063,
+              2.3660825893035007,
+              0.1660562334430664
+            ],
+            "pinocchio_nm": [
+              -0.5846451451895593,
+              -8.726745152610981,
+              8.45046027276225,
+              -1.1316401193746048,
+              2.3660818376768202,
+              0.16605637718476268
+            ]
+          },
+          {
+            "t_s": 0.2,
+            "payload_torque_nm": [
+              -0.6317726818696737,
+              -8.980110208222237,
+              8.573418009578537,
+              -1.1787548801932206,
+              2.3890037188121878,
+              0.1493056577137204
+            ],
+            "pinocchio_nm": [
+              -0.6317743181971379,
+              -8.980108672344528,
+              8.573417603538548,
+              -1.178755070878998,
+              2.3890031318261205,
+              0.14930578628286012
+            ]
+          },
+          {
+            "t_s": 0.25,
+            "payload_torque_nm": [
+              -0.6259815246259856,
+              -9.304734679883374,
+              8.736618749856463,
+              -1.1965250787200556,
+              2.466556563050679,
+              0.10515565452701778
+            ],
+            "pinocchio_nm": [
+              -0.6259829025479421,
+              -9.304733723098714,
+              8.73661854608406,
+              -1.1965252434513958,
+              2.4665561392317024,
+              0.10515575724033802
+            ]
+          },
+          {
+            "t_s": 0.30000000000000004,
+            "payload_torque_nm": [
+              -0.5731643293598001,
+              -9.674206681172143,
+              8.92612269635686,
+              -1.1861907553577071,
+              2.5890820582825813,
+              0.032743848560410696
+            ],
+            "pinocchio_nm": [
+              -0.5731654415727537,
+              -9.67420626299643,
+              8.926122655544056,
+              -1.1861908926958393,
+              2.589081792974545,
+              0.03274391776797773
+            ]
+          },
+          {
+            "t_s": 0.35000000000000003,
+            "payload_torque_nm": [
+              -0.4804357774278335,
+              -10.061734188075409,
+              9.127389157778053,
+              -1.151260879348716,
+              2.7442147882990624,
+              -0.06657502792185732
+            ],
+            "pinocchio_nm": [
+              -0.48043664574796013,
+              -10.061734201850399,
+              9.127389246103778,
+              -1.1512609950913186,
+              2.744214658974368,
+              -0.06657499403398429
+            ]
+          },
+          {
+            "t_s": 0.4,
+            "payload_torque_nm": [
+              -0.35513238554065835,
+              -10.443511601172732,
+              9.32651112635766,
+              -1.0968473947038535,
+              2.9182635706267583,
+              -0.18830826389901958
+            ],
+            "pinocchio_nm": [
+              -0.3551330715738624,
+              -10.443511826468354,
+              9.326511250093546,
+              -1.0968474913017585,
+              2.9182635222612645,
+              -0.1883082580650583
+            ]
+          },
+          {
+            "t_s": 0.45,
+            "payload_torque_nm": [
+              -0.20339738023601464,
+              -10.802721000977584,
+              9.5127002274347,
+              -1.0293011090388307,
+              3.097766481436757,
+              -0.3246264811068099
+            ],
+            "pinocchio_nm": [
+              -0.20339795409381825,
+              -10.802721123995507,
+              9.51270020534588,
+              -1.0293011753527146,
+              3.0977664285943627,
+              -0.3246264865928638
+            ]
+          },
+          {
+            "t_s": 0.5,
+            "payload_torque_nm": [
+              -0.029588860022367984,
+              -11.132530708772709,
+              9.681153136282491,
+              -0.9562423911310574,
+              3.270833349477734,
+              -0.4651007181928752
+            ],
+            "pinocchio_nm": [
+              -0.029589323788946152,
+              -11.132530421826509,
+              9.68115273576472,
+              -0.9562424059556547,
+              3.2708331996086035,
+              -0.4651007122793216
+            ]
+          },
+          {
+            "t_s": 0.55,
+            "payload_torque_nm": [
+              0.1620145802595693,
+              -11.436016783230198,
+              9.83463638119434,
+              -0.8866856624028866,
+              3.4278383940706694,
+              -0.5982662144807664
+            ],
+            "pinocchio_nm": [
+              0.16201436883717854,
+              -11.436015935502798,
+              9.834635422316229,
+              -0.886685610206579,
+              3.427838083782305,
+              -0.5982661781867957
+            ]
+          },
+          {
+            "t_s": 0.6000000000000001,
+            "payload_torque_nm": [
+              0.36314232947936403,
+              -11.721777811856468,
+              9.982085121274697,
+              -0.8306672167213063,
+              3.561276798513123,
+              -0.7135955765510965
+            ],
+            "pinocchio_nm": [
+              0.3631426540189265,
+              -11.72177654184487,
+              9.982083611379617,
+              -0.8306671123073628,
+              3.561276327705279,
+              -0.7135955022985543
+            ]
+          },
+          {
+            "t_s": 0.65,
+            "payload_torque_nm": [
+              0.5573213680425625,
+              -11.996138688626429,
+              10.133726083736649,
+              -0.7979739050239547,
+              3.665045347349107,
+              -0.8033086667420197
+            ],
+            "pinocchio_nm": [
+              0.5573225367714184,
+              -11.996137437294646,
+              10.133724290751395,
+              -0.7979738047095916,
+              3.66504478952681,
+              -0.8033085629179829
+            ]
+          },
+          {
+            "t_s": 0.7000000000000001,
+            "payload_torque_nm": [
+              0.7189672727121288,
+              -12.255211936235808,
+              10.29434903721737,
+              -0.7961983488892083,
+              3.7337495472756714,
+              -0.8635121827595216
+            ],
+            "pinocchio_nm": [
+              0.7189694343621572,
+              -12.255211308054395,
+              10.294347444469452,
+              -0.796198335583115,
+              3.7337490301041845,
+              -0.8635120727275228
+            ]
+          },
+          {
+            "t_s": 0.75,
+            "payload_torque_nm": [
+              0.817868487851059,
+              -12.481010533610531,
+              10.458003164183719,
+              -0.828917701252912,
+              3.7626178099195333,
+              -0.8944141445923759
+            ],
+            "pinocchio_nm": [
+              0.8178714947062956,
+              -12.481011052040742,
+              10.458002302831915,
+              -0.8289178490921858,
+              3.7626174719592336,
+              -0.8944140591630334
+            ]
+          },
+          {
+            "t_s": 0.8,
+            "payload_torque_nm": [
+              0.8278732696717354,
+              -12.644225396240987,
+              10.607181032219776,
+              -0.8948245886660202,
+              3.748217021008979,
+              -0.899681739804305
+            ],
+            "pinocchio_nm": [
+              0.827876678052386,
+              -12.644227284543726,
+              10.60718127993161,
+              -0.8948249268215467,
+              3.7482169676629655,
+              -0.8996817077260593
+            ]
+          },
+          {
+            "t_s": 0.8500000000000001,
+            "payload_torque_nm": [
+              0.7357780286882741,
+              -12.712908938083142,
+              10.71735053131201,
+              -0.9881313910798204,
+              3.6896720686983793,
+              -0.8852655049686463
+            ],
+            "pinocchio_nm": [
+              0.7357812415287514,
+              -12.712912026602337,
+              10.717351970792048,
+              -0.9881318890100391,
+              3.689672341909053,
+              -0.8852655440443866
+            ]
+          },
+          {
+            "t_s": 0.9,
+            "payload_torque_nm": [
+              0.5461577410116408,
+              -12.663295712385517,
+              10.764929121696898,
+              -1.0999578130633796,
+              3.5898011349846333,
+              -0.858102692540891
+            ],
+            "pinocchio_nm": [
+              0.5461602114524626,
+              -12.663299506890208,
+              10.76493152213619,
+              -1.099958390060909,
+              3.5898017062819636,
+              -0.8581028046204181
+            ]
+          },
+          {
+            "t_s": 0.9500000000000001,
+            "payload_torque_nm": [
+              0.28017847250759137,
+              -12.488236703048672,
+              10.735270807354368,
+              -1.2201146661653166,
+              3.4556228418747486,
+              -0.8250301275718076
+            ],
+            "pinocchio_nm": [
+              0.2801798651130424,
+              -12.488240553261171,
+              10.735273716004055,
+              -1.2201152179036032,
+              3.4556236273232197,
+              -0.8250302972310023
+            ]
+          },
+          {
+            "t_s": 1.0,
+            "payload_torque_nm": [
+              -0.0305258993336813,
+              -12.20040716252611,
+              10.627696524385765,
+              -1.3387778502679386,
+              3.297979048685417,
+              -0.7920556875074599
+            ],
+            "pinocchio_nm": [
+              -0.03052564827629653,
+              -12.200410445723968,
+              10.627699408064426,
+              -1.3387782767862721,
+              3.297979935290932,
+              -0.7920558857911851
+            ]
+          },
+          {
+            "t_s": 1.05,
+            "payload_torque_nm": [
+              -0.3519571441865569,
+              -11.830138826086893,
+              10.456354348139586,
+              -1.4477778626957865,
+              3.130348094138173,
+              -0.7639615803521356
+            ],
+            "pinocchio_nm": [
+              -0.3519578660036322,
+              -11.830141073427065,
+              10.456356727350276,
+              -1.4477780878846576,
+              3.1303489695703135,
+              -0.7639617717269173
+            ]
+          },
+          {
+            "t_s": 1.1,
+            "payload_torque_nm": [
+              -0.6548118456609473,
+              -11.419719290594859,
+              10.247454166073622,
+              -1.5413802377947872,
+              2.9671469651595452,
+              -0.7441174234624559
+            ],
+            "pinocchio_nm": [
+              -0.6548132348713993,
+              -11.41972023663374,
+              10.247455701798835,
+              -1.5413802204745246,
+              2.9671477436035723,
+              -0.7441175761699055
+            ]
+          },
+          {
+            "t_s": 1.1500000000000001,
+            "payload_torque_nm": [
+              -0.91858784714481,
+              -11.016511711586693,
+              10.03432531913646,
+              -1.6164593456660334,
+              2.821907893212559,
+              -0.7343856723045906
+            ],
+            "pinocchio_nm": [
+              -0.9185895788356782,
+              -11.016511292964118,
+              10.034325857138283,
+              -1.616459082603953,
+              2.8219085321966646,
+              -0.7343857657338463
+            ]
+          },
+          {
+            "t_s": 1.2000000000000002,
+            "payload_torque_nm": [
+              -1.1321802597481645,
+              -10.666589944222066,
+              9.851752183036398,
+              -1.6719921988976136,
+              2.705713037931326,
+              -0.735075659151687
+            ],
+            "pinocchio_nm": [
+              -1.1321820908742144,
+              -10.666588278621745,
+              9.851751761357285,
+              -1.671991721266322,
+              2.70571354346203,
+              -0.7350756889078838
+            ]
+          },
+          {
+            "t_s": 1.25,
+            "payload_torque_nm": [
+              -1.2914693384498483,
+              -10.40955154621484,
+              9.730603670603543,
+              -1.707946278692688,
+              2.626212758587136,
+              -0.7449894453330262
+            ],
+            "pinocchio_nm": [
+              -1.29147117348541,
+              -10.40954890857877,
+              9.730602504011543,
+              -1.7079456443574228,
+              2.626213179794912,
+              -0.7449894219556875
+            ]
+          },
+          {
+            "t_s": 1.3,
+            "payload_torque_nm": [
+              -1.3951313914646923,
+              -10.274405283237428,
+              9.69334005451034,
+              -1.7238986014755973,
+              2.587413131292064,
+              -0.7616453160504855
+            ],
+            "pinocchio_nm": [
+              -1.3951332951389364,
+              -10.274402082954353,
+              9.693338488981368,
+              -1.7238978830290872,
+              2.58741354088178,
+              -0.7616452584845077
+            ]
+          },
+          {
+            "t_s": 1.35,
+            "payload_torque_nm": [
+              -1.4403695630909403,
+              -10.276203406113755,
+              9.75074999918852,
+              -1.717935607362795,
+              2.590167859570416,
+              -0.7817279553090276
+            ],
+            "pinocchio_nm": [
+              -1.4403717045057158,
+              -10.276200157794548,
+              9.750748452344787,
+              -1.7179348795908962,
+              2.5901683312080466,
+              -0.781727882183295
+            ]
+          },
+          {
+            "t_s": 1.4000000000000001,
+            "payload_torque_nm": [
+              -1.4203603622622398,
+              -10.41337716933422,
+              9.900201536973123,
+              -1.6863394769014444,
+              2.633014449878422,
+              -0.8017106290187951
+            ],
+            "pinocchio_nm": [
+              -1.4203629025437106,
+              -10.413374441567134,
+              9.90020042163379,
+              -1.686338808863578,
+              2.6330150354132265,
+              -0.8017105538096607
+            ]
+          },
+          {
+            "t_s": 1.4500000000000002,
+            "payload_torque_nm": [
+              -1.3247402668597852,
+              -10.66629511576764,
+              10.12563891810886,
+              -1.6242272777216578,
+              2.712834738297801,
+              -0.8184906325508156
+            ],
+            "pinocchio_nm": [
+              -1.3247432277428608,
+              -10.66629344844985,
+              10.125638569159626,
+              -1.6242267307798872,
+              2.7128354558907497,
+              -0.8184905656484996
+            ]
+          },
+          {
+            "t_s": 1.5,
+            "payload_torque_nm": [
+              -1.143380210154197,
+              -10.997996859828765,
+              10.399413284198031,
+              -1.5269002478415457,
+              2.824962187181109,
+              -0.8298549179332243
+            ],
+            "pinocchio_nm": [
+              -1.1433833838471006,
+              -10.997996660596282,
+              10.39941389989811,
+              -1.5268998734514903,
+              2.824963019679947,
+              -0.8298548730763187
+            ]
+          },
+          {
+            "t_s": 1.55,
+            "payload_torque_nm": [
+              -0.8723176078848343,
+              -11.357972730273127,
+              10.685809248102803,
+              -1.3914863872937546,
+              2.9627737473571596,
+              -0.8346710612027121
+            ],
+            "pinocchio_nm": [
+              -0.8723205583203518,
+              -11.357974169588083,
+              10.685810852753903,
+              -1.3914862173324378,
+              2.962774647722457,
+              -0.834671058884419
+            ]
+          },
+          {
+            "t_s": 1.6,
+            "payload_torque_nm": [
+              -0.5195970747375043,
+              -11.689135588369144,
+              10.945911031421781,
+              -1.218569379444477,
+              3.1172298664875573,
+              -0.8328167397197317
+            ],
+            "pinocchio_nm": [
+              -0.5195992421349898,
+              -11.689138533008405,
+              10.945913465254087,
+              -1.2185694090512886,
+              3.1172307668903736,
+              -0.8328168041879817
+            ]
+          },
+          {
+            "t_s": 1.6500000000000001,
+            "payload_torque_nm": [
+              -0.10847435871849412,
+              -11.937003999783306,
+              11.143260624701407,
+              -1.0136124025189244,
+              3.276953093066673,
+              -0.8249304020726027
+            ],
+            "pinocchio_nm": [
+              -0.10847523093330964,
+              -11.937008020717728,
+              11.143263564640428,
+              -1.013612579779676,
+              3.276953912616976,
+              -0.8249305525842608
+            ]
+          },
+          {
+            "t_s": 1.7000000000000002,
+            "payload_torque_nm": [
+              0.3237656111274568,
+              -12.059067595928372,
+              11.249510350371638,
+              -0.7878612136555174,
+              3.429163406668491,
+              -0.8120621273884763
+            ],
+            "pinocchio_nm": [
+              0.32376633202375743,
+              -12.059072061633373,
+              11.249513370149874,
+              -0.7878614466048874,
+              3.429164062911415,
+              -0.8120623695076175
+            ]
+          },
+          {
+            "t_s": 1.75,
+            "payload_torque_nm": [
+              0.7314654691583821,
+              -12.031855400265014,
+              11.248975577747437,
+              -0.5581964487258683,
+              3.5613080462006717,
+              -0.7952790474654796
+            ],
+            "pinocchio_nm": [
+              0.7314677737856349,
+              -12.031859621337293,
+              11.248978225634755,
+              -0.5581966320499979,
+              3.561308465403596,
+              -0.7952793682933528
+            ]
+          },
+          {
+            "t_s": 1.8,
+            "payload_torque_nm": [
+              1.0690180368837061,
+              -11.853723192275508,
+              11.140927825015982,
+              -0.34549619418139665,
+              3.66285622981955,
+              -0.7752900364839582
+            ],
+            "pinocchio_nm": [
+              1.0690216230232732,
+              -11.853726585680903,
+              11.14092971988056,
+              -0.34549624434829507,
+              3.662856360692936,
+              -0.7752904080544659
+            ]
+          },
+          {
+            "t_s": 1.85,
+            "payload_torque_nm": [
+              1.2993089119194314,
+              -11.542759615997632,
+              10.93895406696993,
+              -0.1716052500727896,
+              3.7266814084989823,
+              -0.752194448894091
+            ],
+            "pinocchio_nm": [
+              1.2993132819240685,
+              -11.54276181444678,
+              10.938954965388575,
+              -0.17160512942868725,
+              3.7266812309293207,
+              -0.7521948345604669
+            ]
+          },
+          {
+            "t_s": 1.9000000000000001,
+            "payload_torque_nm": [
+              1.399682386565147,
+              -11.130908588636172,
+              10.667668862010828,
+              -0.05565699413060919,
+              3.7496978066020255,
+              -0.7254768054331505
+            ],
+            "pinocchio_nm": [
+              1.3996869794857019,
+              -11.130909469486586,
+              10.667668679086516,
+              -0.05565671480297091,
+              3.7496973310494632,
+              -0.725477167743544
+            ]
+          },
+          {
+            "t_s": 1.9500000000000002,
+            "payload_torque_nm": [
+              1.3642406243261833,
+              -10.656575504401582,
+              10.35794823206726,
+              -0.010790061635683749,
+              3.7327597860390482,
+              -0.6943219219664036
+            ],
+            "pinocchio_nm": [
+              1.3642449231937521,
+              -10.656575151904432,
+              10.357947029725683,
+              -0.010789672333494343,
+              3.7327590500252965,
+              -0.6943222278625814
+            ]
+          },
+          {
+            "t_s": 2.0,
+            "payload_torque_nm": [
+              1.2028087238118188,
+              -10.158056507282456,
+              10.042083974974396,
+              -0.04208473082816047,
+              3.680070257849731,
+              -0.6582158275246899
+            ],
+            "pinocchio_nm": [
+              1.2028123151140773,
+              -10.158055128920331,
+              10.04208192035927,
+              -0.04208429864841262,
+              3.6800693140929104,
+              -0.6582160502236415
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "package": "experimental/fanuc-lrmate200id7l-1.0.0.equipment.factory",
+      "sha256": "0aa54c50d3c5623cae0760ec2caec2a8471e28e290f1ce55875b204eafee647a",
+      "source": "https://www.fanucamerica.com/docs/default-source/robotics-files/lr-mate/lr-mate-200id-7l-data-sheet.pdf#page=1",
+      "gravity_world_m_s2": [
+        0,
+        0,
+        -9.80665
+      ],
+      "limits_moment_nm_inertia_kg_m2": {
+        "J4": [
+          16.6,
+          0.47
+        ],
+        "J5": [
+          16.6,
+          0.47
+        ],
+        "J6": [
+          9.4,
+          0.15
+        ]
+      },
+      "payload": {
+        "frame": "flange",
+        "bodies": [
+          {
+            "mass_kg": 6.0,
+            "size_m": [
+              0.08,
+              0.08,
+              0.08
+            ],
+            "xyz_m": [
+              0.25,
+              0,
+              0
+            ],
+            "rpy_rad": [
+              0,
+              0,
+              0
+            ],
+            "com_m": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "inertia_kg_m2": [
+              0.0064,
+              0.0,
+              0.0,
+              0.0064,
+              0.0,
+              0.0064
+            ]
+          }
+        ]
+      },
+      "rows": [
+        {
+          "j5_deg": -90,
+          "axes": {
+            "J4": {
+              "moment_nm": 19.41716699967638,
+              "inertia_kg_m2": 0.6597999999782198,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999578473,
+              "inertia_kg_m2": 0.6597999999716306,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 4.2152947798967944e-10,
+          "max_inertia_difference_kg_m2": 2.8369417925944163e-11
+        },
+        {
+          "j5_deg": -75,
+          "axes": {
+            "J4": {
+              "moment_nm": 18.755543078355235,
+              "inertia_kg_m2": 0.6160304993960549,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999765655,
+              "inertia_kg_m2": 0.6597999999842283,
+              "holding_torque_world_gravity_nm": 5.0255326215174545,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 3.1149583695717687e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 3.125961711702985e-10,
+          "max_inertia_difference_kg_m2": 2.032130019813394e-11
+        },
+        {
+          "j5_deg": -60,
+          "axes": {
+            "J4": {
+              "moment_nm": 16.81575989124461,
+              "inertia_kg_m2": 0.49644999998366485,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999985476,
+              "inertia_kg_m2": 0.6597999999990225,
+              "holding_torque_world_gravity_nm": 9.708583500115862,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858844e-15,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.802664766932139e-10,
+          "max_inertia_difference_kg_m2": 1.6335155450519778e-11
+        },
+        {
+          "j5_deg": -45,
+          "axes": {
+            "J4": {
+              "moment_nm": 13.730010456902816,
+              "inertia_kg_m2": 0.3330999999891099,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999459504,
+              "inertia_kg_m2": 0.6597999999636239,
+              "holding_torque_world_gravity_nm": 13.73001045658615,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 5.40495648237993e-10,
+          "max_inertia_difference_kg_m2": 3.6376124334935867e-11
+        },
+        {
+          "j5_deg": -30,
+          "axes": {
+            "J4": {
+              "moment_nm": 9.70858349983819,
+              "inertia_kg_m2": 0.16974999999455495,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999256427,
+              "inertia_kg_m2": 0.6597999999499566,
+              "holding_torque_world_gravity_nm": 16.815759890787955,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858843e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 7.435723148319084e-10,
+          "max_inertia_difference_kg_m2": 5.0043413857281394e-11
+        },
+        {
+          "j5_deg": -15,
+          "axes": {
+            "J4": {
+              "moment_nm": 5.025532621452418,
+              "inertia_kg_m2": 0.0501695005821649,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999765655,
+              "inertia_kg_m2": 0.6597999999842283,
+              "holding_torque_world_gravity_nm": 18.755543078430232,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 7.787395923929422e-17,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.3434409968103864e-10,
+          "max_inertia_difference_kg_m2": 1.577171726552251e-11
+        },
+        {
+          "j5_deg": 0,
+          "axes": {
+            "J4": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999578473,
+              "inertia_kg_m2": 0.6597999999716306,
+              "holding_torque_world_gravity_nm": 19.417166999578473,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 4.2152947798967944e-10,
+          "max_inertia_difference_kg_m2": 2.8369417925944163e-11
+        },
+        {
+          "j5_deg": 15,
+          "axes": {
+            "J4": {
+              "moment_nm": 5.025532621452418,
+              "inertia_kg_m2": 0.0501695005821649,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999765655,
+              "inertia_kg_m2": 0.6597999999842283,
+              "holding_torque_world_gravity_nm": 18.755543078430232,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 7.787395923929422e-17,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.3434409968103864e-10,
+          "max_inertia_difference_kg_m2": 1.577171726552251e-11
+        },
+        {
+          "j5_deg": 30,
+          "axes": {
+            "J4": {
+              "moment_nm": 9.70858349983819,
+              "inertia_kg_m2": 0.16974999999455495,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999256427,
+              "inertia_kg_m2": 0.6597999999499566,
+              "holding_torque_world_gravity_nm": 16.815759890787955,
+              "within_moment_limit_world_gravity": false,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858843e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 7.435723148319084e-10,
+          "max_inertia_difference_kg_m2": 5.0043413857281394e-11
+        },
+        {
+          "j5_deg": 45,
+          "axes": {
+            "J4": {
+              "moment_nm": 13.730010456902816,
+              "inertia_kg_m2": 0.3330999999891099,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            },
+            "J5": {
+              "moment_nm": 19.417166999228545,
+              "inertia_kg_m2": 0.6597999999480799,
+              "holding_torque_world_gravity_nm": 13.730010456259523,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 7.714540117831348e-10,
+          "max_inertia_difference_kg_m2": 5.192013485810776e-11
+        },
+        {
+          "j5_deg": 60,
+          "axes": {
+            "J4": {
+              "moment_nm": 16.81575989124461,
+              "inertia_kg_m2": 0.49644999998366485,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.41716699982216,
+              "inertia_kg_m2": 0.6597999999880313,
+              "holding_torque_world_gravity_nm": 9.708583499789237,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 1.5574791847858844e-15,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 2.802664766932139e-10,
+          "max_inertia_difference_kg_m2": 1.6334877894763622e-11
+        },
+        {
+          "j5_deg": 75,
+          "axes": {
+            "J4": {
+              "moment_nm": 18.755543078355235,
+              "inertia_kg_m2": 0.6160304993960549,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999850192,
+              "inertia_kg_m2": 0.6597999999899176,
+              "holding_torque_world_gravity_nm": 5.025532621844081,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 3.1149583695717687e-16,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 3.125961711702985e-10,
+          "max_inertia_difference_kg_m2": 2.032130019813394e-11
+        },
+        {
+          "j5_deg": 90,
+          "axes": {
+            "J4": {
+              "moment_nm": 19.41716699967638,
+              "inertia_kg_m2": 0.6597999999782198,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J5": {
+              "moment_nm": 19.417166999578473,
+              "inertia_kg_m2": 0.6597999999716306,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": false,
+              "within_inertia_limit": false
+            },
+            "J6": {
+              "moment_nm": 0.0,
+              "inertia_kg_m2": 0.0064,
+              "holding_torque_world_gravity_nm": 0.0,
+              "within_moment_limit_world_gravity": true,
+              "within_moment_limit": true,
+              "within_inertia_limit": true
+            }
+          },
+          "max_moment_difference_nm": 4.2152947798967944e-10,
+          "max_inertia_difference_kg_m2": 2.8369417925944163e-11
+        }
+      ],
+      "moving_payload": {
+        "payload": {
+          "frame": "flange",
+          "bodies": [
+            {
+              "mass_kg": 2.0,
+              "size_m": [
+                0.12,
+                0.08,
+                0.18
+              ],
+              "xyz_m": [
+                0.12,
+                0.04,
+                -0.03
+              ],
+              "rpy_rad": [
+                0.3,
+                -0.2,
+                0.1
+              ],
+              "com_m": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "inertia_kg_m2": [
+                0.006466666666666667,
+                0.0,
+                0.0,
+                0.007799999999999999,
+                0.0,
+                0.0034666666666666665
+              ]
+            }
+          ]
+        },
+        "joints": [
+          "J1",
+          "J2",
+          "J3",
+          "J4",
+          "J5",
+          "J6"
+        ],
+        "amplitudes_rad": [
+          0.25,
+          0.22,
+          0.28,
+          0.5,
+          0.7,
+          0.6
+        ],
+        "angular_frequencies_rad_s": [
+          1.0,
+          1.5,
+          2.0,
+          2.5,
+          3.0,
+          3.5
+        ],
+        "phases_rad": [
+          0.0,
+          0.3,
+          0.6,
+          0.8999999999999999,
+          1.2,
+          1.5
+        ],
+        "angle_step_rad": 1e-05,
+        "time_steps_s": [
+          0.002,
+          0.001
+        ],
+        "max_difference_nm": [
+          2.172261664235009e-05,
+          5.4314082635897876e-06
+        ],
+        "samples": [
+          {
+            "t_s": 0.0,
+            "payload_torque_nm": [
+              -0.08852759932621279,
+              -10.043860254851722,
+              9.823401132821104,
+              -0.8424612737206945,
+              2.650639745197984,
+              0.06667867035533387
+            ],
+            "pinocchio_nm": [
+              -0.08852966712329505,
+              -10.043855631185503,
+              9.823398276414324,
+              -0.8424613167754238,
+              2.6506385170898112,
+              0.06667876249084154
+            ]
+          },
+          {
+            "t_s": 0.05,
+            "payload_torque_nm": [
+              -0.3402630699615966,
+              -9.959882696996663,
+              9.748000991101,
+              -0.9521886911778117,
+              2.4931778678992695,
+              0.12179490061474539
+            ],
+            "pinocchio_nm": [
+              -0.34026542511818914,
+              -9.959878580866873,
+              9.747998997028729,
+              -0.9521888255132993,
+              2.493176775772814,
+              0.1217950297215147
+            ]
+          },
+          {
+            "t_s": 0.1,
+            "payload_torque_nm": [
+              -0.5291816358363213,
+              -10.026762131684618,
+              9.759027350192374,
+              -1.0488000574735894,
+              2.3939082518784898,
+              0.15431285641941403
+            ],
+            "pinocchio_nm": [
+              -0.5291839593815569,
+              -10.02675871779895,
+              9.75902608532829,
+              -1.048800243003255,
+              2.3939073253888825,
+              0.15431300103202508
+            ]
+          },
+          {
+            "t_s": 0.15000000000000002,
+            "payload_torque_nm": [
+              -0.6517324682752637,
+              -10.22804628897267,
+              9.840440529240045,
+              -1.1232972833643204,
+              2.3564163265136417,
+              0.16316970077642196
+            ],
+            "pinocchio_nm": [
+              -0.6517345940314457,
+              -10.228043619976965,
+              9.840439778295725,
+              -1.1232974830765297,
+              2.356415568745044,
+              0.16316984343305282
+            ]
+          },
+          {
+            "t_s": 0.2,
+            "payload_torque_nm": [
+              -0.7096337300656769,
+              -10.540077338072235,
+              9.977132420109994,
+              -1.1704323268811156,
+              2.379245484408735,
+              0.14661634987123406
+            ],
+            "pinocchio_nm": [
+              -0.7096355913805718,
+              -10.540075400313349,
+              9.977131992309134,
+              -1.1704325137609848,
+              2.379244890970414,
+              0.1466164775050736
+            ]
+          },
+          {
+            "t_s": 0.25,
+            "payload_torque_nm": [
+              -0.7074629709262673,
+              -10.934626455871776,
+              10.154828079490887,
+              -1.1884594020680619,
+              2.4564606278899577,
+              0.1028137348088384
+            ],
+            "pinocchio_nm": [
+              -0.7074645424987107,
+              -10.934625232149234,
+              10.154827864132145,
+              -1.1884595629867518,
+              2.456460197453902,
+              0.10281383678703722
+            ]
+          },
+          {
+            "t_s": 0.30000000000000004,
+            "payload_torque_nm": [
+              -0.6516646059310715,
+              -11.380756875612317,
+              10.359169073887507,
+              -1.1785882657718774,
+              2.578403632989548,
+              0.0309092833066944
+            ],
+            "pinocchio_nm": [
+              -0.6516658808262549,
+              -11.380756320481911,
+              10.359169026610518,
+              -1.1785883996887667,
+              2.578403361216864,
+              0.030909352016996346
+            ]
+          },
+          {
+            "t_s": 0.35000000000000003,
+            "payload_torque_nm": [
+              -0.5500184115157619,
+              -11.8473625250822,
+              10.575347363819521,
+              -1.1442790094954505,
+              2.7327367556404774,
+              -0.06774454319283377
+            ],
+            "pinocchio_nm": [
+              -0.5500194141743199,
+              -11.847362503822623,
+              10.575347447162436,
+              -1.14427912195714,
+              2.732736619429837,
+              -0.0677445094853152
+            ]
+          },
+          {
+            "t_s": 0.4,
+            "payload_torque_nm": [
+              -0.41057312835497844,
+              -12.307131263023683,
+              10.789229929308354,
+              -1.0905805523584449,
+              2.9058178483573993,
+              -0.18867560854429358
+            ],
+            "pinocchio_nm": [
+              -0.41057392600300874,
+              -12.307131507247338,
+              10.789230042501975,
+              -1.0905806459369165,
+              2.9058177931180853,
+              -0.18867560259100663
+            ]
+          },
+          {
+            "t_s": 0.45,
+            "payload_torque_nm": [
+              -0.2400984544357748,
+              -12.74128498979685,
+              10.990078530344245,
+              -1.0237720231371261,
+              3.08424918383809,
+              -0.324096484565539
+            ],
+            "pinocchio_nm": [
+              -0.2400991244119362,
+              -12.741285117080036,
+              10.99007846793094,
+              -1.023772086923334,
+              3.084249124177634,
+              -0.32409648950689496
+            ]
+          },
+          {
+            "t_s": 0.5,
+            "payload_torque_nm": [
+              -0.043455746826717136,
+              -13.143048810238238,
+              11.173843355702589,
+              -0.9513995319785601,
+              3.2562134678478123,
+              -0.4636392232697571
+            ],
+            "pinocchio_nm": [
+              -0.04345628817015434,
+              -13.143048454644472,
+              11.173842850905542,
+              -0.9513995447317449,
+              3.2562133112116274,
+              -0.463639216621531
+            ]
+          },
+          {
+            "t_s": 0.55,
+            "payload_torque_nm": [
+              0.17442712394004414,
+              -13.517296433795028,
+              11.34502610866508,
+              -0.8824070542612577,
+              3.412160274481248,
+              -0.5959107573456915
+            ],
+            "pinocchio_nm": [
+              0.17442687688207212,
+              -13.517295428015071,
+              11.345024955103222,
+              -0.8824070002409168,
+              3.4121599575089894,
+              -0.595910720047041
+            ]
+          },
+          {
+            "t_s": 0.6000000000000001,
+            "payload_torque_nm": [
+              0.40389107243661143,
+              -13.874942409638928,
+              11.51505011238209,
+              -0.8267712936321063,
+              3.5446569621646575,
+              -0.7104532256648004
+            ],
+            "pinocchio_nm": [
+              0.40389144734470256,
+              -13.87494094084381,
+              11.515048321382933,
+              -0.8267711876705585,
+              3.5446564847624917,
+              -0.7104531501942354
+            ]
+          },
+          {
+            "t_s": 0.65,
+            "payload_torque_nm": [
+              0.6257371518973954,
+              -14.223318919005411,
+              11.696527788291744,
+              -0.7942384973843368,
+              3.6476641468038586,
+              -0.7995402898721564
+            ],
+            "pinocchio_nm": [
+              0.6257385042653311,
+              -14.223317532522781,
+              11.696525674608472,
+              -0.7942383956588612,
+              3.647663582250683,
+              -0.7995401846208239
+            ]
+          },
+          {
+            "t_s": 0.7000000000000001,
+            "payload_torque_nm": [
+              0.8102222433958421,
+              -14.556632706050232,
+              11.895328845629825,
+              -0.7923884173084941,
+              3.7158381452856752,
+              -0.8593068611421001
+            ],
+            "pinocchio_nm": [
+              0.810224744566302,
+              -14.55663213050904,
+              11.895326975788517,
+              -0.7923884026202828,
+              3.7158376212271818,
+              -0.8593067495192861
+            ]
+          },
+          {
+            "t_s": 0.75,
+            "payload_torque_nm": [
+              0.9222711397222392,
+              -14.85158325144525,
+              12.104306803973662,
+              -0.8248203676745313,
+              3.744441497190171,
+              -0.8899607046840748
+            ],
+            "pinocchio_nm": [
+              0.9222746180746227,
+              -14.851584097886846,
+              12.104305799421706,
+              -0.8248205140559988,
+              3.7444411523185277,
+              -0.889960617569501
+            ]
+          },
+          {
+            "t_s": 0.8,
+            "payload_torque_nm": [
+              0.9315437276652396,
+              -15.071155040395071,
+              12.302296135474654,
+              -0.8902867924381521,
+              3.730057019205524,
+              -0.8951450282810959
+            ],
+            "pinocchio_nm": [
+              0.9315476690618564,
+              -15.071157542673753,
+              12.302296435556656,
+              -0.8902871289282415,
+              3.730056958700877,
+              -0.8951449944199221
+            ]
+          },
+          {
+            "t_s": 0.8500000000000001,
+            "payload_torque_nm": [
+              0.8227435845679103,
+              -15.175459536059225,
+              12.459414270947027,
+              -0.9830927204516005,
+              3.671809110965522,
+              -0.8807730236679233
+            ],
+            "pinocchio_nm": [
+              0.8227472968469882,
+              -15.175463452185927,
+              12.459415970006944,
+              -0.9830932164911466,
+              3.6718093770652347,
+              -0.8807730609603328
+            ]
+          },
+          {
+            "t_s": 0.9,
+            "payload_torque_nm": [
+              0.6012339066872348,
+              -15.134933884931026,
+              12.546460079122511,
+              -1.0944704941834524,
+              3.572504408794068,
+              -0.8537436774722006
+            ],
+            "pinocchio_nm": [
+              0.6012367555547573,
+              -15.134938586983456,
+              12.546462901942517,
+              -1.0944710689877806,
+              3.5725049728891674,
+              -0.853743787739546
+            ]
+          },
+          {
+            "t_s": 0.9500000000000001,
+            "payload_torque_nm": [
+              0.2916704763387978,
+              -14.940430395799918,
+              12.544401499786229,
+              -1.2143450493666377,
+              3.439146818031142,
+              -0.8208656023423222
+            ],
+            "pinocchio_nm": [
+              0.29167207272115026,
+              -14.940435087220653,
+              12.544404912560783,
+              -1.2143455988430838,
+              3.439147596281615,
+              -0.8208657702135806
+            ]
+          },
+          {
+            "t_s": 1.0,
+            "payload_torque_nm": [
+              -0.06911336967893478,
+              -14.606878458412764,
+              12.450461943570643,
+              -1.3329882180494041,
+              3.282568637874543,
+              -0.78813546955498
+            ],
+            "pinocchio_nm": [
+              -0.0691130983713853,
+              -14.606882389694125,
+              12.450465317001667,
+              -1.3329886420255912,
+              3.282569517379476,
+              -0.7881356660355274
+            ]
+          },
+          {
+            "t_s": 1.05,
+            "payload_torque_nm": [
+              -0.44154860577539506,
+              -14.17048397514339,
+              12.279351616315001,
+              -1.4422921978660312,
+              3.1162503202243563,
+              -0.7603429160848366
+            ],
+            "pinocchio_nm": [
+              -0.4415494613813568,
+              -14.170486595347349,
+              12.279354386332791,
+              -1.442292420580532,
+              3.116251188949259,
+              -0.7603431057437545
+            ]
+          },
+          {
+            "t_s": 1.1,
+            "payload_torque_nm": [
+              -0.7915849386354373,
+              -13.681790368819566,
+              12.060237289038792,
+              -1.536541017212482,
+              2.9546257694080222,
+              -0.7408797004713628
+            ],
+            "pinocchio_nm": [
+              -0.7915865634224055,
+              -13.681791374503906,
+              12.060239054883462,
+              -1.53654099764518,
+              2.9546265415069177,
+              -0.7408798516644319
+            ]
+          },
+          {
+            "t_s": 1.1500000000000001,
+            "payload_torque_nm": [
+              -1.0955286104654778,
+              -13.197453134372768,
+              11.831096623163365,
+              -1.6125835251021146,
+              2.811258072833249,
+              -0.7316363689438349
+            ],
+            "pinocchio_nm": [
+              -1.0955306226020616,
+              -13.197452465074797,
+              11.831097203700851,
+              -1.6125832602337336,
+              2.8112587064520316,
+              -0.7316364608554261
+            ]
+          },
+          {
+            "t_s": 1.2000000000000002,
+            "payload_torque_nm": [
+              -1.3407873445271976,
+              -12.77270497248861,
+              11.632114194985217,
+              -1.669333414177489,
+              2.6972694275097195,
+              -0.732944461050624
+            ],
+            "pinocchio_nm": [
+              -1.3407894582045452,
+              -12.772702777931702,
+              11.632113635726283,
+              -1.6693329350417612,
+              2.6972699287693644,
+              -0.7329444897346199
+            ]
+          },
+          {
+            "t_s": 1.25,
+            "payload_torque_nm": [
+              -1.5230603366442355,
+              -12.4552082659689,
+              11.499287660205635,
+              -1.7066676600406385,
+              2.6203511132135584,
+              -0.7436103985219589
+            ],
+            "pinocchio_nm": [
+              -1.5230624395966967,
+              -12.45520488223601,
+              11.4992862163685,
+              -1.7066670248984555,
+              2.620351531324471,
+              -0.7436103744659875
+            ]
+          },
+          {
+            "t_s": 1.3,
+            "payload_torque_nm": [
+              -1.641364924697591,
+              -12.280093977152914,
+              11.458958957822343,
+              -1.724057599790527,
+              2.5845396329445025,
+              -0.7611306111397372
+            ],
+            "pinocchio_nm": [
+              -1.641367095298474,
+              -12.280089900695103,
+              11.4589570431708,
+              -1.7240568811759756,
+              2.584540040913999,
+              -0.7611305532321444
+            ]
+          },
+          {
+            "t_s": 1.35,
+            "payload_torque_nm": [
+              -1.692886574670709,
+              -12.26578103486816,
+              11.523774870378436,
+              -1.719479931363808,
+              2.590695071259633,
+              -0.7821403708937943
+            ],
+            "pinocchio_nm": [
+              -1.6928890181580163,
+              -12.265776896213723,
+              11.523772986075363,
+              -1.7194792039292826,
+              2.590695542969288,
+              -0.782140297862072
+            ]
+          },
+          {
+            "t_s": 1.4000000000000001,
+            "payload_torque_nm": [
+              -1.669833557205933,
+              -12.410591060873353,
+              11.69052537848412,
+              -1.6891123897502411,
+              2.6373235089352938,
+              -0.8030432398122134
+            ],
+            "pinocchio_nm": [
+              -1.6698364703968407,
+              -12.410587561636355,
+              11.690524019824219,
+              -1.6891117224975232,
+              2.6373240963555085,
+              -0.8030431650934561
+            ]
+          },
+          {
+            "t_s": 1.4500000000000002,
+            "payload_torque_nm": [
+              -1.5599650771474765,
+              -12.690894882825217,
+              11.940212650113917,
+              -1.6279811109446791,
+              2.7212268957732095,
+              -0.8206609434594657
+            ],
+            "pinocchio_nm": [
+              -1.5599684925470756,
+              -12.690892696584648,
+              11.940212217122296,
+              -1.6279805652007457,
+              2.7212276171476057,
+              -0.8206608773914277
+            ]
+          },
+          {
+            "t_s": 1.5,
+            "payload_torque_nm": [
+              -1.3511416705054475,
+              -13.062046569439412,
+              12.240453057786757,
+              -1.53131826671637,
+              2.8376068413828435,
+              -0.8327161909924378
+            ],
+            "pinocchio_nm": [
+              -1.3511453483488747,
+              -13.062046205549734,
+              12.24045378101667,
+              -1.5313178938871106,
+              2.8376076790965454,
+              -0.8327161472506519
+            ]
+          },
+          {
+            "t_s": 1.55,
+            "payload_torque_nm": [
+              -1.038497703807156,
+              -13.463197406679807,
+              12.549959950756866,
+              -1.3962137838110407,
+              2.9796633260350687,
+              -0.8380378375452271
+            ],
+            "pinocchio_nm": [
+              -1.0385011339471042,
+              -13.463199078805227,
+              12.549961849185683,
+              -1.3962136154096607,
+              2.9796642331579535,
+              -0.838037836439339
+            ]
+          },
+          {
+            "t_s": 1.6,
+            "payload_torque_nm": [
+              -0.6314256371328639,
+              -13.826089798910191,
+              12.82453656349958,
+              -1.2232531219025753,
+              3.138152512052128,
+              -0.836496849223969
+            ],
+            "pinocchio_nm": [
+              -0.6314281653996336,
+              -13.826093340220101,
+              12.824539434740378,
+              -1.223253153312471,
+              3.1381534199956627,
+              -0.8364969150490816
+            ]
+          },
+          {
+            "t_s": 1.6500000000000001,
+            "payload_torque_nm": [
+              -0.1572517861535428,
+              -14.086450849786258,
+              13.023776169261835,
+              -1.0179468848638704,
+              3.3014911533721514,
+              -0.8287540870498095
+            ],
+            "pinocchio_nm": [
+              -0.15725281697906904,
+              -14.086455726859942,
+              13.023779620372515,
+              -1.0179470637564696,
+              3.30149198106161,
+              -0.8287542389619814
+            ]
+          },
+          {
+            "t_s": 1.7000000000000002,
+            "payload_torque_nm": [
+              0.34042154044430467,
+              -14.195314452251969,
+              13.117440037782506,
+              -0.7916332281776834,
+              3.4567199271849742,
+              -0.8159007794827869
+            ],
+            "pinocchio_nm": [
+              0.34042234763200807,
+              -14.195319883660233,
+              13.117443560691852,
+              -0.7916334624679137,
+              3.4567205915683394,
+              -0.8159010229750444
+            ]
+          },
+          {
+            "t_s": 1.75,
+            "payload_torque_nm": [
+              0.8086305995953321,
+              -14.127181910764822,
+              13.090269593288136,
+              -0.561320721162081,
+              3.591156781845007,
+              -0.799050365047734
+            ],
+            "pinocchio_nm": [
+              0.8086332270340761,
+              -14.1271870536823,
+              13.090272661454048,
+              -0.561320905493207,
+              3.5911572089781334,
+              -0.7990506872277222
+            ]
+          },
+          {
+            "t_s": 1.8,
+            "payload_torque_nm": [
+              1.1950156419198759,
+              -13.882740496044539,
+              12.94405086338175,
+              -0.34803291775687006,
+              3.694205545231088,
+              -0.7789511874713722
+            ],
+            "pinocchio_nm": [
+              1.1950197342303601,
+              -13.88274464639971,
+              12.944053041024024,
+              -0.34803296868869904,
+              3.6942056836097557,
+              -0.7789515603780911
+            ]
+          },
+          {
+            "t_s": 1.85,
+            "payload_torque_nm": [
+              1.4575400425791012,
+              -13.485680301119755,
+              12.696372964768585,
+              -0.17375401666641463,
+              3.7587403419334984,
+              -0.7557283093320836
+            ],
+            "pinocchio_nm": [
+              1.4575450233009044,
+              -13.48568302293613,
+              12.696373979873464,
+              -0.17375389629271354,
+              3.758740171191941,
+              -0.7557286962389689
+            ]
+          },
+          {
+            "t_s": 1.9000000000000001,
+            "payload_torque_nm": [
+              1.5711230313976203,
+              -12.97518751470213,
+              12.376577442847088,
+              -0.05772631853670013,
+              3.7817337336644217,
+              -0.7288776096437035
+            ],
+            "pinocchio_nm": [
+              1.571128257084468,
+              -12.975188671720586,
+              12.376577209310506,
+              -0.05772603935742178,
+              3.781733264728097,
+              -0.728877973149229
+            ]
+          },
+          {
+            "t_s": 1.9500000000000002,
+            "payload_torque_nm": [
+              1.5299645301252294,
+              -12.39695932224164,
+              12.0202789414985,
+              -0.013146817014317778,
+              3.76414053921151,
+              -0.6975856650473325
+            ],
+            "pinocchio_nm": [
+              1.5299694116079356,
+              -12.396959024992821,
+              12.020277538139029,
+              -0.013146427665520835,
+              3.764139809497012,
+              -0.6975859720440502
+            ]
+          },
+          {
+            "t_s": 2.0,
+            "payload_torque_nm": [
+              1.346096293083403,
+              -11.795510260234815,
+              11.663972920794262,
+              -0.04509185719875798,
+              3.7102877239913012,
+              -0.6613380636711135
+            ],
+            "pinocchio_nm": [
+              1.3461003629415829,
+              -11.795508759969323,
+              11.663970545149834,
+              -0.04509142510202409,
+              3.7102867865371145,
+              -0.661338287381162
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

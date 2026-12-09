@@ -90,6 +90,15 @@ def prepare_cell(world_path, cell):
     model_tree.write(model_path, encoding="utf-8")
 
 
+def grip_wrench(target, center, tool_origin, tool_velocity, tool_spin, piece_velocity, stiffness, mass):
+    # The piece is free to rotate. Both forces act at its center; transport the
+    # reaction to the tool origin and evaluate damping at the same spatial point.
+    arm = center - tool_origin
+    relative_velocity = tool_velocity + tool_spin.cross(arm) - piece_velocity
+    force = (target - center) * stiffness + relative_velocity * (2 * math.sqrt(stiffness * mass))
+    return force, arm.cross(force * (-1))
+
+
 class Workcell:
     def __init__(self, config, gz, mathlib):
         self.cfg = config
@@ -98,15 +107,16 @@ class Workcell:
         self.pieces = {}
         self.held = None
         self.tool = None
-        self.previous_point = None
         self.last_closed = False
         self.names = {}
         self.contact_stream = None
+        self.grip_overloads = []
 
     def bind(self, world, model, ecm):
         self.tool = self.gz.Link(model.link_by_name(ecm, "factory_tool"))
         if not self.tool.valid(ecm):
             raise ValueError("gripper link is missing")
+        self.tool.enable_velocity_checks(ecm)
         if self.cfg["record_contacts"]:
             for entity in model.links(ecm):
                 link = self.gz.Link(entity)
@@ -151,15 +161,9 @@ class Workcell:
         offset = self.vec(0, 0, tool["grasp_offset_m"] - tool["length_m"] / 2)
         return pose.pos() + pose.rot().rotate_vector(offset)
 
-    def advance(self, ecm, closed, dt):
+    def advance(self, ecm, closed, dt, tick):
         tool = self.cfg["tool"]
         point = self.tcp(ecm)
-        target_velocity = (
-            (point - self.previous_point) / dt
-            if self.previous_point is not None
-            else self.vec()
-        )
-        self.previous_point = point
         if not closed:
             self.held = None
         elif not self.last_closed and not tool["failed"]:
@@ -168,11 +172,12 @@ class Workcell:
                 for name, piece in self.pieces.items()
             ]
             distance, name = min(candidates)
-            if (
-                distance <= tool["capture_radius_m"]
-                and 10 * self.cfg["workpieces"][name]["mass_kg"] <= tool["max_force_n"]
-            ):
-                self.held = name
+            if distance <= tool["capture_radius_m"]:
+                weight = 10 * self.cfg["workpieces"][name]["mass_kg"]
+                if weight <= tool["max_force_n"]:
+                    self.held = name
+                else:
+                    self.record_overload(tick, name, "capture", weight)
         self.last_closed = closed
         for name, piece in self.pieces.items():
             position = piece.world_pose(ecm).pos()
@@ -180,19 +185,18 @@ class Workcell:
             config = self.cfg["workpieces"][name]
             mass = config["mass_kg"]
             if self.held == name:
-                k = tool["stiffness_n_m"]
-                force = (point - position) * k + (target_velocity - velocity) * (
-                    2 * math.sqrt(k * mass)
+                force, reaction_torque = grip_wrench(
+                    point, position, self.tool.world_pose(ecm).pos(),
+                    self.tool.world_linear_velocity(ecm) or self.vec(),
+                    self.tool.world_angular_velocity(ecm) or self.vec(),
+                    velocity, tool["stiffness_n_m"], mass,
                 )
                 if force.length() > tool["max_force_n"]:
+                    self.record_overload(tick, name, "retention", force.length())
                     self.held = None
                 else:
                     piece.add_world_force(ecm, force)
-                    # The gripper receives the opposite wrench at the grasp point.
-                    arm = point - self.tool.world_pose(ecm).pos()
-                    self.tool.add_world_wrench(
-                        ecm, force * (-1), arm.cross(force * (-1))
-                    )
+                    self.tool.add_world_wrench(ecm, force * (-1), reaction_torque)
                 continue
             for station in self.cfg["stations"].values():
                 vx, vy = station["belt_velocity_m_s"]
@@ -216,11 +220,18 @@ class Workcell:
                     piece.add_world_force(ecm, force)
                     break
 
+    def record_overload(self, tick, name, phase, demand):
+        self.grip_overloads.append({"tick": tick, "workpiece": name, "phase": phase,
+                                    "required_force_n": demand,
+                                    "max_force_n": self.cfg["tool"]["max_force_n"]})
+
     def sample(self, ecm):
         def xyz(v):
             return [v.x(), v.y(), v.z()]
 
+        overloads, self.grip_overloads = self.grip_overloads, []
         return {
+            "grip_overloads": overloads,
             "positions": {
                 name: xyz(link.world_pose(ecm).pos())
                 for name, link in self.pieces.items()

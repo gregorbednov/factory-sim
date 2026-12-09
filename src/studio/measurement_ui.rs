@@ -56,7 +56,7 @@ impl Measurements {
                 "{} · завершено {} (брак {}) · не завершено {}",
                 m.name, m.completed, m.scrap, m.unfinished
             ));
-            if m.completed > 0 {
+            if let Some(mean_ms) = m.mean_ms {
                 let norm = m.suggested.map(|i| &r.targets[i]).map_or_else(
                     || "операция выбирается при переносе".into(),
                     |t| {
@@ -67,13 +67,13 @@ impl Measurements {
                                 .filter(|n| *n > 0.)
                                 .map(|n| format!(
                                     " · отклонение {:+.1}%",
-                                    100. * (m.mean_ms / n - 1.)
+                                    100. * (mean_ms / n - 1.)
                                 ))
                                 .unwrap_or_default()
                         )
                     },
                 );
-                ui.label(format!("Среднее {:.2} мс · {norm}", m.mean_ms));
+                ui.label(format!("Среднее {:.2} мс · {norm}", mean_ms));
             }
         }
     }
@@ -102,6 +102,23 @@ impl Measurements {
             return false;
         };
         ui.label(format!("{} · прогонов {}", review.scene, review.runs));
+        if let Some(evidence) = &source.robot_evidence {
+            ui.label(format!("{} · {}", language.text("Hardware cycle time"),
+                language.text(if evidence.hardware_cycle_time == "unverified" { "Unverified" } else { &evidence.hardware_cycle_time })));
+            ui.collapsing(language.text("Robot experiment"), |ui| {
+                if let Some(id) = &evidence.equipment_id {
+                    ui.label(format!("{} {}", id, evidence.equipment_version.as_deref().unwrap_or("")));
+                }
+                ui.label(format!("{} · {} · {} µs", evidence.backend, language.text(&evidence.drive_mode), evidence.integration_step_ns as f64 / 1000.));
+                ui.label(format!("{} · {} {}", language.text("Controller"), evidence.controller, evidence.controller_version));
+                if let Some(passport) = &evidence.model_passport {
+                    ui.small(language.text(&passport.category));
+                    super::library::model_passport(ui, language, passport);
+                } else {
+                    ui.label(language.text("Validation unknown"));
+                }
+            });
+        }
         if review.failed_runs > 0 {
             ui.label(format!("{} · {}", language.text("Unsuccessful replications"), review.failed_runs));
         }
@@ -136,13 +153,13 @@ impl Measurements {
                     "Завершено {} (брак {}) · не завершено {}",
                     m.completed, m.scrap, m.unfinished
                 ));
-                if m.completed == 0 {
+                let (Some(mean_ms), Some(min_ms), Some(max_ms)) = (m.mean_ms, m.min_ms, m.max_ms) else {
                     ui.label("Для переноса нужен завершённый замер.");
                     return;
-                }
+                };
                 ui.label(format!(
                     "Среднее {:.2} мс · диапазон {:.2} – {:.2} мс",
-                    m.mean_ms, m.min_ms, m.max_ms
+                    mean_ms, min_ms, max_ms
                 ));
                 egui::ComboBox::from_label("Станок и операция в плане")
                     .selected_text(index.map_or("Не переносить", |i| {
@@ -166,7 +183,7 @@ impl Measurements {
                         .map(|n| {
                             format!(
                                 " · отклонение среднего {:+.1}%",
-                                100. * (m.mean_ms / n - 1.)
+                                100. * (mean_ms / n - 1.)
                             )
                         })
                         .unwrap_or_default();

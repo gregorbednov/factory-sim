@@ -273,6 +273,7 @@ pub fn observe(
         .map(|(seed, (samples, failure))| Replication { seed, samples, failure, conditions: None })
         .collect();
     Ok(ObservationFile {
+        robot_evidence: None,
         controllers: experiment.controller_metadata()?,
         version: des::VERSION,
         engine_version: env!("CARGO_PKG_VERSION").into(),

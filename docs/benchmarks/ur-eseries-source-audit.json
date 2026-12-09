@@ -1,0 +1,315 @@
+{
+  "revision": "3852128295499b52f38f82171f5ff3f21ecdfa22",
+  "ur16e_table": "https://www.universal-robots.com/articles/ur/application-installation/dh-parameters-for-calculations-of-kinematics-and-dynamics/",
+  "models": [
+    {
+      "variant": "ur3e",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/blob/3852128295499b52f38f82171f5ff3f21ecdfa22/config/ur3e/physical_parameters.yaml",
+      "source_sha256": "e30962b2fb402c445805443a19e819eb8fdc8a40a46aa15d7ce772d7fedce6f8",
+      "base_mass_kg": 2.0,
+      "mass_sum_including_base_kg": 10.7985,
+      "moving_links": [
+        {
+          "link": "shoulder",
+          "mass_kg": 1.98,
+          "com_m": [
+            0.0,
+            0.0,
+            -0.02
+          ],
+          "principal_inertia_kg_m2": [
+            0.002077447498277599,
+            0.002634128270600253,
+            0.0027668242311221485
+          ]
+        },
+        {
+          "link": "upper_arm",
+          "mass_kg": 3.4445,
+          "com_m": [
+            -0.11355,
+            0.0,
+            0.1157
+          ],
+          "principal_inertia_kg_m2": [
+            0.0042072539932217845,
+            0.04494958491214339,
+            0.046028561094634816
+          ]
+        },
+        {
+          "link": "forearm",
+          "mass_kg": 1.437,
+          "com_m": [
+            -0.1632,
+            0.0,
+            0.0238
+          ],
+          "principal_inertia_kg_m2": [
+            0.0010509908592863755,
+            0.011089589781710258,
+            0.011339619359003366
+          ]
+        },
+        {
+          "link": "wrist_1",
+          "mass_kg": 0.871,
+          "com_m": [
+            0.0,
+            -0.01,
+            0.0
+          ],
+          "principal_inertia_kg_m2": [
+            0.000525694778144536,
+            0.0007083887470449255,
+            0.0008174164748105385
+          ]
+        },
+        {
+          "link": "wrist_2",
+          "mass_kg": 0.805,
+          "com_m": [
+            0.0,
+            0.01,
+            0.0
+          ],
+          "principal_inertia_kg_m2": [
+            0.00037950141191584087,
+            0.0005872822920868406,
+            0.0006059162959973185
+          ]
+        },
+        {
+          "link": "wrist_3",
+          "mass_kg": 0.261,
+          "com_m": [
+            0.0,
+            0.0,
+            -0.02
+          ],
+          "principal_inertia_kg_m2": [
+            0.00010798318409008375,
+            0.0001086150736663646,
+            0.00013710174224355166
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "ur10e",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/blob/3852128295499b52f38f82171f5ff3f21ecdfa22/config/ur10e/physical_parameters.yaml",
+      "source_sha256": "8cd32e5a38bcef6c6de59556e752bc2cc05ffe4247019d9591d6a9474eb27928",
+      "base_mass_kg": 4.0,
+      "mass_sum_including_base_kg": 33.104,
+      "moving_links": [
+        {
+          "link": "shoulder",
+          "mass_kg": 7.369,
+          "com_m": [
+            0.021,
+            -0.027,
+            0.0
+          ],
+          "principal_inertia_kg_m2": [
+            0.02025316947413059,
+            0.035290250644634175,
+            0.03538657988123522
+          ]
+        },
+        {
+          "link": "upper_arm",
+          "mass_kg": 13.051,
+          "com_m": [
+            -0.2327,
+            0.0,
+            0.158
+          ],
+          "principal_inertia_kg_m2": [
+            0.027811428619239062,
+            0.7697581786761662,
+            0.7706803927045947
+          ]
+        },
+        {
+          "link": "forearm",
+          "mass_kg": 3.989,
+          "com_m": [
+            -0.33155,
+            0.0,
+            0.068
+          ],
+          "principal_inertia_kg_m2": [
+            0.009857089964781237,
+            0.3067428862775336,
+            0.30928002375768515
+          ]
+        },
+        {
+          "link": "wrist_1",
+          "mass_kg": 2.1,
+          "com_m": [
+            0.0,
+            -0.018,
+            0.007
+          ],
+          "principal_inertia_kg_m2": [
+            0.0020999069832000534,
+            0.0026999231390655415,
+            0.002960169877734405
+          ]
+        },
+        {
+          "link": "wrist_2",
+          "mass_kg": 1.98,
+          "com_m": [
+            0.0,
+            0.018,
+            -0.007
+          ],
+          "principal_inertia_kg_m2": [
+            0.0020999069832000534,
+            0.0026999231390655415,
+            0.002960169877734405
+          ]
+        },
+        {
+          "link": "wrist_3",
+          "mass_kg": 0.615,
+          "com_m": [
+            0.0,
+            0.0,
+            -0.026
+          ],
+          "principal_inertia_kg_m2": [
+            0.00034,
+            0.0004,
+            0.00041
+          ]
+        }
+      ]
+    },
+    {
+      "variant": "ur16e",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/blob/3852128295499b52f38f82171f5ff3f21ecdfa22/config/ur16e/physical_parameters.yaml",
+      "source_sha256": "aab905394d0038e573ce6db39fa8cd18c23caae2124daab021cabd12bfb302d3",
+      "base_mass_kg": 4.0,
+      "mass_sum_including_base_kg": 31.259999999999998,
+      "moving_links": [
+        {
+          "link": "shoulder",
+          "mass_kg": 7.369,
+          "com_m": [
+            0.0,
+            -0.03,
+            -0.016
+          ],
+          "principal_inertia_kg_m2": [
+            0.019983204865219577,
+            0.03350979339500816,
+            0.03475700173977225
+          ],
+          "max_tensor_component_difference_kg_m2": 3.999999999999967e-05
+        },
+        {
+          "link": "upper_arm",
+          "mass_kg": 10.45,
+          "com_m": [
+            -0.1764,
+            0.0,
+            0.16
+          ],
+          "principal_inertia_kg_m2": [
+            0.02784439404044106,
+            0.47557889585617735,
+            0.47646671010338165
+          ],
+          "max_tensor_component_difference_kg_m2": 4.999999999999449e-05
+        },
+        {
+          "link": "forearm",
+          "mass_kg": 4.321,
+          "com_m": [
+            -0.166,
+            0.0,
+            0.065
+          ],
+          "principal_inertia_kg_m2": [
+            0.00995448119786585,
+            0.11809539045156636,
+            0.12060012835056769
+          ],
+          "max_tensor_component_difference_kg_m2": 4e-05
+        },
+        {
+          "link": "wrist_1",
+          "mass_kg": 2.18,
+          "com_m": [
+            0.0,
+            -0.011,
+            -0.009
+          ],
+          "principal_inertia_kg_m2": [
+            0.0022550892307855066,
+            0.0059848363816275285,
+            0.006090074387586964
+          ],
+          "max_tensor_component_difference_kg_m2": 5.000000000000013e-05
+        },
+        {
+          "link": "wrist_2",
+          "mass_kg": 2.033,
+          "com_m": [
+            0.0,
+            0.012,
+            -0.018
+          ],
+          "principal_inertia_kg_m2": [
+            0.002060891181633679,
+            0.0037590003099222074,
+            0.003890108508444113
+          ],
+          "max_tensor_component_difference_kg_m2": 5.000000000000002e-05
+        },
+        {
+          "link": "wrist_3",
+          "mass_kg": 0.907,
+          "com_m": [
+            0.0,
+            0.0,
+            -0.044
+          ],
+          "principal_inertia_kg_m2": [
+            0.00084,
+            0.00117,
+            0.00118
+          ],
+          "max_tensor_component_difference_kg_m2": 3.9999999999999996e-05
+        }
+      ]
+    }
+  ],
+  "ur16e_dh_kinematics": {
+    "package_sha256": "36c738da50580dd117cfacc44a2cb0812e5c337bcba661cd4295b3a544ee65e9",
+    "configurations": 1013,
+    "seed": 20261204,
+    "frames": "base to tool0",
+    "max_position_error_m": 2.2452787480524787e-10,
+    "max_orientation_error_rad": 6.151084256643114e-10,
+    "moving_links": [
+      "shoulder",
+      "upper_arm",
+      "forearm",
+      "wrist_1",
+      "wrist_2",
+      "wrist_3"
+    ],
+    "max_com_error_m": [
+      1.4304896245381992e-17,
+      4.884606515558055e-11,
+      1.3270663601296373e-10,
+      1.7709792963989265e-10,
+      2.1566386714063195e-10,
+      2.222597761027745e-10
+    ]
+  }
+}

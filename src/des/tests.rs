@@ -153,6 +153,7 @@ fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
         scrap: end_tick.map(|_| false),
     };
     let observations = ObservationFile {
+        robot_evidence: None,
         controllers: Vec::new(),
         version: VERSION,
         scene: "scene".into(),
@@ -166,14 +167,30 @@ fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
             conditions: None,
             failure: None,
             seed: "1".into(),
-            samples: vec![sample(Some(20)), sample(Some(40)), sample(None)],
+            samples: vec![sample(Some(20))],
+        }, Replication {
+            conditions: None,
+            failure: Some(observations::ReplicationFailure {
+                status: observations::FailureStatus::ControllerError,
+                end_tick: 50,
+                error: "PLC scan failed".into(),
+            }),
+            seed: "2".into(),
+            samples: vec![sample(Some(40)), sample(None), Sample {node:"unfinished_only".into(), ..sample(None)}],
         }],
     };
     let mut routed=routed_cut(false)?;
     routed.technology.as_mut().unwrap().nodes[1].equipment=Some("machine".into());
     let review=measurement_review::review(&routed,&observations);
     let machine=&review.machines[0];
-    assert_eq!((machine.completed,machine.unfinished,machine.mean_ms),(2,1,30.));
+    assert_eq!((review.runs, review.failed_runs), (2, 1));
+    assert_eq!((machine.completed,machine.unfinished,machine.mean_ms),(2,1,Some(30.)));
+    let unfinished = &review.machines[1];
+    assert_eq!((unfinished.completed, unfinished.unfinished), (0, 1));
+    let serialized = serde_json::to_value(unfinished)?;
+    for field in ["mean_ms", "min_ms", "max_ms"] {
+        assert_eq!(serialized.get(field), Some(&serde_json::Value::Null));
+    }
     let suggested=&review.targets[machine.suggested.unwrap()];
     let selected=measurement_review::Choice{physical:"machine".into(),node:suggested.node.clone(),operation:suggested.operation.clone(),mode:SampleMode::Mean};
     let updated=measurement_review::apply(&routed,&observations,&[selected],Some("Автоматизация"))?;
@@ -1462,7 +1479,36 @@ fn monte_carlo_uses_independent_reproducible_trials_and_the_good_output_target()
         Some(goods.iter().filter(|v| **v >= 4).count() as u32)
     );
     assert_eq!(stats.end_p90_ms, 9200);
-    assert_eq!(result.files()?.summary, run(&restored)?.files()?.summary);
+    let files = result.files()?;
+    let repeated = run(&restored)?.files()?;
+    assert_eq!(files.passport, repeated.passport);
+    assert_eq!(files.summary, repeated.summary);
+    assert_eq!(files.events, repeated.events);
+    Ok(())
+}
+
+#[test]
+fn monte_carlo_reports_progress_in_order_and_stops_when_cancelled() -> Result<()> {
+    let mut scenario = routed_cut(false)?;
+    scenario.trials = 16;
+
+    let mut completed = Vec::new();
+    let error = engine::run_series(&scenario, |count| {
+        completed.push(count);
+        ensure!(count < 4, "cancelled at trial 4");
+        Ok(())
+    })
+    .err()
+    .expect("the progress callback should cancel the series");
+    assert_eq!(error.to_string(), "cancelled at trial 4");
+    assert_eq!(completed, [0, 1, 2, 3, 4]);
+
+    completed.clear();
+    engine::run_series(&scenario, |count| {
+        completed.push(count);
+        Ok(())
+    })?;
+    assert_eq!(completed, (0..=scenario.trials).collect::<Vec<_>>());
     Ok(())
 }
 
@@ -2230,6 +2276,51 @@ fn optimization_compares_parallel_reserve_with_replacements_and_replays_holdout(
         })
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn optimization_reports_match_with_serial_and_parallel_trials() -> Result<()> {
+    use optimization::{Config, Objective, run_with_workers};
+
+    let mut model = Scenario::parse(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/fast-and-precise-machines.planning.json"
+    )))?;
+    model.seed = u64::MAX - 5;
+    let preset = model.optimization_preset.clone().unwrap();
+    for objective in [
+        Objective::Material,
+        Objective::Reliability,
+        Objective::MinimumReserve,
+        Objective::Portfolio,
+    ] {
+        let mut cfg = Config {
+            objective,
+            training: 19,
+            validation: 57,
+            ..preset.clone()
+        };
+        if matches!(objective, Objective::MinimumReserve | Objective::Portfolio) {
+            cfg.target = 20;
+            cfg.horizon_ms = 100_000;
+            cfg.reliability_pct = 70.;
+        }
+        let measure = |workers| -> Result<_> {
+            let mut progress = Vec::new();
+            let report = run_with_workers(&model, cfg.clone(), |done, total| {
+                if progress.last() != Some(&(done, total)) {
+                    progress.push((done, total));
+                }
+                Ok(())
+            }, workers)?;
+            Ok((serde_json::to_vec(&report)?, progress))
+        };
+        let (serial, serial_progress) = measure(1)?;
+        let (parallel, parallel_progress) = measure(4)?;
+        assert!(serial == parallel, "different report for {objective:?}");
+        assert_eq!(serial_progress, parallel_progress, "{objective:?}");
+    }
     Ok(())
 }
 

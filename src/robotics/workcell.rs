@@ -79,12 +79,23 @@ pub struct Contact {
     pub second: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GripOverload {
+    pub tick: u64,
+    pub workpiece: String,
+    pub phase: String,
+    pub required_force_n: f64,
+    pub max_force_n: f64,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Sample {
     pub positions: BTreeMap<String, [f64; 3]>,
     pub held: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<Contact>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grip_overloads: Vec<GripOverload>,
     pub tool_center_m: [f64; 3],
 }
 

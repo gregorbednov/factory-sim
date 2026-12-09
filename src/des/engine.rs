@@ -261,6 +261,74 @@ pub fn run_series(
 ) -> Result<Report<'_>> {
     scenario.validate_plan()?;
     progress(0)?;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if scenario.trials > 1 {
+        let workers = std::thread::available_parallelism().map_or(1, |count| count.get());
+        if workers > 1 {
+            return run_parallel_series(scenario, progress, workers);
+        }
+    }
+
+    let mut replica = None;
+    let trials = (1..scenario.trials).map(|index| {
+        run_replica(
+            replica.get_or_insert_with(|| scenario.clone()),
+            scenario.seed,
+            index,
+        )
+    });
+    collect_series(scenario, progress, trials)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_parallel_series(
+    scenario: &Scenario,
+    progress: impl FnMut(u32) -> Result<()>,
+    workers: usize,
+) -> Result<Report<'_>> {
+    use std::{sync::mpsc::sync_channel, thread};
+
+    let workers = workers.min((scenario.trials - 1) as usize) as u32;
+    thread::scope(|scope| {
+        let mut results = Vec::with_capacity(workers as usize);
+        for lane in 0..workers {
+            let (send, receive) = sync_channel(0);
+            results.push(receive);
+            thread::Builder::new().spawn_scoped(scope, move || {
+                let mut replica = scenario.clone();
+                for index in ((1 + lane)..scenario.trials).step_by(workers as usize) {
+                    let outcome = run_replica(&mut replica, scenario.seed, index);
+                    let failed = outcome.is_err();
+                    if send.send(outcome).is_err() || failed {
+                        break;
+                    }
+                }
+            })?;
+        }
+
+        // Consume results in seed order so the floating-point totals and progress
+        // match the serial run. Dropping the receivers also stops the workers on
+        // error or cancellation, after any trial already in flight.
+        let trials = (1..scenario.trials).map(|index| {
+            results[((index - 1) % workers) as usize]
+                .recv()
+                .context("DES trial worker stopped")?
+        });
+        collect_series(scenario, progress, trials)
+    })
+}
+
+fn run_replica(replica: &mut Scenario, seed: u64, index: u32) -> Result<Summary> {
+    replica.seed = seed.wrapping_add(u64::from(index));
+    Ok(run_once(replica)?.summary)
+}
+
+fn collect_series<'a>(
+    scenario: &'a Scenario,
+    mut progress: impl FnMut(u32) -> Result<()>,
+    trials: impl Iterator<Item = Result<Summary>>,
+) -> Result<Report<'a>> {
     let mut first = run_once(scenario)?;
     if scenario.trials == 1 && scenario.target_good.is_none() && scenario.portfolio.is_none() {
         progress(1)?;
@@ -294,13 +362,9 @@ pub fn run_series(
     };
     record(&first.summary);
     progress(1)?;
-    if scenario.trials > 1 {
-        let mut replica = scenario.clone();
-        for index in 1..scenario.trials {
-            replica.seed = scenario.seed.wrapping_add(u64::from(index));
-            record(&run_once(&replica)?.summary);
-            progress(index + 1)?;
-        }
+    for (index, trial) in (1..scenario.trials).zip(trials) {
+        record(&trial?);
+        progress(index + 1)?;
     }
     times.sort_unstable();
     stats.end_p90_ms = times[(times.len() * 9).div_ceil(10) - 1];

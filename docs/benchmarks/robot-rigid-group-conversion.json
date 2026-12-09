@@ -1,0 +1,162 @@
+{
+  "models": [
+    {
+      "asset": "industrial/abb-irb120-3-58-1.0.0.equipment.factory",
+      "sha256": "aa323bfc293b97cb992c789e968deeec3c189af2b1f388c6d97bae150d84cf76",
+      "status": "no_dynamic_sdf"
+    },
+    {
+      "asset": "industrial/fanuc-lrmate200id-1.0.0.equipment.factory",
+      "sha256": "0f0f56c2a6c4cf00c9435a9d09134b97b4ec0682475673a613b07d881a58a528",
+      "status": "no_dynamic_sdf"
+    },
+    {
+      "asset": "experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+      "sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+      "moving_joints_checked": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "J5",
+        "J6"
+      ],
+      "groups": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "J5",
+        "J6",
+        "__base__"
+      ],
+      "max_mass_error_kg": 0.0,
+      "max_first_moment_error_kg_m": 0.0,
+      "max_inertia_error_kg_m2": 0.0
+    },
+    {
+      "asset": "industrial/kuka-kr6r900sixx-1.0.0.equipment.factory",
+      "sha256": "5fd259322bea51c9bfd33b0dba5a9e92594a4bb8bcbacb7de6b16fdc1c5c6302",
+      "status": "no_dynamic_sdf"
+    },
+    {
+      "asset": "robotics/ur5e-cell.factory",
+      "sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+      "moving_joints_checked": [
+        "elbow_joint",
+        "shoulder_lift_joint",
+        "shoulder_pan_joint",
+        "wrist_1_joint",
+        "wrist_2_joint",
+        "wrist_3_joint"
+      ],
+      "groups": [
+        "__base__",
+        "elbow_joint",
+        "shoulder_lift_joint",
+        "shoulder_pan_joint",
+        "wrist_1_joint",
+        "wrist_2_joint",
+        "wrist_3_joint"
+      ],
+      "max_mass_error_kg": 0.0,
+      "max_first_moment_error_kg_m": 2.220446049250313e-16,
+      "max_inertia_error_kg_m2": 2.220446049250313e-16
+    },
+    {
+      "asset": "industrial/yaskawa-motoman-gp7-1.0.0.equipment.factory",
+      "sha256": "829ee30dfbc48ca501956302f48187d4c4d472f5ca2b6ed994a6d6123e71d472",
+      "status": "no_dynamic_sdf"
+    },
+    {
+      "asset": "experimental/kuka-kr6-r900-2-1.0.0.equipment.factory",
+      "sha256": "9db3937a542dedeafa78b639df4f8036a758f3dd8019471dad6bb4275faa992c",
+      "moving_joints_checked": [
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "groups": [
+        "__base__",
+        "joint_1",
+        "joint_2",
+        "joint_3",
+        "joint_4",
+        "joint_5",
+        "joint_6"
+      ],
+      "max_mass_error_kg": 0.0,
+      "max_first_moment_error_kg_m": 8.881784197001252e-16,
+      "max_inertia_error_kg_m2": 2.9906632725840154e-15
+    },
+    {
+      "asset": "experimental/fanuc-lrmate200id7l-1.0.0.equipment.factory",
+      "sha256": "0aa54c50d3c5623cae0760ec2caec2a8471e28e290f1ce55875b204eafee647a",
+      "moving_joints_checked": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "J5",
+        "J6"
+      ],
+      "groups": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "J5",
+        "J6",
+        "__base__"
+      ],
+      "max_mass_error_kg": 0.0,
+      "max_first_moment_error_kg_m": 0.0,
+      "max_inertia_error_kg_m2": 0.0
+    },
+    {
+      "asset": "experimental/universal-robots-ur16e-1.0.0.equipment.factory",
+      "sha256": "36c738da50580dd117cfacc44a2cb0812e5c337bcba661cd4295b3a544ee65e9",
+      "moving_joints_checked": [
+        "elbow_joint",
+        "shoulder_lift_joint",
+        "shoulder_pan_joint",
+        "wrist_1_joint",
+        "wrist_2_joint",
+        "wrist_3_joint"
+      ],
+      "groups": [
+        "__base__",
+        "elbow_joint",
+        "shoulder_lift_joint",
+        "shoulder_pan_joint",
+        "wrist_1_joint",
+        "wrist_2_joint",
+        "wrist_3_joint"
+      ],
+      "max_mass_error_kg": 0.0,
+      "max_first_moment_error_kg_m": 4.440892098500626e-16,
+      "max_inertia_error_kg_m2": 2.220446049250313e-16
+    }
+  ],
+  "rotated_fixed_chain": {
+    "moving_joints_checked": [
+      "base_arm"
+    ],
+    "groups": [
+      "__base__",
+      "base_arm"
+    ],
+    "max_mass_error_kg": 0.0,
+    "max_first_moment_error_kg_m": 9.992007221626409e-16,
+    "max_inertia_error_kg_m2": 7.216449660063518e-16,
+    "imported_links": 2,
+    "source_links": 4,
+    "merged_arm_mass_kg": 9,
+    "source_sha256": "f339ebeaeb6ba9f1e27ef222633bed5f54f884bd455fb8c41fbe142011ba3045",
+    "converted_sdf_sha256": "78edb090504cf61623805c1df39cb218a3bc98b2ad905c6f81925b043f3f50b8",
+    "gz_sdf_versions": "14.9.0"
+  }
+}

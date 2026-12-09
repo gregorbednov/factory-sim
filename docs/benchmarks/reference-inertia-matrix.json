@@ -1,0 +1,111 @@
+{
+  "pinocchio": "4.1.0",
+  "seed": 20261204,
+  "difference_step_rad": 1e-05,
+  "velocity_difference_step_s": 0.0002,
+  "rate_range_rad_s": [
+    -1,
+    1
+  ],
+  "acceleration_range_rad_s2": [
+    -1,
+    1
+  ],
+  "gravity_m_s2": [
+    0,
+    0,
+    -10
+  ],
+  "models": [
+    {
+      "package": "equipment/experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+      "urdf_sha256": "121efd08e706f6b0a038f027b6d23f7d0012006e77fb50d189135b69b1da6ce9",
+      "configurations": 65,
+      "max_mass_matrix_entry_error_kg_m2": 8.58584314755717e-11,
+      "max_gravity_error_Nm": 9.757243901731272e-10,
+      "max_velocity_torque_error_Nm": 2.3657569014901014e-08,
+      "max_inverse_dynamics_error_Nm": 2.3570971841024857e-08,
+      "max_forward_error_rad_s2": 1.9440296106232324e-07,
+      "displaced_tool_load": {
+        "offset_in_tool_m": [
+          0.08,
+          -0.04,
+          0.15
+        ],
+        "force_in_tool_N": [
+          12.0,
+          -8.0,
+          5.0
+        ],
+        "free_moment_in_tool_Nm": [
+          -0.7,
+          0.3,
+          0.9
+        ],
+        "max_actuator_torque_error_Nm": 3.5217340155213606e-10,
+        "max_forward_error_rad_s2": 4.1170248334054804e-05,
+        "acceleration_limit_rad_s2": 2e-05,
+        "acceleration_pass": false,
+        "max_acceleration_balance_residual_rad_s2": 9.73084471412645e-12,
+        "axis_projection": {
+          "max_actuator_torque_error_Nm": 1.0658141036401503e-14,
+          "max_forward_error_rad_s2": 5.30407717747039e-10,
+          "acceleration_pass": true
+        }
+      },
+      "max_torque_error_Nm_per_unit_tool_wrench": [
+        1.6911055888968463e-11,
+        1.6863843654846278e-11,
+        1.801581106519734e-11,
+        6.730249690889423e-11,
+        4.659173047372178e-11,
+        4.2387870990978627e-11
+      ]
+    },
+    {
+      "package": "examples/robotics/ur5e-cell.factory",
+      "urdf_sha256": "aff27a11a11f31b799e6245167616e771d06a9e77c1cf5232fb0586acb99f136",
+      "configurations": 65,
+      "max_mass_matrix_entry_error_kg_m2": 5.191149732297617e-10,
+      "max_gravity_error_Nm": 3.4783766977852792e-09,
+      "max_velocity_torque_error_Nm": 6.519240555724615e-08,
+      "max_inverse_dynamics_error_Nm": 6.55751257738757e-08,
+      "max_forward_error_rad_s2": 4.230694827800363e-07,
+      "displaced_tool_load": {
+        "offset_in_tool_m": [
+          0.08,
+          -0.04,
+          0.15
+        ],
+        "force_in_tool_N": [
+          12.0,
+          -8.0,
+          5.0
+        ],
+        "free_moment_in_tool_Nm": [
+          -0.7,
+          0.3,
+          0.9
+        ],
+        "max_actuator_torque_error_Nm": 8.714806654097629e-10,
+        "max_forward_error_rad_s2": 6.77867746046168e-07,
+        "acceleration_limit_rad_s2": 2e-05,
+        "acceleration_pass": true,
+        "max_acceleration_balance_residual_rad_s2": 4.029911452559604e-13,
+        "axis_projection": {
+          "max_actuator_torque_error_Nm": 1.865174681370263e-14,
+          "max_forward_error_rad_s2": 6.353140236114996e-12,
+          "acceleration_pass": true
+        }
+      },
+      "max_torque_error_Nm_per_unit_tool_wrench": [
+        5.1767701236826724e-11,
+        5.29308818997265e-11,
+        4.279898657699732e-11,
+        9.873313278063733e-11,
+        6.913647432327252e-11,
+        9.659295585606742e-11
+      ]
+    }
+  ]
+}

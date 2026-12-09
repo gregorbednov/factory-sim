@@ -203,7 +203,7 @@ pub(super) fn comparison(program: &Program, samples: &[des::Sample]) -> Vec<serd
     program.operations.iter().filter_map(|op|{
         let t=op.target.as_ref()?;
         let elapsed:Vec<_>=samples.iter().filter(|s|s.node==op.node && s.product==op.product && s.instance==op.workpiece)
-            .filter_map(|s|s.end_tick.map(|e|(e-s.start_tick) as f64*super::STEP_NS as f64/1e6)).collect();
+            .filter_map(|s|s.end_tick.map(|e|(e-s.start_tick) as f64*program.step_ns() as f64/1e6)).collect();
         let actual=(!elapsed.is_empty()).then(||elapsed.iter().sum::<f64>()/elapsed.len() as f64);
         Some(serde_json::json!({"station":op.node,"product":op.product,"workpiece":op.workpiece,"target":t,"completed_samples":elapsed.len(),
             "actual_mean_ms":actual,"delta_ms":actual.map(|ms|ms-t.mean_duration_ms),"within_target":actual.map(|ms|ms<=t.mean_duration_ms)}))
@@ -212,6 +212,7 @@ pub(super) fn comparison(program: &Program, samples: &[des::Sample]) -> Vec<serd
 
 pub(super) fn file(report: &super::Report, scene: &str, seed: u64) -> Result<des::ObservationFile> {
     let file = des::ObservationFile {
+        robot_evidence: report.robot_evidence.clone(),
         controllers: report.controller_metadata.clone(),
         version: des::VERSION,
         engine_version: format!(

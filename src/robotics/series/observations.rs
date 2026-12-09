@@ -22,6 +22,7 @@ impl Series {
         let backend_name = format!("{:?}", self.backend).to_lowercase();
         cell.program = configured(&cell.program, &reference.changes)?;
         let definition: Program = serde_json::from_value(cell.program.clone())?;
+        definition.validate_clock(self.backend)?;
         let model_hash = cell.model.fingerprint()?;
         let config_hash = hash(&cell.program)?;
         let mut template = None;
@@ -59,12 +60,39 @@ impl Series {
                 report.model_sha256 == model_hash
                     && report.physics_backend == backend_name
                     && hash(&program)? == report.program_sha256
-                    && report.step_ns == crate::sim::backend::STEP_NS
+                    && report.step_ns == definition.step_ns()
                     && report.state.tick <= u64::from(definition.horizon_ticks)
                     && report.state.time_ns == report.state.tick * report.step_ns,
                 "replication {} has incompatible experiment inputs or clock",
                 row.index
             );
+            ensure!(self.version < 4 || report.robot_evidence.as_ref().is_some_and(|e|
+                e.model_sha256 == model_hash && e.backend == backend_name && e.integration_step_ns == report.step_ns),
+                "replication {} lacks matching robot evidence", row.index);
+            if self.version >= 4 {
+                let evidence = report.robot_evidence.as_ref().context("missing controller evidence")?;
+                ensure!(evidence.controller_period_ticks == definition.period_ticks
+                        && evidence.controller == definition.controller_id()
+                        && evidence.drive_mode == definition.drive_mode(self.backend)
+                        && evidence.velocity_servo_gains == definition.velocity_servo_gains,
+                        "replication {} has incompatible controller or drive evidence", row.index);
+            }
+            if self.version >= 7 {
+                let evidence = report.robot_evidence.as_ref().context("missing runtime evidence")?;
+                let valid_digest = |value: Option<&str>, required: bool| match value {
+                    Some(hex) => required && hex.len() == 64 && hex.bytes().all(|c| c.is_ascii_hexdigit()),
+                    None => !required,
+                };
+                let gazebo = self.backend == crate::sim::backend::Kind::Gazebo;
+                ensure!(evidence.physics_version.as_deref() == Some(report.physics_version.as_str())
+                    && valid_digest(evidence.gazebo_worker_sha256.as_deref(), gazebo)
+                    && valid_digest(evidence.gazebo_workcell_sha256.as_deref(), gazebo && definition.cell.is_some()),
+                    "replication {} has incompatible runtime evidence", row.index);
+            }
+            if let Some(first) = &template {
+                let first: &des::ObservationFile = first;
+                ensure!(first.robot_evidence == report.robot_evidence, "mixed robot evidence in selected replications");
+            }
             let current = (&report.physics_version, &report.controller_versions);
             if let Some((physics, controllers)) = &versions {
                 ensure!(
@@ -110,7 +138,27 @@ impl Series {
                 template = Some(file);
             }
         }
-        let mut file = template.context("selected configuration has no physical reports")?;
+        let mut file = if let Some(file) = template {
+            file
+        } else {
+            // Model failures can occur before a backend supplies runtime metadata.
+            // The archive still identifies the requested model, program, clock and PLCs.
+            des::ObservationFile {
+                version: des::VERSION,
+                robot_evidence: None,
+                engine_version: format!("Factory-Sim {}", self.engine_version),
+                scene: cell.name.clone(),
+                scene_sha256: model_hash,
+                commands_sha256: Some(config_hash),
+                ticks_per_second: (1_000_000_000 / definition.step_ns()) as u32,
+                horizon_ticks: u64::from(definition.horizon_ticks),
+                equipment_names: Default::default(),
+                controllers: definition.controllers.iter()
+                    .map(|c| crate::experiment::controller_metadata_version(c, None))
+                    .collect::<Result<_>>()?,
+                replications: Vec::new(),
+            }
+        };
         for s in replications.iter().flat_map(|r| &r.samples) {
             file.equipment_names
                 .entry(s.node.clone())

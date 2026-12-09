@@ -7,7 +7,7 @@ rustPlatform.buildRustPackage {
   version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./adapters/nautilus/REVISION ./adapters/gazebo/worker.py ./adapters/gazebo/workcell.py ./adapters/robotics/kinematics.py ./adapters/robotics/ruckig_controller.py ./adapters/fmi/worker.py ./src ./examples ./equipment/native-catalog.json ./equipment/industrial ./packaging/factory-sim.svg ./packaging/application-x-factory.xml ];
+    fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./docs/benchmarks/reference-round-trip-convergence.json ./build.rs ./adapters/nautilus/REVISION ./adapters/gazebo/worker.py ./adapters/gazebo/workcell.py ./adapters/robotics/kinematics.py ./adapters/robotics/ruckig_controller.py ./adapters/fmi/worker.py ./src ./examples ./equipment/native-catalog.json (lib.fileset.difference ./equipment/industrial ./equipment/industrial/kuka-kr6r900sixx-1.0.0.equipment.factory) ./equipment/experimental ./packaging/factory-sim.svg ./packaging/application-x-factory.xml ];
   };
   cargoLock.lockFile = ./Cargo.lock;
   env.FACTORY_SIM_NIX_PACKAGE = "1";
@@ -29,7 +29,7 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     mkdir -p "$out/share/factory-sim"
-    cp -r equipment/industrial examples/robotics "$out/share/factory-sim/"
+    cp -r equipment/industrial equipment/experimental examples/robotics "$out/share/factory-sim/"
   '' + lib.optionalString (nautilusAdapter != null) ''
     ln -s ${nautilusAdapter}/lib/libfactory_nautilus.so "$out/bin/libfactory_nautilus.so"
     mkdir -p "$out/share/factory-sim"

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::model_io::ModelDocument;
+use crate::project::robot_evidence::RobotEvidence;
 use crate::project::{Direction, Value, ValueType};
 use crate::sim::backend::{self, Commands, Kind, PhysicsBackend, STEP_NS, State};
 use crate::softplc::{self, SignalImage};
@@ -24,6 +25,8 @@ use crate::softplc::{self, SignalImage};
 #[serde(deny_unknown_fields)]
 struct Program {
     schema_version: u32,
+    #[serde(default = "default_step_us")]
+    integration_step_us: u32,
     period_ticks: u32,
     horizon_ticks: u32,
     #[serde(default)]
@@ -38,7 +41,39 @@ struct Program {
     operations: Vec<measure::Operation>,
     #[serde(default)]
     robot_controller: Option<controller::Selection>,
+    velocity_servo_gains: Option<Commands>,
     steps: Vec<Step>,
+}
+
+fn default_step_us() -> u32 {
+    (STEP_NS / 1000) as u32
+}
+
+impl Program {
+    fn step_ns(&self) -> u64 {
+        u64::from(self.integration_step_us) * 1000
+    }
+
+    fn drive_mode(&self, backend: Kind) -> &'static str {
+        match backend {
+            Kind::Gazebo if self.velocity_servo_gains.is_some() => "effort_limited_velocity_servo",
+            Kind::Gazebo => "ideal_joint_velocity",
+            Kind::Kinematic => "kinematic_joint_motion",
+            Kind::Native => "passive_rigid_body",
+        }
+    }
+
+    fn controller_id(&self) -> &str {
+        self.robot_controller.as_ref().map_or("factory-sim", |c| c.id.as_str())
+    }
+
+    fn validate_clock(&self, backend: Kind) -> Result<()> {
+        ensure!(self.integration_step_us > 0 && 1_000_000 % self.integration_step_us == 0,
+                "integration_step_us must divide one second into a whole number of ticks");
+        ensure!(backend == Kind::Gazebo || self.step_ns() == STEP_NS,
+                "custom robot integration steps require Gazebo");
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -299,6 +334,8 @@ fn prepare(program: &mut Program, doc: &ModelDocument) -> Result<Commands> {
 #[derive(Serialize, Deserialize)]
 pub struct Report {
     completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    robot_evidence: Option<RobotEvidence>,
     #[serde(skip)]
     conditions: Option<crate::des::conditions::Conditions>,
     #[serde(skip)]
@@ -314,9 +351,13 @@ pub struct Report {
     controller_versions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     operation_comparisons: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    servo_statistics: BTreeMap<String, ServoStatistics>,
     completed_steps: Vec<u64>,
     samples: Vec<crate::des::Sample>,
     grasp_events: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    grip_overloads: Vec<workcell::GripOverload>,
     contacts: Vec<workcell::Contact>,
     signals: BTreeMap<String, Value>,
     signal_changes: Vec<Change>,
@@ -338,7 +379,45 @@ impl Report {
     }
 }
 
+#[derive(Default, Serialize, Deserialize)]
+struct ServoStatistics {
+    peak_abs_applied_effort: f64,
+    peak_abs_velocity_error: f64,
+    time_at_effort_limit_ns: u64,
+}
+
+struct VelocityServo {
+    statistics: BTreeMap<String, ServoStatistics>,
+    gains: Commands,
+    limits: Commands,
+    measured: Commands,
+}
+
+impl VelocityServo {
+    fn tick(&mut self, world: &mut dyn PhysicsBackend, targets: &Commands, step_ns: u64) -> Result<State> {
+        let mut efforts = Commands::new();
+        for (name, target) in targets {
+            let error = target - self.measured.get(name).context("missing servo velocity feedback")?;
+            let bound = self.limits[name];
+            efforts.insert(name.clone(), (self.gains[name] * error).clamp(-bound, bound));
+        }
+        let state = world.servo_tick(&efforts)?;
+        for (name, applied) in efforts {
+            let sample = self.statistics.entry(name.clone()).or_default();
+            sample.peak_abs_applied_effort = sample.peak_abs_applied_effort.max(applied.abs());
+            let error = (targets[&name] - self.measured[&name]).abs();
+            sample.peak_abs_velocity_error = sample.peak_abs_velocity_error.max(error);
+            if applied.abs() == self.limits[&name] {
+                sample.time_at_effort_limit_ns += step_ns;
+            }
+        }
+        self.measured.clone_from(&state.joint_velocities);
+        Ok(state)
+    }
+}
+
 struct Execution {
+    servo: Option<VelocityServo>,
     last_realtime_exchange: Option<std::time::Instant>,
     external: Option<controller::External>,
     index: usize,
@@ -348,6 +427,7 @@ struct Execution {
     transitions: Vec<u64>,
     gripper_closed: Option<bool>,
     grasp_events: Vec<serde_json::Value>,
+    grip_overloads: Vec<workcell::GripOverload>,
     contacts: Vec<workcell::Contact>,
     held: Option<String>,
     controllers: softplc::Controllers,
@@ -355,7 +435,7 @@ struct Execution {
 
 impl Execution {
     fn scan(&mut self, program: &Program, state: &State) -> Result<()> {
-        let dt = f64::from(program.period_ticks) * STEP_NS as f64 * 1e-9;
+        let dt = f64::from(program.period_ticks) * program.step_ns() as f64 * 1e-9;
         let next = match &program.steps[self.index] {
             Step::MoveJoints {
                 positions,
@@ -430,7 +510,10 @@ impl Execution {
         let period = u64::from(program.period_ticks);
         let next_robot = tick + period - tick % period;
         let boundary = next_robot.min(self.controllers.next_tick(tick).unwrap_or(u64::MAX));
-        let next = boundary.min(until).min(u64::from(program.horizon_ticks));
+        let mut next = boundary.min(until).min(u64::from(program.horizon_ticks));
+        if self.servo.is_some() {
+            next = next.min(tick + 1);
+        }
         if let Some(tag) = program
             .cell
             .as_ref()
@@ -443,19 +526,23 @@ impl Execution {
         } else if let Some(closed) = self.gripper_closed {
             world.set_gripper(closed)?;
         }
-        let state = world.advance((next - tick).try_into()?, &self.velocities)?;
+        let state = match &mut self.servo {
+            Some(servo) => servo.tick(world, &self.velocities, program.step_ns())?,
+            None => world.advance((next - tick).try_into()?, &self.velocities)?,
+        };
         ensure!(
-            state.tick == next && state.time_ns == next * STEP_NS,
+            state.tick == next && state.time_ns == next * program.step_ns(),
             "model clock diverged"
         );
         // Compute physics during the interval, then deliver I/O no earlier than the next wall-clock boundary.
         if let Some(last) = &mut self.last_realtime_exchange {
-            let interval = std::time::Duration::from_nanos((next - tick) * STEP_NS);
+            let interval = std::time::Duration::from_nanos((next - tick) * program.step_ns());
             std::thread::sleep(interval.saturating_sub(last.elapsed()));
             *last = std::time::Instant::now();
         }
         self.image.tick = next;
         if let Some(cell) = &state.cell {
+            self.grip_overloads.extend(cell.grip_overloads.iter().cloned());
             self.contacts.extend(cell.contacts.iter().cloned());
         }
         if next != boundary {
@@ -503,6 +590,7 @@ impl RobotCell {
         ensure!(!self.name.trim().is_empty(), "empty workcell name");
         self.model.validate()?;
         let mut program: Program = serde_json::from_value(self.program.clone())?;
+        program.validate_clock(self.backend())?;
         prepare(&mut program, &self.model)?;
         if let Some(backend) = self.backend {
             let name = format!("{backend:?}").to_lowercase();
@@ -528,6 +616,7 @@ pub enum Pace {
 }
 
 pub struct Runner {
+    robot_evidence: RobotEvidence,
     program: Program,
     world: Box<dyn PhysicsBackend>,
     execution: Execution,
@@ -548,21 +637,25 @@ impl Runner {
         mode: controller::Mode,
     ) -> Result<Self> {
         let mut program: Program = serde_json::from_value(definition.clone())?;
+        program.validate_clock(backend)?;
         let velocities = prepare(&mut program, doc)?;
-        if backend == Kind::Gazebo {
-            let driven: std::collections::BTreeSet<_> = program
-                .steps
-                .iter()
-                .filter_map(|s| match s {
-                    Step::MoveJoints { positions, .. } => {
-                        Some(positions.keys().map(String::as_str))
-                    }
-                    _ => None,
-                })
-                .flatten()
-                .collect();
-            backend::check_effort(doc, &driven)?;
-        }
+        let servo = if let Some(gains) = &program.velocity_servo_gains {
+            ensure!(backend == Kind::Gazebo, "velocity_servo_gains requires Gazebo");
+            ensure!(!gains.is_empty() && gains.keys().eq(velocities.keys())
+                    && gains.values().all(|gain| gain.is_finite() && *gain > 0.),
+                    "velocity_servo_gains requires a positive finite gain for every driven axis");
+            Some(VelocityServo {
+                statistics: BTreeMap::new(),
+                gains: gains.clone(),
+                limits: backend::drive_limits(doc, &velocities)?,
+                measured: velocities.clone(),
+            })
+        } else {
+            if backend == Kind::Gazebo {
+                backend::drive_limits(doc, &velocities)?;
+            }
+            None
+        };
         let registry = softplc::Registry::builtin()?;
         for cfg in program.controllers.iter().filter(|c| c.active) {
             let caps = registry.capabilities(&cfg.backend).with_context(|| {
@@ -573,7 +666,7 @@ impl Runner {
         let controllers = softplc::Controllers::create_seeded(
             &program.controllers,
             &registry,
-            (1_000_000_000 / STEP_NS) as u32,
+            (1_000_000_000 / program.step_ns()) as u32,
             program.experiment_seed,
         )?;
         let mut controller_versions: BTreeMap<String, String> = program
@@ -598,6 +691,7 @@ impl Runner {
                 controller::External::open(
                     s,
                     program.period_ticks,
+                    program.step_ns(),
                     &velocities,
                     mode,
                     program.experiment_seed,
@@ -614,6 +708,7 @@ impl Runner {
             &velocities,
             program.cell.as_ref(),
             program.experiment_seed,
+            program.step_ns(),
         )?;
         let image = Image {
             tick: 0,
@@ -626,6 +721,7 @@ impl Runner {
             errors: vec![],
         };
         let execution = Execution {
+            servo,
             last_realtime_exchange: (mode == controller::Mode::Realtime).then(std::time::Instant::now),
             external,
             index: 0,
@@ -635,18 +731,43 @@ impl Runner {
             transitions: vec![],
             gripper_closed: None,
             grasp_events: vec![],
+            grip_overloads: vec![],
             contacts: vec![],
             held: None,
             controllers,
         };
+        let model_sha256 = doc.fingerprint()?;
+        let identity = doc.identity()?;
+        let program_sha256 = format!("{:x}", Sha256::digest(serde_json::to_vec(definition)?));
+        let robot_evidence = RobotEvidence {
+            physics_version: Some(world.version().to_owned()),
+            gazebo_worker_sha256: (backend == Kind::Gazebo)
+                .then(|| format!("{:x}", Sha256::digest(backend::GAZEBO_WORKER))),
+            gazebo_workcell_sha256: (backend == Kind::Gazebo && program.cell.is_some())
+                .then(|| format!("{:x}", Sha256::digest(backend::GAZEBO_WORKCELL))),
+            model_sha256: model_sha256.clone(),
+            equipment_id: identity.as_ref().map(|i| i.id.clone()),
+            equipment_version: identity.as_ref().map(|i| i.version.clone()),
+            source_revision: identity.map(|i| i.revision),
+            backend: format!("{backend:?}").to_lowercase(),
+            velocity_servo_gains: program.velocity_servo_gains.clone(),
+            drive_mode: program.drive_mode(backend).into(),
+            controller: program.controller_id().into(),
+            controller_version: execution.external.as_ref().map_or_else(|| env!("CARGO_PKG_VERSION").into(), |c| c.version.clone()),
+            integration_step_ns: program.step_ns(),
+            controller_period_ticks: program.period_ticks,
+            model_passport: crate::project::equipment_repository::model_passport(&model_sha256)?,
+            hardware_cycle_time: "unverified".into(),
+        };
         Ok(Self {
+            robot_evidence,
             program,
             world,
             execution,
             state: None,
             backend,
-            model_sha256: doc.fingerprint()?,
-            program_sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(definition)?)),
+            model_sha256,
+            program_sha256,
             controller_versions,
         })
     }
@@ -685,6 +806,7 @@ impl Runner {
         let registry = softplc::Registry::builtin()?;
         let samples = measure::samples(&program, &execution.image.changes);
         Ok(Report {
+            robot_evidence: Some(self.robot_evidence),
             conditions: conditions::observe(&program, &execution.image.changes, &execution.contacts, state.tick)?,
             operation_comparisons: measure::comparison(&program, &samples),
             samples,
@@ -695,10 +817,12 @@ impl Runner {
                 .collect::<Result<_>>()?,
             experiment_seed: program.experiment_seed,
             completed: execution.index == program.steps.len() && execution.image.errors.is_empty(),
+            servo_statistics: execution.servo.map(|s| s.statistics).unwrap_or_default(),
             completed_steps: execution.transitions,
             grasp_events: execution.grasp_events,
+            grip_overloads: execution.grip_overloads,
             contacts: execution.contacts,
-            step_ns: STEP_NS,
+            step_ns: program.step_ns(),
             state,
             signals: execution.image.values,
             controller_errors: execution.image.errors,

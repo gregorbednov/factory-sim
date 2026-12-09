@@ -385,10 +385,10 @@ impl Simulation {
     fn insert_part(&mut self, part: &Part) {
         let isometry = pose(part.position, part.yaw);
         match part.kind {
-            PartKind::Conveyor { size, .. } => {
+            PartKind::Conveyor { size, surface, .. } => {
                 let collider = self
                     .world
-                    .fixed_box(size, isometry, ContactMaterial::Moving(1.2));
+                    .fixed_box(size, isometry, ContactMaterial::Moving(surface.friction));
                 self.belts.insert(
                     part.id.clone(),
                     Belt {
@@ -825,7 +825,7 @@ impl Simulation {
         for part in &self.project.parts {
             let id = &part.id;
             match part.kind {
-                PartKind::Conveyor { .. } => {
+                PartKind::Conveyor { surface, .. } => {
                     let target = if flag(&self.tags, id, "enabled") {
                         number(&self.tags, id, "target_speed")
                     } else {
@@ -833,7 +833,7 @@ impl Simulation {
                     };
                     let belt = self.belts.get_mut(id).unwrap();
                     let previous = belt.speed;
-                    belt.speed = approach(previous, target, 4.0 * DT);
+                    belt.speed = approach(previous, target, surface.acceleration_m_s2 * DT);
                     #[cfg(any(feature = "studio", feature = "web"))]
                     {
                         belt.travel = (belt.travel + belt.speed * DT).rem_euclid(0.25);
@@ -2098,6 +2098,32 @@ mod tests {
         let mut tank = thermal::Tank::new(config);
         let output = tank.step(60.0, true, 100.0, fluid::Flow::default(), 0.0);
         assert!((output.temperature_c - 20.717703).abs() < 0.00001);
+        Ok(())
+    }
+
+    #[test]
+    fn conveyor_surface_controls_ramp_and_parcel_traction() -> Result<()> {
+        fn run(acceleration: f32, friction: f32) -> Result<(f32, f32)> {
+            let mut scene = Project::demo();
+            let feed = scene.parts.iter_mut().find(|p| p.id == "feed").unwrap();
+            let PartKind::Conveyor { surface, .. } = &mut feed.kind else { unreachable!() };
+            surface.acceleration_m_s2 = acceleration;
+            surface.friction = friction;
+            let scene = serde_json::from_value(serde_json::to_value(scene)?)?;
+            let mut simulation = Simulation::new(scene)?;
+            simulation.command("supply.enabled", Value::Bool(false))?;
+            for _ in 0..36 {
+                simulation.step();
+            }
+            let body = simulation.parcels.values().next().unwrap().body;
+            Ok((simulation.belts["feed"].speed, simulation.world.body_pose(body).translation.x))
+        }
+        let (slow_speed, _) = run(0.5, 1.2)?;
+        assert!((slow_speed - 0.15).abs() < 1e-6);
+        let (fast_speed, high_traction) = run(4.0, 1.2)?;
+        let (same_speed, low_traction) = run(4.0, 0.0)?;
+        assert_eq!((fast_speed, same_speed), (1.0, 1.0));
+        assert!(high_traction > low_traction + 0.001, "{high_traction} vs {low_traction}");
         Ok(())
     }
 
