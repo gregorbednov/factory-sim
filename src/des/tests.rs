@@ -1479,7 +1479,36 @@ fn monte_carlo_uses_independent_reproducible_trials_and_the_good_output_target()
         Some(goods.iter().filter(|v| **v >= 4).count() as u32)
     );
     assert_eq!(stats.end_p90_ms, 9200);
-    assert_eq!(result.files()?.summary, run(&restored)?.files()?.summary);
+    let files = result.files()?;
+    let repeated = run(&restored)?.files()?;
+    assert_eq!(files.passport, repeated.passport);
+    assert_eq!(files.summary, repeated.summary);
+    assert_eq!(files.events, repeated.events);
+    Ok(())
+}
+
+#[test]
+fn monte_carlo_reports_progress_in_order_and_stops_when_cancelled() -> Result<()> {
+    let mut scenario = routed_cut(false)?;
+    scenario.trials = 16;
+
+    let mut completed = Vec::new();
+    let error = engine::run_series(&scenario, |count| {
+        completed.push(count);
+        ensure!(count < 4, "cancelled at trial 4");
+        Ok(())
+    })
+    .err()
+    .expect("the progress callback should cancel the series");
+    assert_eq!(error.to_string(), "cancelled at trial 4");
+    assert_eq!(completed, [0, 1, 2, 3, 4]);
+
+    completed.clear();
+    engine::run_series(&scenario, |count| {
+        completed.push(count);
+        Ok(())
+    })?;
+    assert_eq!(completed, (0..=scenario.trials).collect::<Vec<_>>());
     Ok(())
 }
 
