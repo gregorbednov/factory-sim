@@ -2280,6 +2280,51 @@ fn optimization_compares_parallel_reserve_with_replacements_and_replays_holdout(
 }
 
 #[test]
+fn optimization_reports_match_with_serial_and_parallel_trials() -> Result<()> {
+    use optimization::{Config, Objective, run_with_workers};
+
+    let mut model = Scenario::parse(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/fast-and-precise-machines.planning.json"
+    )))?;
+    model.seed = u64::MAX - 5;
+    let preset = model.optimization_preset.clone().unwrap();
+    for objective in [
+        Objective::Material,
+        Objective::Reliability,
+        Objective::MinimumReserve,
+        Objective::Portfolio,
+    ] {
+        let mut cfg = Config {
+            objective,
+            training: 19,
+            validation: 57,
+            ..preset.clone()
+        };
+        if matches!(objective, Objective::MinimumReserve | Objective::Portfolio) {
+            cfg.target = 20;
+            cfg.horizon_ms = 100_000;
+            cfg.reliability_pct = 70.;
+        }
+        let measure = |workers| -> Result<_> {
+            let mut progress = Vec::new();
+            let report = run_with_workers(&model, cfg.clone(), |done, total| {
+                if progress.last() != Some(&(done, total)) {
+                    progress.push((done, total));
+                }
+                Ok(())
+            }, workers)?;
+            Ok((serde_json::to_vec(&report)?, progress))
+        };
+        let (serial, serial_progress) = measure(1)?;
+        let (parallel, parallel_progress) = measure(4)?;
+        assert!(serial == parallel, "different report for {objective:?}");
+        assert_eq!(serial_progress, parallel_progress, "{objective:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn quick_search_refines_without_duplicates_and_reports_unconfirmed_threshold() -> Result<()> {
     let s = planned_cut(OutputMode::Fixed, 1)?;
     let cfg = optimization::Config {

@@ -1,5 +1,5 @@
 //! Joint chance constraint: a trial succeeds only if all orders arrive by their own deadlines.
-use super::{Candidate, Config, Experiment, Stats, reserve};
+use super::{Candidate, Config, Experiment, Stats, Trials, reserve};
 use crate::des::{
     Dispatch, MAX_TIME, MAX_TRIALS, OutputMode, Scenario,
     portfolio::{Order, Policy, Schedule, outputs},
@@ -163,14 +163,12 @@ fn exact(
 
 fn evaluate(
     model: &Scenario,
-    graph: &Technology,
-    system: &System,
-    maps: &[Compiled],
+    replications: &Trials<'_>,
     plan: &Schedule,
     seed: u64,
     trials: u32,
     detail: bool,
-    mut progress: impl FnMut(u32) -> Result<()>,
+    progress: impl FnMut(u32) -> Result<()>,
 ) -> Result<(Stats, Analysis)> {
     let mut trial = model.clone();
     trial.portfolio = Some(plan.clone());
@@ -183,10 +181,7 @@ fn evaluate(
         orders: (0..plan.orders.len()).map(|_| Load::default()).collect(),
         ..Default::default()
     };
-    for i in 0..trials {
-        progress(i)?;
-        trial.seed = seed.wrapping_add(u64::from(i));
-        let (s, events) = network::run_prepared(system, graph, &trial, maps, || progress(i))?;
+    replications.run(&mut trial, seed, trials, progress, |i, s, events| {
         stats.hits += u32::from(plan.success(&s.orders_on_time));
         if !detail {
             stats.mean_good += s
@@ -195,7 +190,7 @@ fn evaluate(
                 .zip(&plan.orders)
                 .map(|(n, o)| f64::from(*n) / f64::from(o.quantity))
                 .sum::<f64>();
-            continue;
+            return Ok(());
         }
         for (load, n) in info.orders.iter_mut().zip(&s.orders_on_time) {
             load.record(u64::from(*n), i);
@@ -218,7 +213,7 @@ fn evaluate(
                 _ => {}
             }
         }
-        for n in graph
+        for n in replications.graph
             .nodes
             .iter()
             .filter(|n| matches!(n.kind, Kind::Machine | Kind::Assembly))
@@ -230,7 +225,8 @@ fn evaluate(
                 .record(starts, i);
         }
         stats.mean_end_ms += s.end_ms as f64;
-    }
+        Ok(())
+    })?;
     let n = f64::from(trials);
     stats.mean_end_ms /= n;
     stats.mean_good /= n;
@@ -582,6 +578,7 @@ pub(super) fn optimize(
     model: &Scenario,
     mut cfg: Config,
     mut progress: impl FnMut(u64, u64) -> Result<()>,
+    workers: usize,
 ) -> Result<Experiment> {
     ensure!(
         (1..=MAX_TRIALS).contains(&cfg.training)
@@ -704,6 +701,7 @@ pub(super) fn optimize(
     let base_seed = model.seed;
     let mut completed_trials = 0u64;
     let mut validate_index = 0u64;
+    let replications = Trials::new(system, graph, &maps, workers);
     let mut assess = |plan: &Schedule, verification: bool| -> Result<(Stats, Analysis, u64)> {
         let (seed, trials) = if verification {
             validate_index += 1;
@@ -716,9 +714,7 @@ pub(super) fn optimize(
         };
         let (mut stats, info) = evaluate(
             &trial,
-            graph,
-            system,
-            &maps,
+            &replications,
             plan,
             seed,
             trials,
