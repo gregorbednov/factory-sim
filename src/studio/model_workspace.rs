@@ -3030,6 +3030,8 @@ mod commissioning_ui_tests {
             output
         };
         let click = |ws: &mut ModelWorkspace, label: &str| -> Result<()> {
+            // egui grids use measurements from the first frame in the next layout.
+            frame(ws, vec![]);
             let mut pos = None;
             for _ in 0..30 {
                 let output = frame(ws, vec![]);
