@@ -89,12 +89,39 @@ jobs:
           mkdir -p dist
       - name: Test Studio with bundled Nautilus
         run: |
-          cp "target/nautilus-bundle/$PLC_LIBRARY" "target/$TARGET/release/deps/$PLC_LIBRARY"
           test_name=studio::plc_ui::tests::nautilus_draft_compiles_and_runs_with_library_and_tasks
-          test_log="$RUNNER_TEMP/factory-studio-nautilus.log"
+          artifacts="$RUNNER_TEMP/factory-studio-tests.jsonl"
           cargo +stable test --release --locked --bin factory-sim --target "$TARGET" --features desktop-package \
-            -- --ignored --exact "$test_name" | tee "$test_log"
-          grep -F "test $test_name ... ok" "$test_log"
+            --no-run --message-format=json > "$artifacts"
+          python - "$artifacts" "target/nautilus-bundle/$PLC_LIBRARY" "$test_name" <<'PYTHON'
+          import json
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          artifacts, library, test_name = sys.argv[1:]
+          with Path(artifacts).open(encoding="utf-8") as messages:
+              executables = [
+                  Path(artifact["executable"])
+                  for artifact in map(json.loads, messages)
+                  if artifact["reason"] == "compiler-artifact"
+                  and artifact["target"]["name"] == "factory-sim"
+                  and artifact["profile"]["test"]
+                  and artifact["executable"]
+              ]
+          executable, = executables
+          library = Path(library)
+          shutil.copy2(library, executable.parent / library.name)
+          result = subprocess.run(
+              [executable, "--ignored", "--exact", test_name],
+              stdout=subprocess.PIPE, text=True,
+          )
+          print(result.stdout, end="")
+          result.check_returncode()
+          if f"test {test_name} ... ok" not in result.stdout:
+              raise SystemExit("Studio Nautilus test did not pass")
+          PYTHON
       - name: Package AppImage
         if: runner.os == 'Linux'
         run: bash packaging/linux.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.AppImage" "target/nautilus-bundle/$PLC_LIBRARY"
