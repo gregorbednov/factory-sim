@@ -28,6 +28,16 @@ pub struct CycleConvergence {
     pub fine_cycle_us: u64,
     pub cycle_limit_fraction: f64,
     pub cycle_pass: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common_clock_flange: Option<FlangePathDifference>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FlangePathDifference {
+    pub sample_period_us: u64,
+    pub samples: u64,
+    pub peak_translation_m: f64,
+    pub peak_rotation_rad: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

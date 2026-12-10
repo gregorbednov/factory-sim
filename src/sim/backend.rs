@@ -25,6 +25,8 @@ pub use world_commands::WorldCommand;
 pub(crate) const GAZEBO_WORKER: &[u8] = include_bytes!("../../adapters/gazebo/worker.py");
 pub(crate) const GAZEBO_WORKCELL: &[u8] = include_bytes!("../../adapters/gazebo/workcell.py");
 
+const GAZEBO_GRAVITY_Z_M_S2: f64 = -10.0;
+
 pub const STEP_NS: u64 = 1_000_000;
 const MAX_STEPS: u32 = 1_000_000;
 
@@ -599,7 +601,7 @@ impl Gazebo {
         std::fs::write(
             &world_path,
             format!(r#"<sdf version="1.11"><world name="factory">
-<gravity>0 0 -10</gravity><physics name="lockstep" type="ignored"><max_step_size>{}</max_step_size><real_time_factor>0</real_time_factor></physics>
+<gravity>0 0 {GAZEBO_GRAVITY_Z_M_S2}</gravity><physics name="lockstep" type="ignored"><max_step_size>{}</max_step_size><real_time_factor>0</real_time_factor></physics>
 <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
 <include><uri>model://model</uri><name>subject</name></include></world></sdf>"#, step_ns as f64 * 1e-9),
         )?;

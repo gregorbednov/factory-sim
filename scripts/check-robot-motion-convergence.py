@@ -191,6 +191,7 @@ def cycle(directory, model, names, links, limits, step_us):
     peaks = np.zeros(6)
     events = []
     last_violation = None
+    position_samples = []
     start_us = 0
     command = [os.environ.get("FACTORY_GAZEBO_PYTHON", "python3"), "-u", WORKER]
     with subprocess.Popen(command, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as worker:
@@ -221,6 +222,7 @@ def cycle(directory, model, names, links, limits, step_us):
                 def reached(position, velocity):
                     return (end-start_us >= MOVE_US and np.max(np.abs(position-target)) <= 1e-4
                             and np.max(np.abs(velocity)) <= .002)
+                position_samples.append(q.copy())
                 arrived = reached(q, v)
                 assert arrived == reached(reference_q, reference_v), "independent cycle event differs"
                 if end-start_us >= MOVE_US and not arrived:
@@ -245,7 +247,32 @@ def cycle(directory, model, names, links, limits, step_us):
     return dict(independent_semi_implicit=dict(max_position_difference_rad=max_position_difference,
                     max_velocity_difference_rad_s=max_velocity_difference,
                     peak_abs_effort_Nm=reference_peaks.tolist()), step_us=step_us, engine=engine["version"], cycle_us=events[-1]["time_us"],
-                events=events, peak_abs_effort_Nm=peaks.tolist())
+                events=events, peak_abs_effort_Nm=peaks.tolist()), np.asarray(position_samples)
+
+
+def compare_paths(model, names, first, second):
+    count = min(len(first), len(second))
+    difference = np.abs(first[:count] - second[:count])
+    sample, joint = np.unravel_index(difference.argmax(), difference.shape)
+    assert model.existFrame("flange")
+    flange = model.getFrameId("flange")
+    data = model.createData()
+    translation = np.empty(count)
+    orientation = np.empty(count)
+    for i in range(count):
+        pin.framesForwardKinematics(model, data, first[i])
+        coarse = data.oMf[flange].copy()
+        pin.framesForwardKinematics(model, data, second[i])
+        fine = data.oMf[flange]
+        translation[i] = np.linalg.norm(coarse.translation - fine.translation)
+        orientation[i] = np.linalg.norm(pin.log3(coarse.rotation.T @ fine.rotation))
+    assert np.isfinite(translation).all() and np.isfinite(orientation).all()
+    return dict(samples=count, peak_rad=float(difference[sample, joint]),
+                peak_time_from_origin_us=int(sample+1)*PERIOD_US, joint=names[joint],
+                flange_translation_peak_m=float(translation.max()),
+                flange_translation_peak_time_us=int(translation.argmax()+1)*PERIOD_US,
+                flange_rotation_peak_rad=float(orientation.max()),
+                flange_rotation_peak_time_us=int(orientation.argmax()+1)*PERIOD_US)
 
 
 def experiment(binary, package, round_trip=False):
@@ -265,7 +292,16 @@ def experiment(binary, package, round_trip=False):
             directory = Path(temp)
             subprocess.run([binary, "model", "export", package, "--directory", directory / "model"],
                            check=True, stdout=subprocess.DEVNULL)
-            runs = [cycle(directory, model, names, links, limits, step) for step in STEPS]
+            observations = [cycle(directory, model, names, links, limits, step) for step in STEPS]
+            runs, paths = zip(*observations)
+        coarse_idx, fine_idx = STEPS.index(1000), STEPS.index(500)
+        coarse, fine = paths[coarse_idx], paths[fine_idx]
+        # Each path begins one feedback period after its time origin.
+        c = runs[coarse_idx]["events"][0]["time_us"] // PERIOD_US
+        f = runs[fine_idx]["events"][0]["time_us"] // PERIOD_US
+        path_change = dict(common_clock=compare_paths(model, names, coarse, fine),
+                           outbound=compare_paths(model, names, coarse[:c], fine[:f]),
+                           from_each_return_start=compare_paths(model, names, coarse[c:], fine[f:]))
         assert len({run["engine"] for run in runs}) == 1
         events, fine = reference_cycle(model, limits, 125)
         coarse_events, coarse = reference_cycle(model, limits, 250)
@@ -291,7 +327,7 @@ def experiment(binary, package, round_trip=False):
         peaks = np.array(a["peak_abs_effort_Nm"])
         relative = np.abs(b["peak_abs_effort_Nm"] - peaks) / peaks
         return dict(package=str(package.relative_to(ROOT)), sha256=hashlib.sha256(package.read_bytes()).hexdigest(),
-                    joints=names, runs=runs, rk4=rk4, independent_position_update_comparison=quadrature, criteria_1000_to_500_us=dict(
+                    joints=names, runs=runs, rk4=rk4, path_change_1000_to_500_us=path_change, independent_position_update_comparison=quadrature, criteria_1000_to_500_us=dict(
                         cycle_change_fraction=change, cycle_limit_fraction=.01, cycle_pass=change <= .01,
                         peak_effort_change_fraction=relative.tolist(), per_axis_peak_effort_change_limit_fraction=.05,
                         effort_pass=bool(np.all(relative <= .05))))

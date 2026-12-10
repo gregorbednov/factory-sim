@@ -35,7 +35,7 @@ def check(binary, directory):
     with ZipFile(archive) as file:
         manifest = file.read("manifest.json")
         content = json.loads(file.read("content.json"))
-    assert content["variations"] == spec and content["version"] == 9
+    assert content["variations"] == spec and content["version"] == 10
     assert [row["seed"] for row in content["runs"]] == list(range(42, 50))
     assert len({row["changes"]["/steps/0/positions/slide"] for row in content["runs"]}) > 1
     assert len({row["changes"]["/steps/0/speed"] for row in content["runs"]}) == 8

@@ -50,7 +50,7 @@ def errors(predicted, observed):
                 max_abs_Nm=np.max(np.abs(residual), axis=0).tolist())
 
 
-def check(paths):
+def check(paths, changed_load=None, labels=None):
     reference = json.loads((ROOT / "docs/benchmarks/ur5e-rtde-poses.json").read_text())
     with ZipFile(PACKAGE) as archive:
         robot = json.loads(archive.read("content.json"))["model"]
@@ -68,7 +68,13 @@ def check(paths):
     report = dict(package_sha256=hashlib.sha256(PACKAGE.read_bytes()).hexdigest(), joints=names,
                   dataset_doi=reference["dataset_doi"], gravity_m_s2=model.gravity.linear.tolist(),
                   pinocchio=pin.__version__, assembly="bare arm", traces=[])
-    for i, (path, source) in enumerate(zip(paths, reference["traces"], strict=True)):
+    traces = list(zip(paths, reference["traces"], strict=True))
+    if changed_load is not None:
+        traces.append((changed_load, {
+            "member": "data/stochastic_PnP/change_weight/test/change_weight_2_5kg_r1.csv",
+            "sha256": "f36df2079fac0cce7d9eeaa392a81426f117065ff0346df7741dab0b7e2257c6",
+        }))
+    for i, (path, source) in enumerate(traces):
         q, v, a, target = load_trace(path, source["sha256"])
         gravity = np.array([pin.computeGeneralizedGravity(model, data, pos).copy() for pos in q])
         bare = np.array([pin.rnea(model, data, pos, vel, acc).copy()
@@ -86,6 +92,28 @@ def check(paths):
                                      gravity_only=errors(gravity, target), inverse_dynamics=errors(bare, target),
                                      constant_2kg_point_at_flange=errors(load_case, target),
                                      inverse_dynamics_with_resistance=errors(corrected, target)))
+        if path == changed_load and labels is not None:
+            digest = hashlib.sha256(labels.read_bytes()).hexdigest()
+            if digest != "2725d9d451bee2d94d1a93c31120244214d03a3b89769b680ae099736a40d7a4":
+                raise ValueError("unexpected change-weight annotation checksum")
+            codes = np.load(labels, allow_pickle=False)
+            if codes.shape != (len(q),) or set(np.unique(codes)) != {0., 32.}:
+                raise ValueError("annotations do not match the test trace")
+            with path.open() as stream:
+                columns = stream.readline().split()
+                time = np.loadtxt(stream, usecols=columns.index("timestamp"))
+            time -= time[0]
+            assert np.all(np.diff(time) > 0)
+            marked = codes == 32
+            bounds = np.flatnonzero(np.diff(marked, prepend=False, append=False))
+            report["traces"][-1]["author_annotations"] = dict(
+                member=source["member"].replace(".csv", "_label.npy"), sha256=digest, code=32,
+                intervals=[dict(first_row=int(lo), last_row=int(hi-1),
+                                first_time_s=float(time[lo]), last_time_s=float(time[hi-1]))
+                           for lo, hi in bounds.reshape(-1, 2)],
+                subsets={name: dict(samples=int(mask.sum()), bare=errors(bare[mask], target[mask]),
+                                    with_resistance=errors(corrected[mask], target[mask]))
+                         for name, mask in (("marked", marked), ("unmarked", ~marked))})
     return report
 
 
@@ -93,5 +121,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("normal_r0", type=Path)
     parser.add_argument("normal_r1", type=Path)
+    parser.add_argument("--changed-load", type=Path, help="held-out change_weight_2_5kg_r1.csv from the test split")
+    parser.add_argument("--labels", type=Path, help="matching test-split _label.npy for the changed load")
     args = parser.parse_args()
-    print(json.dumps(check([args.normal_r0, args.normal_r1]), indent=2, allow_nan=False))
+    if args.labels and not args.changed_load:
+        parser.error("--labels requires --changed-load")
+    print(json.dumps(check([args.normal_r0, args.normal_r1], args.changed_load, args.labels), indent=2, allow_nan=False))

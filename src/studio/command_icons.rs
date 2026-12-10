@@ -22,7 +22,21 @@ pub(super) enum Icon {
     Automation,
     Fit,
     Grid,
+    ZoomIn,
+    ZoomOut,
 }
+
+const LENS: &[[f32; 2]] = &[
+    [13.0, 8.5],
+    [11.7, 11.7],
+    [8.5, 13.0],
+    [5.3, 11.7],
+    [4.0, 8.5],
+    [5.3, 5.3],
+    [8.5, 4.0],
+    [11.7, 5.3],
+    [13.0, 8.5],
+];
 
 pub(super) fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let paths: &[&[[f32; 2]]] = match icon {
@@ -302,6 +316,13 @@ pub(super) fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 [6.0, 7.0],
             ],
         ],
+        Icon::ZoomIn => &[
+            LENS,
+            &[[11.8, 11.8], [17.0, 17.0]],
+            &[[6.5, 8.5], [10.5, 8.5]],
+            &[[8.5, 6.5], [8.5, 10.5]],
+        ],
+        Icon::ZoomOut => &[LENS, &[[11.8, 11.8], [17.0, 17.0]], &[[6.5, 8.5], [10.5, 8.5]]],
     };
     for path in paths {
         let points = path

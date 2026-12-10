@@ -27,6 +27,25 @@ pub(super) fn model_passport(
         ui.label(format!("{} · {} · {}", language.text(&p.category), p.detail,
             format_args!("{} {}", language.text("Last reviewed"), p.reviewed)));
         ui.label(language.text(&p.limitation));
+        if let Some(result) = &p.unloaded_round_trip_convergence {
+            ui.strong(language.text("Unloaded reference cycle"));
+            let us = language.text("µs");
+            let ms = language.text("ms");
+            ui.label(format!("{} ({} → {} {us}): {:.2} → {:.2} {ms}",
+                language.text("Cycle duration by integration step"), result.coarse_step_us, result.fine_step_us,
+                result.coarse_cycle_us as f64 / 1000., result.fine_cycle_us as f64 / 1000.));
+            let status = if result.cycle_pass { "Within cycle tolerance" } else { "Outside cycle tolerance" };
+            if result.coarse_cycle_us > 0 {
+                let change = result.coarse_cycle_us.abs_diff(result.fine_cycle_us) as f64 / result.coarse_cycle_us as f64;
+                ui.label(format!("{}: {:.2}% ({} {:.2}%)", language.text(status), 100. * change,
+                    language.text("limit"), 100. * result.cycle_limit_fraction));
+            }
+            if let Some(flange) = &result.common_clock_flange {
+                ui.label(format!("{}: {:.2} {}, {:.2}°",
+                    language.text("Peak flange differences at equal times"),
+                    1000. * flange.peak_translation_m, language.text("mm"), flange.peak_rotation_rad.to_degrees()));
+            }
+        }
         ui.hyperlink_to(language.text("Parameter source"), &p.source);
         for (label, url) in &p.validation_sources {
             ui.hyperlink_to(language.text(label), url);
@@ -905,6 +924,39 @@ mod tests {
 
     use super::*;
     use crate::sim::Simulation;
+
+    #[test]
+    fn passport_displays_reference_cycle_and_flange_differences() {
+        let catalog: serde_json::Value = serde_json::from_str(include_str!(
+            "../../equipment/industrial/catalog.json"
+        )).unwrap();
+        let entry = catalog.as_array().unwrap().iter().find(|e| e["id"] == "universal-robots-ur5e-cell").unwrap();
+        let mut passport: crate::project::robot_evidence::ModelPassport =
+            serde_json::from_value(entry["passport"].clone()).unwrap();
+        let render = |passport: &_, language| {
+            let ctx = egui::Context::default();
+            ctx.memory_mut(|m| m.set_everything_is_visible(true));
+            let mut output = ctx.run_ui(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200., 2400.))),
+                ..Default::default()
+            }, |ui| model_passport(ui, language, passport));
+            output.textures_delta.clear();
+            output.shapes.into_iter().filter_map(|item| match item.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            }).collect::<Vec<_>>().join("\n")
+        };
+        let russian = render(&passport, Language::Russian);
+        assert!(russian.contains("Превышен допуск по длительности: 4.94%"));
+        assert!(russian.contains("10.67 мм, 1.38°"));
+        let english = render(&passport, Language::English);
+        assert!(english.contains("Outside cycle tolerance: 4.94%"));
+        assert!(english.contains("10.67 mm, 1.38°"));
+        passport.unloaded_round_trip_convergence.as_mut().unwrap().common_clock_flange = None;
+        let historical = render(&passport, Language::English);
+        assert!(historical.contains("Outside cycle tolerance"));
+        assert!(!historical.contains("Peak flange differences"));
+    }
 
     #[test]
     fn dropping_a_catalog_belt_on_the_stand_uses_the_snap_unless_ctrl_is_held() {

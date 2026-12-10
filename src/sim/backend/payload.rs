@@ -287,8 +287,8 @@ impl Payload {
         }
         let mut initial_wrist = BTreeMap::new();
         if let Some(rating) = &rating
-            && !rating.configuration_dependent_wrist_limits.is_empty()
-            && let Some((_, (wrist_frame, _))) = wrist
+            && let Some((axis_limit, (wrist_frame, _))) = wrist
+            && (wrist_moment.is_some() || !rating.configuration_dependent_wrist_limits.is_empty())
         {
             let poses = kinematic::Kinematic::new(doc)?.body_poses();
             let transform = |name: &str| -> Result<_> {
@@ -300,24 +300,47 @@ impl Payload {
             let (origin, rotation) = transform(wrist_frame)?;
             let world_center = origin + rotation * center;
             let robot = urdf_rs::read_from_string(doc.urdf().context("missing wrist URDF")?)?;
-            for (name, limit) in &rating.configuration_dependent_wrist_limits {
-                let joint = robot.joints.iter().find(|joint| joint.name == *name)
+            let joint_geometry = |name: &str| -> Result<_> {
+                let joint = robot.joints.iter().find(|joint| joint.name == name)
                     .with_context(|| format!("missing rated wrist joint {name}"))?;
                 let (pivot, joint_rotation) = transform(&joint.child.link)?;
                 let axis = joint_rotation * nalgebra::Vector3::from(joint.axis.xyz.0).normalize();
                 let velocity = axis.cross(&(world_center - pivot));
+                Ok((axis, velocity))
+            };
+            if let (Some(moment), Some(maximum)) = (&mut wrist_moment, axis_limit.maximum_load_moment_nm) {
+                let (_, velocity) = joint_geometry(&axis_limit.joint)?;
+                let holding = -mass * GAZEBO_GRAVITY_Z_M_S2 * velocity.z;
+                moment["initial_pose"] = serde_json::json!({
+                    "simulation_gravity_z_m_s2": GAZEBO_GRAVITY_Z_M_S2,
+                    "holding_torque_nm": holding, "within_static_moment_rating": holding.abs() <= maximum
+                });
+            }
+            for (name, limit) in &rating.configuration_dependent_wrist_limits {
+                let (axis, velocity) = joint_geometry(name)?;
                 let local_axis = rotation.inverse_transform_vector(&axis);
                 let axial_inertia = local_axis.dot(&(inertia * local_axis)) + mass * velocity.norm_squared();
                 ensure!(axial_inertia <= limit.maximum_kg_m2,
                     "load inertia about {name} in the initial pose ({axial_inertia} kg m²) exceeds rated maximum {} kg m²",
                     limit.maximum_kg_m2);
                 let holding = mass * 9.80665 * velocity.z;
+                let simulated_holding = -mass * GAZEBO_GRAVITY_Z_M_S2 * velocity.z;
                 initial_wrist.insert(name, serde_json::json!({
                     "inertia_kg_m2":axial_inertia, "holding_torque_at_standard_vertical_gravity_nm":holding,
-                    "within_static_moment_rating":holding.abs() <= limit.maximum_load_moment_nm
+                    "within_static_moment_rating":holding.abs() <= limit.maximum_load_moment_nm,
+                    "simulation_gravity_z_m_s2":GAZEBO_GRAVITY_Z_M_S2,
+                    "holding_torque_at_simulation_gravity_nm":simulated_holding,
+                    "within_static_moment_rating_at_simulation_gravity":simulated_holding.abs() <= limit.maximum_load_moment_nm
                 }));
             }
         }
+        let wrist_check_scope = match &rating {
+            None => "model_rating_unavailable",
+            Some(r) if r.wrist_axis_inertia.is_none() => "wrist_axis_rating_unavailable",
+            Some(_) if wrist.is_none() => "attachment_frame_outside_rated_wrist_frames",
+            Some(_) if initial_wrist.is_empty() => "rated_axis_only",
+            Some(_) => "rated_axis_and_initial_pose",
+        };
         let end = model
             .last_element_child()
             .context("empty SDF model")?
@@ -329,7 +352,7 @@ impl Payload {
             "combined_center_of_mass_m":[center.x,center.y,center.z],
             "combined_inertia_about_com_kg_m2":[inertia[(0,0)],inertia[(0,1)],inertia[(0,2)],
                                                 inertia[(1,1)],inertia[(1,2)],inertia[(2,2)]],
-            "initial_pose_wrist_checks":initial_wrist,"nominal_rating":rating,"wrist_axis_inertia_check":wrist_inertia,"wrist_static_moment_check":wrist_moment,"mass_offset_diagram_check":diagram_check,"load_envelope_validation":envelope}),
+            "wrist_check_scope":wrist_check_scope,"initial_pose_wrist_checks":initial_wrist,"nominal_rating":rating,"wrist_axis_inertia_check":wrist_inertia,"wrist_static_moment_check":wrist_moment,"mass_offset_diagram_check":diagram_check,"load_envelope_validation":envelope}),
         )
     }
 }

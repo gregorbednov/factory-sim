@@ -152,6 +152,13 @@ fn physical_equal(a: &Value, b: &Value, path: &mut Vec<String>) -> bool {
             true
         }
         (Value::Array(x), Value::Array(y)) => {
+            // q and -q represent the same orientation. Keep other arrays componentwise.
+            if matches!(path.as_slice(), [s, c, f, _] if s == "state" && c == "cell" && f == "orientations_xyzw")
+                && x.len() == 4 && y.len() == 4 && x.iter().zip(y).all(|(a, b)|
+                    a.as_f64().zip(b.as_f64()).is_some_and(|(u, v)| (u + v).abs() <= 1e-10))
+            {
+                return true;
+            }
             for (i, (value, other)) in x.iter().zip(y).enumerate() {
                 path.push(i.to_string());
                 if !physical_equal(value, other, path) {
@@ -171,7 +178,7 @@ fn physical_equal(a: &Value, b: &Value, path: &mut Vec<String>) -> bool {
                 [s, c, field, ..]
                     if s == "state"
                         && c == "cell"
-                        && (field == "positions" || field == "tool_center_m") =>
+                        && matches!(field.as_str(), "positions" | "orientations_xyzw" | "tool_center_m") =>
                 {
                     true
                 }
@@ -217,6 +224,11 @@ fn replay_difference(new: &Value, old: &Value, version: u32) -> Option<String> {
             cell.remove("grip_overloads");
         }
     }
+    if version < 10 && old.pointer("/state/cell/orientations_xyzw").is_none()
+        && let Some(cell) = comparable.pointer_mut("/state/cell").and_then(Value::as_object_mut)
+    {
+        cell.remove("orientations_xyzw");
+    }
     if version < 7
         && let Some(evidence) = comparable.get_mut("robot_evidence").and_then(Value::as_object_mut)
     {
@@ -245,7 +257,7 @@ fn replay_difference(new: &Value, old: &Value, version: u32) -> Option<String> {
 impl Series {
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            matches!(self.version, 1..=9) && self.jobs > 0 && !self.runs.is_empty(),
+            matches!(self.version, 1..=10) && self.jobs > 0 && !self.runs.is_empty(),
             "invalid series"
         );
         if let Some(scheduling) = &self.scheduling {
@@ -293,6 +305,9 @@ impl Series {
             }
             (Err(error), _, Some(old)) if format!("{error:#}") == *old => {
                 Ok(serde_json::json!({"reproduced_error":old}))
+            }
+            (Err(error), Some(_), _) => {
+                anyhow::bail!("replication {index} changed status: {error:#}")
             }
             _ => anyhow::bail!("replication {index} changed status"),
         }
@@ -399,7 +414,7 @@ pub fn create(
     })?;
     runs.sort_unstable_by_key(|r| r.index);
     let series = Series {
-        version: 9,
+        version: 10,
         engine_version: env!("CARGO_PKG_VERSION").into(),
         cell,
         backend,
@@ -444,6 +459,23 @@ mod passport_replay_tests {
         assert_eq!(old.pointer(&path).unwrap(), 2);
         new["state"]["bodies"]["tool/left~1"]["position"] = serde_json::json!([1,2]);
         assert_eq!(replay_difference(&new, &old, 9).as_deref(), Some("/state/bodies/tool~1left~01/position/2"));
+    }
+
+    #[test]
+    fn replay_compares_workpiece_rotations_when_recorded() {
+        let old = serde_json::json!({"state":{"cell":{"positions":{"part":[0,0,0]}}}});
+        let mut new = old.clone();
+        new["state"]["cell"]["orientations_xyzw"] = serde_json::json!({"part":[0,0,0.6,0.8]});
+        assert!(replay_matches(&new, &old, 9));
+        assert!(!replay_matches(&new, &old, 10));
+        let mut other = new.clone();
+        other["state"]["cell"]["orientations_xyzw"]["part"] = serde_json::json!([0,0,-0.6,-0.8]);
+        assert!(replay_matches(&new, &other, 10));
+        other["state"]["cell"]["orientations_xyzw"]["part"] = serde_json::json!([0,0,-0.6,0.8]);
+        for version in [9, 10] {
+            assert_eq!(replay_difference(&new, &other, version).as_deref(),
+                       Some("/state/cell/orientations_xyzw/part/2"));
+        }
     }
 
     #[test]

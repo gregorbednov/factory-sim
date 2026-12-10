@@ -14,7 +14,7 @@ use eframe::egui::{self, Ui};
 
 use super::{
     Language,
-    editor_ui::{WARN, form_row, numeric_property},
+    editor_ui::{ACCENT, MUTE, WARN},
     network_ui::Page,
     route_editor_ui::{RouteEditor, SceneChange, View as EditorView},
 };
@@ -31,6 +31,7 @@ enum View {
     #[default]
     Scenario,
     Orders,
+    Optimization,
     Results,
     Experiment,
     Apply,
@@ -313,7 +314,7 @@ impl ModelWorkspace {
             self.replace_scenario(serde_json::to_string_pretty(model)?);
             if let Some(config) = &model.optimization_preset {
                 self.optimization = super::optimization_ui::Panel::from_preset(config.clone());
-                self.view = View::Results;
+                self.view = View::Optimization;
             }
             self.mark_draft_saved();
         }
@@ -383,17 +384,16 @@ impl ModelWorkspace {
                 ui.label(
                     language.text("Save the current draft to a new file before replacing it."),
                 );
-                path_field(
-                    ui,
-                    language.text("DES scenario file"),
-                    &mut self.backup_path,
-                );
                 ui.horizontal_wrapped(|ui| {
                     if ui
-                        .button(language.text("Save draft and continue"))
+                        .button(language.text("Save draft and continue…"))
                         .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Factory Sim", &["factory"])
+                            .set_file_name(&self.backup_path)
+                            .save_file()
                     {
-                        match write_new(Path::new(self.backup_path.trim()), &self.scenario) {
+                        match write_new(&path, &self.scenario) {
                             Ok(()) => proceed = true,
                             Err(error) => self.backup_error = Some(format!("{error:#}")),
                         }
@@ -522,35 +522,62 @@ impl ModelWorkspace {
             }
         }
         if kind != DraftKind::System && self.route_editor.technology_page() != Page::Equipment {
-            self.route_editor.select_technology_page(Page::Equipment);
+            self.route_editor.technology.select_page(Page::Equipment);
         }
+        let orders = kind == DraftKind::System && !self.plan_routes.is_empty();
         let tabs = ui.horizontal(|ui| {
-            for (page, label) in [
-                (Page::Equipment, "Technology system"),
-                (Page::Routes, "Route map"),
-            ] {
-                if page == Page::Routes && kind != DraftKind::System {
-                    continue;
+            if kind == DraftKind::Cells {
+                for (view, label) in [
+                    (EditorView::Route, "Product route"),
+                    (EditorView::Operations, "Operation catalog"),
+                    (EditorView::Equipment, "Equipment"),
+                    (EditorView::Technology, "Technology system"),
+                ] {
+                    if super::ribbon_tab(
+                        ui,
+                        language.text(label),
+                        self.view == View::Scenario && self.route_editor.view() == view,
+                        true,
+                    ) {
+                        self.view = View::Scenario;
+                        self.route_editor.select_view(view);
+                    }
                 }
-                if super::ribbon_tab(
-                    ui,
-                    language.text(label),
-                    self.view == View::Scenario && self.route_editor.technology_page() == page,
-                    true,
-                ) {
-                    self.view = View::Scenario;
-                    self.route_editor.select_technology_page(page);
+            } else {
+                for (page, label) in [
+                    (Page::Equipment, "Technology system"),
+                    (Page::Routes, "Route map"),
+                ] {
+                    if page == Page::Routes && kind != DraftKind::System {
+                        continue;
+                    }
+                    if super::ribbon_tab(
+                        ui,
+                        language.text(label),
+                        self.view == View::Scenario && self.route_editor.technology_page() == page,
+                        true,
+                    ) {
+                        self.view = View::Scenario;
+                        self.route_editor.select_technology_page(page);
+                    }
                 }
             }
-            if super::ribbon_tab(
-                ui,
-                language.text("Calculation"),
-                self.view != View::Scenario,
-                true,
-            ) {
-                self.view = if kind==DraftKind::System && !self.plan_routes.is_empty() {View::Orders}else{View::Results};
+            for (view, label, visible) in [
+                (View::Orders, "Customer orders", orders),
+                (View::Optimization, "Plan optimization", orders),
+                (View::Results, "DES calculation", true),
+                (View::Apply, "Testbed measurements", true),
+            ] {
+                let selected = self.view == view
+                    || (view == View::Apply && self.view == View::Experiment);
+                if visible && super::ribbon_tab(ui, language.text(label), selected, true) {
+                    self.view = view;
+                }
             }
         });
+        if !orders && matches!(self.view, View::Orders | View::Optimization) {
+            self.view = View::Results;
+        }
         super::ribbon_rule(ui, tabs.response.rect);
     }
 
@@ -560,27 +587,61 @@ impl ModelWorkspace {
         language: Language,
         project: &Project,
         paused: bool,
+        frame: &eframe::Frame,
     ) {
-        if self.view != View::Scenario {
-            if self.view!=View::Orders {super::ribbon_group(ui, language.text("Calculation"), |ui| {
-                self.calculation_tools(ui, language)
-            });}
-            let system=self.classify_draft()==DraftKind::System;
-            super::ribbon_group(ui, language.text("View"), |ui| {
-                if system && !self.plan_routes.is_empty() && ui.selectable_label(self.view==View::Orders,"Заказы").clicked(){self.view=View::Orders;}
-                for (view, label) in [
-                    (View::Results, "DES results"),
-                    (View::Apply, "Замеры со стенда"),
-                ] {
+        match self.view {
+            View::Scenario => {}
+            View::Results => {
+                super::ribbon_group(ui, language.text("Calculation"), |ui| {
+                    self.calculation_tools(ui, language)
+                });
+                super::ribbon_group(ui, language.text("Results"), |ui| {
                     if ui
-                        .selectable_label(self.view == view, language.text(label))
+                        .add_enabled(
+                            !self.runs.is_empty(),
+                            egui::Button::new(language.text("Save DES results…")),
+                        )
+                        .on_hover_text(language.text("Save the passport, summary and event journal of the selected run"))
+                        .on_disabled_hover_text(language.text("Run a scenario to see the journal."))
                         .clicked()
                     {
-                        self.view = view;
+                        self.save_selected_run(frame, language);
                     }
-                }
-            });
-            return;
+                });
+                return;
+            }
+            View::Experiment | View::Apply => {
+                super::ribbon_group(ui, language.text("Testbed"), |ui| {
+                    if ui
+                        .button(language.text("Open testbed experiment"))
+                        .on_hover_text(language.text("Record operation durations or material transfers on the testbed"))
+                        .clicked()
+                    {
+                        self.open_stand(None);
+                        self.stand_requested = true;
+                    }
+                    if ui
+                        .button(language.text("Open observations…"))
+                        .on_hover_text(language.text("Load saved testbed observations from a .factory file"))
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .set_parent(frame)
+                            .add_filter("Factory Sim", &["factory"])
+                            .pick_file()
+                    {
+                        self.measurements.open_file(&path);
+                    }
+                });
+                return;
+            }
+            View::Orders => {
+                super::ribbon_hint(ui, language.text("Check whether a new order fits the accepted orders, shifts and maintenance plan"));
+                return;
+            }
+            View::Optimization => {
+                super::ribbon_hint(ui, language.text("Find the reserve, batch size or schedule that meets the plan with the required probability"));
+                return;
+            }
         }
         let equipment = self.equipment_graph_visible();
         let operations = self.classify_draft() == DraftKind::System;
@@ -598,20 +659,33 @@ impl ModelWorkspace {
                     && ui
                         .selectable_label(
                             !self.route_editor.technology.hide_properties,
-                            language.text("Inspector"),
+                            language.text("Node properties"),
                         )
+                        .on_hover_text(language.text("Show the properties of the selected node or link"))
                         .clicked()
                 {
                     self.route_editor.technology.hide_properties =
                         !self.route_editor.technology.hide_properties;
                 }
-                if operations {
-                    ui.toggle_value(
-                        &mut self.route_editor.library_open,
-                        language.text("Operations"),
-                    );
+                if operations
+                    && ui
+                        .selectable_label(
+                            self.route_editor.library_open,
+                            language.text("Operations"),
+                        )
+                        .on_hover_text(language.text("Operation catalog with durations, scrap and assigned machines"))
+                        .clicked()
+                {
+                    self.route_editor.library_open = !self.route_editor.library_open;
                 }
             });
+        } else if self.classify_draft() == DraftKind::Cells {
+            super::ribbon_hint(ui, language.text(match self.route_editor.view() {
+                EditorView::Operations => "Describe operations: input, result, duration and scrap",
+                EditorView::Equipment => "Assign operations to testbed equipment and production cells",
+                EditorView::Technology => "Draw sources, machines and consumers to plan equipment and routes",
+                EditorView::Route => "Build the product route step by step",
+            }));
         }
     }
 
@@ -630,8 +704,23 @@ impl ModelWorkspace {
                 })
             });
         }
-        if ui.button(language.text("Run DES")).clicked() {
-            self.submit_des(ui.ctx(), language);
+    }
+
+    fn save_selected_run(&mut self, frame: &eframe::Frame, language: Language) {
+        let Some(run) = self.runs.get(self.selected_run) else {
+            return;
+        };
+        if let Some(directory) = pick_export_directory(frame, language, &mut self.export_directory) {
+            let result = save_artifacts(
+                directory,
+                [
+                    ("passport.json", run.files.passport.as_str()),
+                    ("summary.json", run.files.summary.as_str()),
+                    ("events.csv", run.files.events.as_str()),
+                ]
+                .into_iter(),
+            );
+            self.notice = Some(Notice::after_export(result, directory));
         }
     }
 
@@ -812,12 +901,13 @@ impl ModelWorkspace {
     fn experiment_library(
         &mut self,
         ui: &mut Ui,
+        language: Language,
         project: &mut Project,
         frame: &eframe::Frame,
         enabled: bool,
     ) -> bool {
         if !project.experiments.is_empty() {
-            ui.menu_button("Эксперименты проекта", |ui| {
+            ui.menu_button(language.text("Project experiments"), |ui| {
                 for (i, record) in project.experiments.iter().enumerate() {
                     if ui
                         .add_enabled(
@@ -840,7 +930,7 @@ impl ModelWorkspace {
         let mut changed = false;
         if let Some(record) = &self.experiment_record {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Название эксперимента");
+                ui.label(language.text("Experiment name"));
                 ui.text_edit_singleline(&mut self.experiment_name);
                 let named = !self.experiment_name.trim().is_empty();
                 let mut copy = record.clone();
@@ -848,7 +938,7 @@ impl ModelWorkspace {
                 if ui
                     .add_enabled(
                         enabled && named && !project.experiments.contains(&copy),
-                        egui::Button::new("Сохранить эксперимент в проекте"),
+                        egui::Button::new(language.text("Save experiment to project")),
                     )
                     .clicked()
                 {
@@ -856,7 +946,7 @@ impl ModelWorkspace {
                     changed = true;
                 }
                 if ui
-                    .add_enabled(enabled && named, egui::Button::new("Экспорт эксперимента…"))
+                    .add_enabled(enabled && named, egui::Button::new(language.text("Export experiment…")))
                     .clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .set_parent(frame)
@@ -876,7 +966,7 @@ impl ModelWorkspace {
             if record.scene.is_some() {
                 ui.checkbox(
                     &mut self.replay_saved,
-                    "Повторить на сохранённой сцене с командами эксперимента",
+                    language.text("Repeat on the saved scene with the experiment commands"),
                 );
             }
         }
@@ -933,11 +1023,14 @@ impl ModelWorkspace {
                     results,
                 });
             }
-            _ => anyhow::bail!("Ожидались данные стенда"),
+            _ => anyhow::bail!("Testbed data expected"),
         }
         Ok(())
     }
     pub fn open_calculation(&mut self) {
+        if self.view == View::Optimization {
+            return;
+        }
         self.view = if self.classify_draft() == DraftKind::System && !self.plan_routes.is_empty() {
             View::Orders
         } else {
@@ -945,7 +1038,11 @@ impl ModelWorkspace {
         };
     }
     pub fn calculation_only(&self) -> bool {
-        matches!(self.view, View::Results | View::Orders)
+        matches!(self.view, View::Results | View::Orders | View::Optimization)
+    }
+    /// Shows stand results in the planning workspace; leaving the stand view also leaves the testbed.
+    pub fn review_measurements(&mut self) {
+        self.view = View::Apply;
     }
     pub fn open_stand(&mut self, target: Option<String>) {
         self.view = View::Experiment;
@@ -1008,7 +1105,7 @@ impl ModelWorkspace {
                 ui.label(message);
             }
             Some(Notice::Error(message)) => {
-                ui.colored_label(WARN, message);
+                ui.colored_label(WARN, language.error(message));
             }
             None => {}
         }
@@ -1029,82 +1126,70 @@ impl ModelWorkspace {
         }
         let enabled = self.pending.is_none();
         let mut recorded = false;
+        if self.view == View::Results {
+            self.result_ui(ui, language, enabled, frame);
+            self.confirm_replacement(ui, language);
+            return SceneChange::None;
+        }
         if self.view != View::Scenario {
-            let title = if self.view == View::Results {
-                "DES experiment"
-            } else {
-                if on_stand {"Testbed experiment"}else{"Замеры со стенда"}
-            };
-            if self.view!=View::Orders {ui.heading(language.text(title));}
             egui::ScrollArea::vertical()
                 .id_salt("planning-output-scroll")
                 .show(ui, |ui| {
-                    if self.view!=View::Orders && (self.view!=View::Apply || self.artifacts.iter().any(|a|a.filename=="scenario.factory")) && !self.artifacts.is_empty() {
-                        ui.separator();
-                        ui.strong(language.text("Latest files"));
-                        let mut save = false;
-                        let mut open = false;
-                        ui.horizontal_wrapped(|ui| {
-                            save = ui.button(language.text("Save files")).clicked();
-                            if self
-                                .artifacts
-                                .iter()
-                                .any(|artifact| artifact.filename == "scenario.factory")
-                            {
-                                open = ui.button(language.text("Open revised scenario")).clicked();
-                            }
-                        });
-                        if save
-                            && let Some(directory) =
-                                pick_export_directory(frame, language, &mut self.export_directory)
-                        {
-                            let result = save_artifacts(
-                                directory,
-                                self.artifacts
-                                    .iter()
-                                    .map(|artifact| (artifact.filename, artifact.data.as_str())),
-                            );
-                            self.notice = Some(Notice::after_export(result, directory));
-                        }
-                        if open
-                            && let Some(file) = self
-                                .artifacts
-                                .iter()
-                                .find(|file| file.filename == "scenario.factory")
-                        {
-                            self.request_scenario(file.data.clone());
-                        }
-                        ui.label(
-                            self.artifacts
-                                .iter()
-                                .map(|file| file.filename)
-                                .collect::<Vec<_>>()
-                                .join(", "),
-                        );
-                        ui.separator();
-                    }
-
                     match self.view {
-                        View::Orders => {self.admission.show(ui,&mut self.scenario,project);},
-                        View::Results => self.result_ui(ui, language, enabled, frame, project),
-                        View::Experiment | View::Apply => {
-                            if on_stand {
-                                recorded = self.experiment_library(ui,project,frame,enabled);
-                                self.experiment_ui(ui,language,project,enabled);
-                                if self.capture==Capture::Durations{self.measurements.stand_summary(ui,&self.scenario,language);}
-                                self.show_transfer_results(ui);
-                                if self.capture==Capture::Durations && self.measurements.has_results() && ui.button("Перенести длительности в план").clicked() {self.view=View::Apply;}
-                                if self.capture==Capture::Transfers && !self.travel_times.is_empty() && ui.button("Сверить нормативы перемещений").clicked(){self.view=View::Apply;}
-                            } else {
-                                if ui.button("Открыть эксперимент на стенде").clicked(){self.open_stand(None);self.stand_requested=true;}
-                                self.measurements.show(ui,&mut self.scenario,language);
-                                if ui.button("Открыть технологическую систему").clicked(){self.view=View::Scenario;}
-                                if !self.plan_routes.is_empty() && ui.button("Проверить заказ").clicked(){self.view=View::Orders;}
-                                self.planned_transfers_ui(ui,project);
-                                ui.collapsing(language.text("Transfer recalculation"),|ui| self.apply_ui(ui,language,enabled));
+                        View::Orders => self.admission.show(ui, &mut self.scenario, project, language),
+                        View::Optimization => {
+                            ui.heading(language.text("Plan optimization"));
+                            let origin = des::Editor::parse(&self.scenario)
+                                .ok()
+                                .and_then(|e| e.scenario.planning_origin)
+                                .unwrap_or_else(|| project.production.clock(0).unwrap());
+                            if let Some(json) = self.optimization.show(
+                                ui,
+                                language,
+                                frame,
+                                &self.scenario,
+                                &self.plan_routes,
+                                origin,
+                            ) {
+                                self.scenario = json;
+                                self.classify_draft();
                             }
                         }
-                        View::Scenario => {}
+                        View::Experiment | View::Apply if on_stand => {
+                            ui.heading(language.text("Testbed experiment"));
+                            recorded = self.experiment_library(ui, language, project, frame, enabled);
+                            self.experiment_ui(ui, language, project, enabled);
+                            self.latest_files(ui, language, frame);
+                            if self.capture == Capture::Durations {
+                                self.measurements.stand_summary(ui, &self.scenario, language);
+                            }
+                            self.show_transfer_results(ui, language);
+                            if self.capture == Capture::Durations
+                                && self.measurements.has_results()
+                                && ui.button(language.text("Transfer durations to the plan")).clicked()
+                            {
+                                self.view = View::Apply;
+                            }
+                            if self.capture == Capture::Transfers
+                                && !self.travel_times.is_empty()
+                                && ui.button(language.text("Compare transfer norms")).clicked()
+                            {
+                                self.view = View::Apply;
+                            }
+                        }
+                        View::Experiment | View::Apply => {
+                            ui.heading(language.text("Testbed measurements"));
+                            self.measurements.show(ui, &mut self.scenario, language);
+                            ui.add_space(6.0);
+                            self.planned_transfers_ui(ui, language);
+                            ui.collapsing(language.text("Transfer recalculation"), |ui| {
+                                self.apply_ui(ui, language, enabled)
+                            });
+                            if self.artifacts.iter().any(|a| a.filename == "scenario.factory") {
+                                self.latest_files(ui, language, frame);
+                            }
+                        }
+                        View::Scenario | View::Results => {}
                     }
                 });
             self.confirm_replacement(ui, language);
@@ -1146,9 +1231,67 @@ impl ModelWorkspace {
         change
     }
 
-    fn result_ui(&mut self, ui: &mut Ui, language: Language, enabled: bool, frame: &eframe::Frame, project:&Project) {
+    fn latest_files(&mut self, ui: &mut Ui, language: Language, frame: &eframe::Frame) {
+        if self.artifacts.is_empty() {
+            return;
+        }
+        let revised = self.artifacts.iter().any(|a| a.filename == "scenario.factory");
+        let (mut save, mut open) = (false, false);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.strong(language.text("Latest files"));
+            ui.label(
+                egui::RichText::new(
+                    self.artifacts.iter().map(|file| file.filename).collect::<Vec<_>>().join(", "),
+                )
+                .small()
+                .color(MUTE),
+            );
+            ui.horizontal_wrapped(|ui| {
+                save = ui.button(language.text("Save files")).clicked();
+                if revised {
+                    open = ui.button(language.text("Open revised scenario")).clicked();
+                }
+            });
+        });
+        if save && let Some(directory) = pick_export_directory(frame, language, &mut self.export_directory) {
+            let result = save_artifacts(
+                directory,
+                self.artifacts.iter().map(|artifact| (artifact.filename, artifact.data.as_str())),
+            );
+            self.notice = Some(Notice::after_export(result, directory));
+        }
+        if open && let Some(file) = self.artifacts.iter().find(|file| file.filename == "scenario.factory") {
+            self.request_scenario(file.data.clone());
+        }
+    }
+
+    fn result_ui(&mut self, ui: &mut Ui, language: Language, enabled: bool, frame: &eframe::Frame) {
+        egui::Panel::left("des-run-setup")
+            .resizable(true)
+            .default_size(360.0)
+            .min_size(300.0)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("des-setup-scroll").show(ui, |ui| {
+                    ui.heading(language.text("Run setup"));
+                    self.run_setup_ui(ui, language);
+                });
+            });
+        egui::ScrollArea::vertical().id_salt("des-results-scroll").show(ui, |ui| {
+            ui.add_space(4.0);
+            self.latest_files(ui, language, frame);
+            self.run_results_ui(ui, language, enabled);
+        });
+    }
+
+    fn run_setup_ui(&mut self, ui: &mut Ui, language: Language) {
         self.classify_draft();
-        if self.using_portfolio && self.draft_kind.1 != DraftKind::Unknown {
+        if self.draft_kind.1 == DraftKind::Unknown {
+            ui.colored_label(
+                WARN,
+                language.text("The model cannot be read. Use Validate to find the error."),
+            );
+        } else if self.using_portfolio {
             ui.label(language.text("Applied portfolio schedule"));
             if ui.button(language.text("Remove portfolio schedule")).clicked()
                 && let Ok(mut scenario) = des::Scenario::parse(&self.scenario)
@@ -1159,17 +1302,70 @@ impl ModelWorkspace {
                     self.classify_draft();
                 }
             }
-        } else if self.draft_kind.1 != DraftKind::Unknown {
-            let (mut trials, mut horizon, mut target) = self.plan;
-            let initial_output = self.experiment_output();
-            let mut output_plan = initial_output.clone();
-            if output_plan.is_some() {
-                target.get_or_insert(10);
+        } else {
+            self.plan_form(ui, language);
+        }
+        ui.add_space(10.0);
+        let run = ui
+            .add_sized(
+                [ui.available_width(), 32.0],
+                egui::Button::new(egui::RichText::new(language.text("Run DES")).strong())
+                    .fill(ui.visuals().selection.bg_fill),
+            )
+            .on_hover_text(language.text(
+                "Queue a DES run with these settings. Two runs are calculated at a time.",
+            ));
+        if run.clicked() {
+            self.submit_des(ui.ctx(), language);
+        }
+        self.jobs.retain(|job| {
+            let cancel = ui
+                .push_id(job.number, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        match &job.state {
+                            DesJobState::Queued(_) => {
+                                ui.label(egui::RichText::new(language.text("Queued")).color(MUTE));
+                            }
+                            DesJobState::Running(pending) => {
+                                ui.spinner();
+                                ui.label(format!(
+                                    "{} / {}",
+                                    pending.progress.done.load(Ordering::Relaxed),
+                                    job.trials
+                                ));
+                            }
+                        }
+                        let cancel = ui.small_button(language.text("Cancel")).clicked();
+                        ui.label(egui::RichText::new(&job.label).small());
+                        cancel
+                    })
+                    .inner
+                })
+                .inner;
+            if cancel && let DesJobState::Running(pending) = &job.state {
+                pending.progress.cancel.store(true, Ordering::Relaxed);
+                return true;
             }
-            let initial_target = target;
-            if let Some(current) = &initial_output {
-                let mut selected = current.mode;
-                form_row(ui, |ui| {
+            !cancel
+        });
+    }
+
+    fn plan_form(&mut self, ui: &mut Ui, language: Language) {
+        let (mut trials, mut horizon, mut target) = self.plan;
+        let initial_output = self.experiment_output();
+        let mut output_plan = initial_output.clone();
+        if output_plan.is_some() {
+            target.get_or_insert(10);
+        }
+        let initial_target = target;
+        if let Some(current) = &initial_output {
+            section(ui, language.text("Production plan"));
+            let mut selected = current.mode;
+            let mut route = current.route.clone();
+            egui::Grid::new("des-plan-grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
                     ui.label(language.text("Production mode"));
                     egui::ComboBox::from_id_salt("des-output-mode")
                         .selected_text(language.text(output_mode_label(selected)))
@@ -1182,7 +1378,8 @@ impl ModelWorkspace {
                                 );
                             }
                         });
-                    let mut route = current.route.clone();
+                    ui.end_row();
+                    ui.label(language.text("Planned route"));
                     egui::ComboBox::from_id_salt("des-plan-route")
                         .selected_text(
                             self.plan_routes
@@ -1195,91 +1392,109 @@ impl ModelWorkspace {
                                 ui.selectable_value(&mut route, id.clone(), name);
                             }
                         });
-                    if selected == des::OutputMode::Good {
-                        horizon.get_or_insert(self.last_duration_ms);
-                    }
-                    let mut reserve = current.reserve.clone();
-                    let mut execution = current
-                        .execution
-                        .filter(|_| selected == current.mode && route == current.route);
-                    if let Some(e) = execution {
-                        ui.label(format!(
-                            "{} · {} {}",
-                            language.text(e.dispatch.label()),
-                            language.text("Cycle limit"),
-                            e.max_cycles
-                        ));
-                        if ui
-                            .button(language.text("Reset optimized settings"))
-                            .clicked()
-                        {
-                            execution = None;
-                        }
-                    }
-                    if selected == des::OutputMode::Fixed && execution.is_none() {
-                        ui.label(language.text("Reserve calculation"));
-                        let mut setting = reserve.clone().unwrap_or(des::Reserve {
-                            basis: des::ReserveBasis::Loss,
-                            percent: 0,
-                        });
-                        let old = setting.clone();
-                        for (basis, label) in [
-                            (des::ReserveBasis::Loss, "Percent of expected excess"),
-                            (des::ReserveBasis::Plan, "Percent of target"),
-                        ] {
-                            ui.selectable_value(&mut setting.basis, basis, language.text(label));
-                        }
-                        ui.add(egui::DragValue::new(&mut setting.percent).suffix("%"));
-                        if old != setting {
-                            reserve = Some(setting);
-                        }
-                    }
-                    output_plan = Some(des::OutputPlan {
-                        execution,
-                        reserve,
-                        mode: selected,
-                        route,
-                    });
+                    ui.end_row();
                 });
-            }
-            let mode = output_plan.as_ref().map(|p| p.mode);
-            if let Some(mode) = mode {
-                ui.small(language.text(match mode {
+            ui.label(
+                egui::RichText::new(language.text(match selected {
                     des::OutputMode::Fixed => "The batch is set before the trial. Only good output counts toward the target.",
                     des::OutputMode::Good => "Replace lost output in whole cycles within the time limit. Count units already in process toward the target.",
-                }));
-            }
-            ui.label(language.text("DES experiment duration, ms"));
-            ui.horizontal_wrapped(|ui| {
-                if let Some(ms) = horizon {
-                    self.last_duration_ms = ms;
-                }
-                let mut duration = self.last_duration_ms;
-                if ui
-                    .add(egui::DragValue::new(&mut duration).range(0..=des::MAX_TIME))
-                    .on_hover_text(language.text("Set DES duration"))
-                    .changed()
-                {
-                    self.last_duration_ms = duration;
-                    horizon = Some(duration);
-                }
-                let mut unlimited = horizon.is_none();
-                if ui
-                    .add_enabled(
-                        mode != Some(des::OutputMode::Good),
-                        egui::Checkbox::new(&mut unlimited, language.text("Until completion")),
-                    )
-                    .changed()
-                {
-                    horizon = (!unlimited).then_some(self.last_duration_ms);
-                }
-            });
-            numeric_property(
-                ui,
-                language.text("Monte Carlo trials"),
-                egui::DragValue::new(&mut trials).range(1..=des::MAX_TRIALS),
+                }))
+                .small()
+                .color(MUTE),
             );
-            form_row(ui, |ui| {
+            if selected == des::OutputMode::Good {
+                horizon.get_or_insert(self.last_duration_ms);
+            }
+            let mut reserve = current.reserve.clone();
+            let mut execution = current
+                .execution
+                .filter(|_| selected == current.mode && route == current.route);
+            if let Some(e) = execution {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.strong(language.text("Optimized settings"));
+                    ui.label(format!(
+                        "{} · {} {}",
+                        language.text(e.dispatch.label()),
+                        language.text("Cycle limit"),
+                        e.max_cycles
+                    ));
+                    if ui.button(language.text("Reset optimized settings")).clicked() {
+                        execution = None;
+                    }
+                });
+            }
+            if selected == des::OutputMode::Fixed && execution.is_none() {
+                let mut setting = reserve.clone().unwrap_or(des::Reserve {
+                    basis: des::ReserveBasis::Loss,
+                    percent: 0,
+                });
+                let old = setting.clone();
+                egui::Grid::new("des-reserve-grid")
+                    .num_columns(2)
+                    .spacing([12.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(language.text("Reserve calculation"));
+                        ui.vertical(|ui| {
+                            for (basis, label) in [
+                                (des::ReserveBasis::Loss, "Percent of expected excess"),
+                                (des::ReserveBasis::Plan, "Percent of target"),
+                            ] {
+                                ui.radio_value(&mut setting.basis, basis, language.text(label));
+                            }
+                            ui.add(egui::DragValue::new(&mut setting.percent).suffix("%"));
+                        });
+                        ui.end_row();
+                    });
+                if old != setting {
+                    reserve = Some(setting);
+                }
+            }
+            output_plan = Some(des::OutputPlan {
+                execution,
+                reserve,
+                mode: selected,
+                route,
+            });
+        }
+        let mode = output_plan.as_ref().map(|p| p.mode);
+        section(ui, language.text("Simulation"));
+        egui::Grid::new("des-simulation-grid")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                ui.label(language.text("Duration, ms"));
+                ui.horizontal(|ui| {
+                    if let Some(ms) = horizon {
+                        self.last_duration_ms = ms;
+                    }
+                    let mut duration = self.last_duration_ms;
+                    if ui
+                        .add(egui::DragValue::new(&mut duration).range(0..=des::MAX_TIME))
+                        .on_hover_text(language.text("Set DES duration"))
+                        .changed()
+                    {
+                        self.last_duration_ms = duration;
+                        horizon = Some(duration);
+                    }
+                    let mut unlimited = horizon.is_none();
+                    if ui
+                        .add_enabled(
+                            mode != Some(des::OutputMode::Good),
+                            egui::Checkbox::new(&mut unlimited, language.text("Until completion")),
+                        )
+                        .on_disabled_hover_text(language.text(
+                            "In this mode the duration limits how long lost output is replaced",
+                        ))
+                        .changed()
+                    {
+                        horizon = (!unlimited).then_some(self.last_duration_ms);
+                    }
+                });
+                ui.end_row();
+                ui.label(language.text("Monte Carlo trials"));
+                ui.add(egui::DragValue::new(&mut trials).range(1..=des::MAX_TRIALS));
+                ui.end_row();
                 let mut planned = target.is_some();
                 if mode.is_some() {
                     ui.label(language.text(if mode == Some(des::OutputMode::Fixed) {
@@ -1296,96 +1511,57 @@ impl ModelWorkspace {
                 if let Some(count) = &mut target {
                     ui.add(egui::DragValue::new(count).range(1..=u32::MAX));
                 }
+                ui.end_row();
             });
-            if (self.plan.0, self.plan.1, initial_target) != (trials, horizon, target)
-                || initial_output != output_plan
-            {
-                let result = des::Editor::parse(&self.scenario).and_then(|mut editor| {
-                    editor.apply(des::Edit::Plan {
-                        trials,
-                        horizon_ms: horizon,
-                        target_good: target,
-                        output_plan,
-                    })?;
-                    editor.json()
-                });
-                match result {
-                    Ok(json) => self.scenario = json,
-                    Err(err) => self.notice = Some(Notice::Error(err.to_string())),
-                }
+        if (self.plan.0, self.plan.1, initial_target) != (trials, horizon, target)
+            || initial_output != output_plan
+        {
+            let result = des::Editor::parse(&self.scenario).and_then(|mut editor| {
+                editor.apply(des::Edit::Plan {
+                    trials,
+                    horizon_ms: horizon,
+                    target_good: target,
+                    output_plan,
+                })?;
+                editor.json()
+            });
+            match result {
+                Ok(json) => self.scenario = json,
+                Err(err) => self.notice = Some(Notice::Error(err.to_string())),
             }
         }
-        if ui.button(language.text("Start new DES run")).clicked() {
-            self.submit_des(ui.ctx(), language);
-        }
-        if self.draft_kind.1 == DraftKind::System && !self.plan_routes.is_empty() {
-            let open = std::mem::take(&mut self.optimization.open_on_load).then_some(true);
-            egui::CollapsingHeader::new(language.text("Optimize production plan"))
-                .open(open)
-                .show(ui, |ui| {
-                    if let Some(json) = self.optimization.show(
-                        ui,
-                        language,
-                        frame,
-                        &self.scenario,
-                        &self.plan_routes,
-                        des::Editor::parse(&self.scenario).ok().and_then(|e|e.scenario.planning_origin).unwrap_or_else(||project.production.clock(0).unwrap()),
-                    ) {
-                        self.scenario = json;
-                        self.classify_draft();
-                    }
-                });
-        }
-        self.jobs.retain(|job| {
-            let cancel = ui
-                .push_id(job.number, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(&job.label);
-                        match &job.state {
-                            DesJobState::Queued(_) => {
-                                ui.label(language.text("Queued"));
-                            }
-                            DesJobState::Running(pending) => {
-                                ui.spinner();
-                                ui.label(format!(
-                                    "{} / {}",
-                                    pending.progress.done.load(Ordering::Relaxed),
-                                    job.trials
-                                ));
-                            }
-                        }
-                        ui.small_button(language.text("Cancel")).clicked()
-                    })
-                    .inner
-                })
-                .inner;
-            if cancel && let DesJobState::Running(pending) = &job.state {
-                pending.progress.cancel.store(true, Ordering::Relaxed);
-                return true;
-            }
-            !cancel
-        });
-        ui.separator();
+    }
+
+    fn run_results_ui(&mut self, ui: &mut Ui, language: Language, enabled: bool) {
         ui.heading(language.text("DES results"));
         if self.runs.is_empty() {
-            ui.label(language.text("Run a scenario to see the journal."));
+            ui.label(
+                egui::RichText::new(language.text(
+                    "Set up the run on the left and press Run DES. Results and the event journal appear here.",
+                ))
+                .color(MUTE),
+            );
             return;
         }
         let previous = self.selected_run;
-        egui::ComboBox::from_id_salt("des-runs")
-            .selected_text(format!(
-                "{} · {}",
-                self.runs[previous].settings, self.runs[previous].title
-            ))
-            .show_ui(ui, |ui| {
-                for (index, run) in self.runs.iter().enumerate() {
-                    ui.selectable_value(
-                        &mut self.selected_run,
-                        index,
-                        format!("{} · {}", run.settings, run.title),
-                    );
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.label(language.text("DES run"));
+            egui::ComboBox::from_id_salt("des-runs")
+                .width((ui.available_width() - 8.0).clamp(200.0, 640.0))
+                .selected_text(format!(
+                    "{} · {}",
+                    self.runs[previous].settings, self.runs[previous].title
+                ))
+                .show_ui(ui, |ui| {
+                    for (index, run) in self.runs.iter().enumerate() {
+                        ui.selectable_value(
+                            &mut self.selected_run,
+                            index,
+                            format!("{} · {}", run.settings, run.title),
+                        );
+                    }
+                });
+        });
         if previous != self.selected_run {
             self.selected_handoff = 0;
             self.journal_offset = 0;
@@ -1396,128 +1572,128 @@ impl ModelWorkspace {
             ui.colored_label(WARN, language.text("Model changed since this run"));
         }
         if let Some(s) = &run.series {
-            ui.heading(format!(
-                "{} · {}",
-                language.text("Monte Carlo trials"),
-                s.trials
-            ));
-            ui.label(format!(
-                "{} {:.2} ({}–{})   ·   {} {:.2}   ·   {} {:.2}",
-                language.text(if run.planned_output.is_some() {
-                    "Mean good output on planned route"
-                } else {
-                    "Mean good output"
-                }),
-                s.good_mean,
-                s.good_min,
-                s.good_max,
-                language.text("Mean scrap"),
-                s.scrap_mean,
-                language.text("Mean failures"),
-                s.failures_mean
-            ));
-            ui.label(format!(
-                "{} {:.3} s   ·   P90 {:.3} s",
-                language.text("Mean trial duration"),
-                s.end_mean_ms / 1000.0,
-                s.end_p90_ms as f64 / 1000.0
-            ));
-            if let Some(hits) = s.target_hits {
-                ui.label(format!(
-                    "{} {}/{} ({:.1}%)",
-                    language.text(match run.planned_output.as_ref().map(|p| p.0) {
-                        Some(des::OutputMode::Fixed) => "Good output target reached",
-                        Some(des::OutputMode::Good) => "Good output target reached",
-                        None => "Target reached",
-                    }),
-                    hits,
-                    s.trials,
-                    100.0 * f64::from(hits) / f64::from(s.trials)
-                ));
-            }
-            ui.strong(language.text("First trial and event journal"));
-        }
-        if let Some((_, o)) = &run.planned_output {
-            if let Some(batch) = o.batch_target {
-                ui.label(format!(
-                    "{}: {batch}",
-                    language.text("Planned batch including reserve")
-                ));
-            }
-            ui.label(format!(
-                "{} · {} {} · {} {} · {} {}",
-                language.text("Planned route"),
-                language.text("Units launched"),
-                o.started_units,
-                language.text("Good"),
-                o.good,
-                language.text("Lost output"),
-                o.lost_units
-            ));
-        }
-        for (name, received, delayed, stock) in &run.supplies {
-            ui.label(format!(
-                "{name} · {} {received} · {} {delayed} · {} {stock}",
-                language.text("Deliveries received"),
-                language.text("Delayed deliveries"),
-                language.text("Blanks in stock")
-            ));
-        }
-        for (name, count, planned, repair) in &run.downtime {
-            ui.label(format!(
-                "{} · {} {} · {} {} ms · {} {} ms",
-                name,
-                language.text("Failures"),
-                count,
-                language.text("Planned maintenance"),
-                planned,
-                language.text("Repair"),
-                repair
-            ));
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (label, number) in [
-                ("Good", run.good),
-                ("Scrap", run.scrap),
-                (
-                    if run.technology {
-                        "Nodes with material remaining"
-                    } else {
-                        "Remaining orders"
-                    },
-                    run.remaining,
-                ),
-            ] {
-                ui.label(format!("{}  {number}", language.text(label)));
-            }
-            if run.components_good > 0 || run.components_scrap > 0 {
-                for (label, number) in [
-                    ("Components good", run.components_good),
-                    ("Components scrap", run.components_scrap),
-                ] {
-                    ui.label(format!("{}  {number}", language.text(label)));
-                }
-            }
-            ui.label(format!(
-                "{}  {:.3} s",
-                language.text("Time"),
-                run.end_ms as f64 / 1000.0
-            ));
-        });
-        if ui.button(language.text("Save DES results")).clicked()
-            && let Some(directory) =
-                pick_export_directory(frame, language, &mut self.export_directory)
-        {
-            let result = save_artifacts(
-                directory,
-                [
-                    ("passport.json", run.files.passport.as_str()),
-                    ("summary.json", run.files.summary.as_str()),
-                    ("events.csv", run.files.events.as_str()),
-                ]
-                .into_iter(),
+            section(
+                ui,
+                &format!("{} · {}", language.text("Monte Carlo trials"), s.trials),
             );
-            self.notice = Some(Notice::after_export(result, directory));
+            egui::Grid::new("des-series")
+                .num_columns(2)
+                .striped(true)
+                .spacing([24.0, 6.0])
+                .show(ui, |ui| {
+                    let mut row = |label: &str, value: String| {
+                        ui.label(language.text(label));
+                        ui.monospace(value);
+                        ui.end_row();
+                    };
+                    row(
+                        if run.planned_output.is_some() {
+                            "Mean good output on planned route"
+                        } else {
+                            "Mean good output"
+                        },
+                        format!("{:.2} ({}–{})", s.good_mean, s.good_min, s.good_max),
+                    );
+                    row("Mean scrap", format!("{:.2}", s.scrap_mean));
+                    row("Mean failures", format!("{:.2}", s.failures_mean));
+                    row(
+                        "Mean trial duration",
+                        format!("{:.3} s", s.end_mean_ms / 1000.0),
+                    );
+                    row("P90", format!("{:.3} s", s.end_p90_ms as f64 / 1000.0));
+                    if let Some(hits) = s.target_hits {
+                        row(
+                            if run.planned_output.is_some() {
+                                "Good output target reached"
+                            } else {
+                                "Target reached"
+                            },
+                            format!(
+                                "{hits}/{} ({:.1}%)",
+                                s.trials,
+                                100.0 * f64::from(hits) / f64::from(s.trials)
+                            ),
+                        );
+                    }
+                });
+            section(ui, language.text("First trial"));
+        }
+        let mut cards = vec![
+            (run.good.to_string(), language.text("Good")),
+            (run.scrap.to_string(), language.text("Scrap")),
+            (
+                run.remaining.to_string(),
+                language.text(if run.technology {
+                    "Nodes with material remaining"
+                } else {
+                    "Remaining orders"
+                }),
+            ),
+        ];
+        if run.components_good > 0 || run.components_scrap > 0 {
+            cards.push((run.components_good.to_string(), language.text("Components good")));
+            cards.push((run.components_scrap.to_string(), language.text("Components scrap")));
+        }
+        let time = format!("{:.3} s", run.end_ms as f64 / 1000.0);
+        cards.push((time, language.text("Time")));
+        stat_cards(ui, &cards);
+        if let Some((_, o)) = &run.planned_output {
+            section(ui, language.text("Planned route"));
+            egui::Grid::new("des-planned-output")
+                .num_columns(2)
+                .striped(true)
+                .spacing([24.0, 6.0])
+                .show(ui, |ui| {
+                    if let Some(batch) = o.batch_target {
+                        ui.label(language.text("Planned batch including reserve"));
+                        ui.monospace(batch.to_string());
+                        ui.end_row();
+                    }
+                    for (label, value) in [
+                        ("Units launched", o.started_units),
+                        ("Good", o.good),
+                        ("Lost output", o.lost_units),
+                    ] {
+                        ui.label(language.text(label));
+                        ui.monospace(value.to_string());
+                        ui.end_row();
+                    }
+                });
+        }
+        if !run.supplies.is_empty() || !run.downtime.is_empty() {
+            ui.add_space(6.0);
+            ui.collapsing(language.text("Supplies and downtime"), |ui| {
+                if !run.supplies.is_empty() {
+                    egui::Grid::new("des-supplies").striped(true).show(ui, |ui| {
+                        for key in ["Source", "Deliveries received", "Delayed deliveries", "Blanks in stock"] {
+                            ui.strong(language.text(key));
+                        }
+                        ui.end_row();
+                        for (name, received, delayed, stock) in &run.supplies {
+                            ui.label(name);
+                            for value in [received, delayed, stock] {
+                                ui.monospace(value.to_string());
+                            }
+                            ui.end_row();
+                        }
+                    });
+                }
+                if !run.downtime.is_empty() {
+                    egui::Grid::new("des-downtime").striped(true).show(ui, |ui| {
+                        for key in ["Equipment", "Failures", "Planned maintenance, ms", "Repair, ms"] {
+                            ui.strong(language.text(key));
+                        }
+                        ui.end_row();
+                        for (name, count, planned, repair) in &run.downtime {
+                            ui.label(name);
+                            ui.monospace(count.to_string());
+                            ui.monospace(planned.to_string());
+                            ui.monospace(repair.to_string());
+                            ui.end_row();
+                        }
+                    });
+                }
+            });
         }
         ui.collapsing(language.text("DES summary"), |ui| {
             ui.monospace(&run.files.summary);
@@ -1525,35 +1701,45 @@ impl ModelWorkspace {
         if !run.handoffs.is_empty() {
             let mut submit = false;
             ui.collapsing(language.text("Export transfer assignment"), |ui| {
-                let (order, node) = &run.handoffs[self.selected_handoff];
-                egui::ComboBox::from_id_salt("des-handoff")
-                    .selected_text(format!("{order} → {node}"))
-                    .show_ui(ui, |ui| {
-                        for (index, (order, node)) in run.handoffs.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.selected_handoff,
-                                index,
-                                format!("{order} → {node}"),
-                            );
+                egui::Grid::new("des-assignment")
+                    .num_columns(2)
+                    .spacing([12.0, 8.0])
+                    .show(ui, |ui| {
+                        let (order, node) = &run.handoffs[self.selected_handoff];
+                        ui.label(language.text("Transfer"));
+                        egui::ComboBox::from_id_salt("des-handoff")
+                            .selected_text(format!("{order} → {node}"))
+                            .show_ui(ui, |ui| {
+                                for (index, (order, node)) in run.handoffs.iter().enumerate() {
+                                    ui.selectable_value(
+                                        &mut self.selected_handoff,
+                                        index,
+                                        format!("{order} → {node}"),
+                                    );
+                                }
+                            });
+                        ui.end_row();
+                        for (label, value) in [
+                            ("Source port ID", &mut self.from_port),
+                            ("Receiving port ID", &mut self.to_port),
+                            ("Input product ID", &mut self.input_product),
+                        ] {
+                            ui.label(language.text(label));
+                            ui.add(egui::TextEdit::singleline(value).desired_width(220.0));
+                            ui.end_row();
                         }
+                        ui.label(language.text("Deadline from readiness, ms"));
+                        ui.add(egui::DragValue::new(&mut self.deadline_ms));
+                        ui.end_row();
                     });
-                path_field(ui, language.text("Source port ID"), &mut self.from_port);
-                path_field(ui, language.text("Receiving port ID"), &mut self.to_port);
-                path_field(
-                    ui,
-                    language.text("Input product ID"),
-                    &mut self.input_product,
-                );
-                number(
-                    ui,
-                    language.text("Deadline from readiness, ms"),
-                    &mut self.deadline_ms,
-                );
                 submit = ui
                     .add_enabled(
                         enabled,
                         egui::Button::new(language.text("Create assignment")),
                     )
+                    .on_hover_text(language.text(
+                        "The assignment is added to Latest files and can be replayed on the testbed",
+                    ))
                     .clicked();
             });
             if submit {
@@ -1588,9 +1774,13 @@ impl ModelWorkspace {
             }
         }
         let limit = 15;
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
+            ui.strong(language.text("Event journal"));
+            ui.add_space(12.0);
             if ui
                 .add_enabled(self.journal_offset > 0, egui::Button::new("‹"))
+                .on_hover_text(language.text("Previous page"))
                 .clicked()
             {
                 self.journal_offset = self.journal_offset.saturating_sub(limit);
@@ -1605,6 +1795,7 @@ impl ModelWorkspace {
                     self.journal_offset + limit < run.events.len(),
                     egui::Button::new("›"),
                 )
+                .on_hover_text(language.text("Next page"))
                 .clicked()
             {
                 self.journal_offset += limit;
@@ -1629,7 +1820,10 @@ impl ModelWorkspace {
                     ui.label(language.text(event.kind));
                     ui.monospace(&event.order);
                     if current && run.technology {
-                        if ui.link(&event.node_label).clicked()
+                        if ui
+                            .link(&event.node_label)
+                            .on_hover_text(language.text("Show on the technology system"))
+                            .clicked()
                             && let Ok(editor) = des::Editor::parse(&run.scenario)
                             && let Some(node) =
                                 editor.scenario.technology.as_ref().and_then(|graph| {
@@ -1652,26 +1846,132 @@ impl ModelWorkspace {
     }
 
     fn experiment_ui(&mut self, ui: &mut Ui, language: Language, project: &Project, enabled: bool) {
+        if self.scene_source != SceneSource::Current || self.capture != Capture::Durations {
+            self.experiment_target = None;
+        }
+        let late_available = matches!(self.scene_source, SceneSource::Current | SceneSource::Handoff);
+        let latest_name = self
+            .artifacts
+            .iter()
+            .find(|file| file.filename == "transfer-assignment.factory")
+            .map(|file| file.filename);
+        let replaying = self.replay_saved && self.experiment_record.as_ref().is_some_and(|r| r.scene.is_some());
+        form_grid(ui, "stand-experiment-form", |ui| {
+            ui.label(language.text("Record"));
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    (Capture::Durations, "Operation durations"),
+                    (Capture::Transfers, "Material transfer journal"),
+                    (Capture::Assignment, "Replay DES assignment"),
+                ] {
+                    ui.selectable_value(&mut self.capture, mode, language.text(label));
+                }
+            });
+            ui.end_row();
+            ui.add_enabled_ui(!replaying, |ui| {
+                ui.label(language.text("Scene"));
+            });
+            ui.add_enabled_ui(!replaying, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (source, label) in [
+                        (SceneSource::Current, "Open scene"),
+                        (SceneSource::File, "Scene file"),
+                        (SceneSource::Handoff, "Handoff scene example"),
+                        (SceneSource::Cell, "Production cell"),
+                    ] {
+                        ui.selectable_value(&mut self.scene_source, source, language.text(label));
+                    }
+                })
+                .response
+                .on_disabled_hover_text(language.text("The saved experiment scene is used"));
+            });
+            ui.end_row();
+            if let Some(id) = self.experiment_target.clone() {
+                ui.label(language.text("Physical node ID"));
+                ui.horizontal(|ui| {
+                    ui.monospace(&id);
+                    if ui.small_button(language.text("Clear selection")).clicked() {
+                        self.experiment_target = None;
+                    }
+                });
+                ui.end_row();
+            }
+            if self.scene_source == SceneSource::File && !replaying {
+                ui.label(language.text("Scene file"));
+                file_field(ui, language, &mut self.scene_path, &["factory", "sdf", "urdf"]);
+                ui.end_row();
+            }
+            if late_available && !replaying {
+                ui.label("");
+                ui.checkbox(&mut self.late_script, language.text("Delay receiving machine"));
+                ui.end_row();
+            }
+            if !(late_available && self.late_script) && !replaying {
+                ui.label(language.text("Optional command file"));
+                file_field(ui, language, &mut self.script_path, &["factory"]);
+                ui.end_row();
+            }
+            if self.capture == Capture::Assignment && !replaying {
+                ui.label(language.text("Override assignment file"));
+                ui.vertical(|ui| {
+                    if let Some(filename) = latest_name {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} · {filename}",
+                                language.text("Without a file the latest assignment is used"),
+                            ))
+                            .small()
+                            .color(MUTE),
+                        );
+                    }
+                    file_field(ui, language, &mut self.assignment_path, &["factory"]);
+                });
+                ui.end_row();
+            }
+            ui.label(language.text("Horizon, ticks"));
+            ui.add(egui::DragValue::new(&mut self.ticks));
+            ui.end_row();
+            ui.label(language.text("Seeds"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.seeds)
+                    .desired_width(240.0)
+                    .hint_text(language.text("Seeds separated by commas")),
+            );
+            ui.end_row();
+        });
+        ui.add_space(6.0);
+        let run = ui
+            .add_enabled(
+                enabled,
+                egui::Button::new(egui::RichText::new(language.text("Run testbed experiment")).strong())
+                    .fill(ui.visuals().selection.bg_fill)
+                    .min_size(egui::vec2(220.0, 30.0)),
+            )
+            .clicked();
+        ui.add_space(6.0);
         let mut measurement_request = None;
         ui.collapsing(language.text("Commissioning series"), |ui| {
             ui.horizontal(|ui| {
                 ui.label(language.text("Replications"));
                 ui.add(egui::DragValue::new(&mut self.commission_count).range(1..=usize::MAX));
                 ui.label(language.text("Worker threads"));
-                ui.add(egui::DragValue::new(&mut self.commission_workers).range(1..=usize::MAX));
+                ui.add(egui::DragValue::new(&mut self.commission_workers).range(1..=usize::MAX))
+                    .on_hover_text(language.text("Replications calculated in parallel"));
             });
-            number(ui, language.text("Initial seed"), &mut self.commission_seed);
-            number(ui, language.text("Horizon, ticks"), &mut self.ticks);
-            path_field(
-                ui,
-                language.text("Scenario JSON"),
-                &mut self.commission_scenario,
-            );
-            path_field(
-                ui,
-                language.text("Compare controllers from project"),
-                &mut self.commission_compare,
-            );
+            form_grid(ui, "commissioning-form", |ui| {
+                ui.label(language.text("Initial seed"));
+                ui.add(egui::DragValue::new(&mut self.commission_seed));
+                ui.end_row();
+                ui.label(language.text("Horizon, ticks"));
+                ui.label(format!("{} · {}", self.ticks, language.text("set above")));
+                ui.end_row();
+                ui.label(language.text("Scenario JSON"));
+                file_field(ui, language, &mut self.commission_scenario, &["json"]);
+                ui.end_row();
+                ui.label(language.text("Compare controllers from project"));
+                file_field(ui, language, &mut self.commission_compare, &["factory"]);
+                ui.end_row();
+            });
             if ui
                 .add_enabled(enabled, egui::Button::new(language.text("Run experiment")))
                 .clicked()
@@ -1739,9 +2039,12 @@ impl ModelWorkspace {
                         ui.end_row();
                     }
                 });
+                self.commission_variant = self.commission_variant.min(variants.len() - 1);
                 ui.horizontal(|ui| {
                     ui.label(language.text("Variant"));
-                    ui.add(egui::DragValue::new(&mut self.commission_variant).range(0..=variants.len()-1));
+                    for index in 0..variants.len() {
+                        ui.selectable_value(&mut self.commission_variant, index, index.to_string());
+                    }
                 });
                 let runs=variants[self.commission_variant]["runs"].as_array().expect("commissioning runs");
                 let partial = variants[self.commission_variant]["unsuccessful_fraction"].as_f64().unwrap_or(0.) > 0.;
@@ -1782,6 +2085,7 @@ impl ModelWorkspace {
                 }
                 if ui.button(language.text("Export replay project")).clicked()
                     && let Some(path) = rfd::FileDialog::new()
+                        .set_file_name("replay.factory")
                         .add_filter("Factory Sim", &["factory"])
                         .save_file()
                 {
@@ -1804,76 +2108,13 @@ impl ModelWorkspace {
                 Ok(Completion::Measurements(experiment::series::observations(&report, variant, partial)?))
             });
         }
-        ui.horizontal_wrapped(|ui| {
-            for (mode, label) in [
-                (Capture::Durations, "Operation durations"),
-                (Capture::Transfers, "Material transfer journal"),
-                (Capture::Assignment, "Replay DES assignment"),
-            ] {
-                ui.selectable_value(&mut self.capture, mode, language.text(label));
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            for (source, label) in [
-                (SceneSource::Current, "Open scene"),
-                (SceneSource::File, "Scene file"),
-                (SceneSource::Handoff, "Handoff scene example"),
-                (SceneSource::Cell, "Production cell"),
-            ] {
-                ui.selectable_value(&mut self.scene_source, source, language.text(label));
-            }
-        });
-        if self.scene_source != SceneSource::Current || self.capture != Capture::Durations {
-            self.experiment_target = None;
-        }
-        if let Some(id) = self.experiment_target.clone() {
-            ui.horizontal(|ui| {
-                ui.label(format!("{} · {id}", language.text("Physical node ID")));
-                if ui.small_button(language.text("Clear selection")).clicked() {
-                    self.experiment_target = None;
-                }
-            });
-        }
-        if self.scene_source == SceneSource::File {
-            path_field(ui, language.text("Scene file"), &mut self.scene_path);
-        }
-        ui.checkbox(
-            &mut self.late_script,
-            language.text("Delay receiving machine"),
-        );
-        if !self.late_script {
-            path_field(
-                ui,
-                language.text("Optional command file"),
-                &mut self.script_path,
-            );
+        if !run {
+            return;
         }
         let latest = self
             .artifacts
             .iter()
             .find(|file| file.filename == "transfer-assignment.factory");
-        if self.capture == Capture::Assignment {
-            if let Some(file) = latest {
-                ui.label(file.filename);
-            }
-            path_field(
-                ui,
-                language.text("Override assignment file"),
-                &mut self.assignment_path,
-            );
-        }
-        number(ui, language.text("Horizon, ticks"), &mut self.ticks);
-        path_field(
-            ui,
-            language.text("Seeds separated by commas"),
-            &mut self.seeds,
-        );
-        if !ui
-            .add_enabled(enabled, egui::Button::new(language.text("Run experiment")))
-            .clicked()
-        {
-            return;
-        }
         let seeds = match parse_seeds(&self.seeds) {
             Ok(seeds) => seeds,
             Err(error) => {
@@ -1904,7 +2145,7 @@ impl ModelWorkspace {
             .ok()
             .flatten();
         let saved = self.experiment_record.clone().filter(|_| self.replay_saved);
-        let (late, ticks) = (self.late_script, self.ticks);
+        let (late, ticks) = (self.late_script && late_available, self.ticks);
         self.start(ui.ctx(), Some(total), move |progress| {
             let scene = if let Some(s) = saved.as_ref().and_then(|r| r.scene.as_ref()) {
                 serde_json::to_string(s)?
@@ -2053,7 +2294,7 @@ impl ModelWorkspace {
         });
     }
 
-    fn show_transfer_results(&mut self, ui: &mut Ui) {
+    fn show_transfer_results(&mut self, ui: &mut Ui, language: Language) {
         if self.capture != Capture::Transfers || self.travel_times.is_empty() {
             return;
         }
@@ -2061,17 +2302,7 @@ impl ModelWorkspace {
         let options = &self.travel_options;
         for t in &self.travel_times {
             ui.strong(format!("{} → {} · {}", t.source, t.receiver, t.product));
-            ui.label(format!(
-                "Принято {} · незавершено {} · перенаправлено {}",
-                t.accepted, t.incomplete, t.diverted
-            ));
-            let ms = |x: Option<f64>| x.map_or_else(|| "—".into(), |v| format!("{v:.2} мс"));
-            ui.label(format!(
-                "Готовность → приём · {}   Ожидание выдачи · {}   Движение · {}",
-                ms(t.total_ms),
-                ms(t.wait_ms),
-                ms(t.movement_ms)
-            ));
+            transfer_stats(ui, language, t, "Ready → accepted");
             let mut found = options.iter().filter(|p| {
                 p.source.as_deref() == Some(&t.source)
                     && p.receiver.as_deref() == Some(&t.receiver)
@@ -2083,28 +2314,32 @@ impl ModelWorkspace {
                 && let Some(actual) = t.total_ms
             {
                 ui.label(format!(
-                    "Норматив {norm} мс · отклонение {:+.2} мс",
-                    actual - norm as f64
+                    "{} {norm} {ms} · {} {:+.2} {ms}",
+                    language.text("Norm"),
+                    language.text("deviation"),
+                    actual - norm as f64,
+                    ms = language.text("ms"),
                 ));
             }
             if t.splits < t.accepted {
                 ui.label(format!(
-                    "Разбивка по этапам · {} из {}",
+                    "{} · {} / {}",
+                    language.text("Split by stages"),
                     t.splits, t.accepted
                 ));
             }
         }
     }
 
-    fn planned_transfers_ui(&mut self, ui: &mut Ui, _project: &Project) {
-        ui.collapsing("Нормативы перемещений", |ui| {
+    fn planned_transfers_ui(&mut self, ui: &mut Ui, language: Language) {
+        ui.collapsing(language.text("Transfer norms"), |ui| {
             self.refresh_travel_options();
             if self.travel_options.is_empty() {
-                ui.label("Для норматива нужна передача между узлами маршрута.");
+                ui.label(language.text("A norm needs a transfer between route nodes."));
                 return;
             }
             self.travel_index = self.travel_index.min(self.travel_options.len() - 1);
-            egui::ComboBox::from_label("Передача в плане")
+            egui::ComboBox::from_label(language.text("Transfer in the plan"))
                 .selected_text(&self.travel_options[self.travel_index].label)
                 .show_ui(ui, |ui| {
                     for (i, t) in self.travel_options.iter().enumerate() {
@@ -2119,9 +2354,20 @@ impl ModelWorkspace {
                 self.travel_measurement=None;
                 self.travel_source = None;
             }
-            let current = t.norm.map_or_else(|| "Не задан".into(), |ms| format!("{ms} мс"));
-            ui.label(format!("Действующий норматив от готовности до приёма · {current}"));
-            if let Some(m)=&t.measurement {ui.label(format!("По замерам · {} · сцена {}",m.accepted,m.scene_sha256.chars().take(12).collect::<String>()));}
+            let current = t.norm.map_or_else(
+                || language.text("Not set").to_owned(),
+                |ms| format!("{ms} {}", language.text("ms")),
+            );
+            ui.label(format!("{} · {current}", language.text("Current norm from readiness to acceptance")));
+            if let Some(m) = &t.measurement {
+                ui.label(format!(
+                    "{} · {} · {} {}",
+                    language.text("From measurements"),
+                    m.accepted,
+                    language.text("scene"),
+                    m.scene_sha256.chars().take(12).collect::<String>()
+                ));
+            }
 
             if !self.travel_times.is_empty() {
                 let mut matches = self.travel_times.iter().enumerate().filter(|(_, r)| {
@@ -2132,22 +2378,25 @@ impl ModelWorkspace {
                 let suggested = if matches.next().is_none() { first } else { None };
                 let label = |r: &experiment::TravelTime| format!("{} → {} · {}", r.from, r.to, r.product);
                 let selected = self.travel_source.or(suggested).and_then(|i| self.travel_times.get(i));
-                egui::ComboBox::from_label("Замер передачи на стенде")
-                    .selected_text(selected.map_or_else(|| "Выберите результат".into(), label))
+                egui::ComboBox::from_label(language.text("Transfer measured on the testbed"))
+                    .selected_text(selected.map_or_else(|| language.text("Select a result").into(), label))
                     .show_ui(ui, |ui| {
                         for (i, r) in self.travel_times.iter().enumerate() {
                             ui.selectable_value(&mut self.travel_source, Some(i), label(r));
                         }
                     });
                 if let Some(r) = self.travel_source.or(suggested).and_then(|i| self.travel_times.get(i)) {
-                    let ms = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.2} мс"));
-                    ui.label(format!("Принято {} · не завершено {} · перенаправлено {}", r.accepted, r.incomplete, r.diverted));
-                    ui.label(format!("Среднее · {}   Ожидание выдачи · {}   Движение · {}", ms(r.total_ms), ms(r.wait_ms), ms(r.movement_ms)));
+                    transfer_stats(ui, language, r, "Mean");
                     if let Some(actual) = r.total_ms {
                         if let Some(norm) = t.norm {
-                            ui.label(format!("Отклонение от норматива · {:+.2} мс", actual - norm as f64));
+                            ui.label(format!(
+                                "{} · {:+.2} {}",
+                                language.text("Deviation from the norm"),
+                                actual - norm as f64,
+                                language.text("ms")
+                            ));
                         }
-                        if ui.button("Подставить измеренное среднее").clicked() {
+                        if ui.button(language.text("Use the measured mean")).clicked() {
                             self.travel_ms = actual.round() as u64;
                             self.travel_measurement=Some(r.clone());
                         }
@@ -2155,9 +2404,14 @@ impl ModelWorkspace {
                 }
             }
             ui.horizontal_wrapped(|ui| {
-                ui.label("Новый норматив");
-                if ui.add(egui::DragValue::new(&mut self.travel_ms).range(0..=des::MAX_TIME).suffix(" мс")).changed(){self.travel_measurement=None;}
-                if ui.button("Принять норматив перемещения").clicked() {
+                ui.label(language.text("New norm"));
+                if ui
+                    .add(egui::DragValue::new(&mut self.travel_ms).range(0..=des::MAX_TIME).suffix(format!(" {}", language.text("ms"))))
+                    .changed()
+                {
+                    self.travel_measurement = None;
+                }
+                if ui.button(language.text("Accept transfer norm")).clicked() {
                     let change = des::Editor::parse(&self.scenario).and_then(|mut editor| {
                         des::measurement_review::set_travel_norm(&mut editor.scenario, &t.from, &t.to, &t.product, self.travel_ms,self.travel_measurement.clone())?;
                         editor.json()
@@ -2165,7 +2419,7 @@ impl ModelWorkspace {
                     match change {
                         Ok(value) => {
                             self.scenario = value;
-                            self.notice = Some(Notice::Info("Норматив перемещения сохранён".into()));
+                            self.notice = Some(Notice::Info(language.text("Transfer norm saved").into()));
                         }
                         Err(error) => self.notice = Some(Notice::Error(error.to_string())),
                     }
@@ -2193,14 +2447,16 @@ impl ModelWorkspace {
                 language.text("Use latest experiment"),
             );
         }
-        if latest.is_none() || !self.use_latest_experiment {
-            path_field(ui, language.text("Observation file"), &mut self.apply_path);
-        }
-        number(
-            ui,
-            language.text("Replication number"),
-            &mut self.replication,
-        );
+        form_grid(ui, "transfer-recalculation", |ui| {
+            if latest.is_none() || !self.use_latest_experiment {
+                ui.label(language.text("Feedback file"));
+                file_field(ui, language, &mut self.apply_path, &["factory"]);
+                ui.end_row();
+            }
+            ui.label(language.text("Replication number"));
+            ui.add(egui::DragValue::new(&mut self.replication));
+            ui.end_row();
+        });
         if ui
             .add_enabled(
                 enabled,
@@ -2227,7 +2483,7 @@ impl ModelWorkspace {
                     n,
                 )?;
                 let (before, after) = revised.comparison.handoff_times();
-                let time = |v: Option<u64>| v.map_or_else(|| "—".into(), |n| format!("{n} мс"));
+                let time = |v: Option<u64>| v.map_or_else(|| "—".into(), |n| format!("{n} {}", language.text("ms")));
                 Ok(Completion::Files(
                     vec![
                         artifact("scenario.factory", &revised.scenario)?,
@@ -2618,15 +2874,84 @@ fn parse_seeds(value: &str) -> Result<Vec<u64>> {
         .collect()
 }
 
-fn path_field(ui: &mut Ui, label: &str, text: &mut String) {
-    form_row(ui, |ui| {
-        ui.label(label);
-        ui.add(egui::TextEdit::singleline(text).desired_width(290.0));
+fn transfer_stats(ui: &mut Ui, language: Language, t: &experiment::TravelTime, total: &str) {
+    let ms = |x: Option<f64>| {
+        x.map_or_else(|| "—".into(), |v| format!("{v:.2} {}", language.text("ms")))
+    };
+    ui.label(format!(
+        "{} {} · {} {} · {} {}",
+        language.text("Accepted"),
+        t.accepted,
+        language.text("incomplete"),
+        t.incomplete,
+        language.text("diverted"),
+        t.diverted
+    ));
+    ui.label(format!(
+        "{} · {}   {} · {}   {} · {}",
+        language.text(total),
+        ms(t.total_ms),
+        language.text("Waiting for release"),
+        ms(t.wait_ms),
+        language.text("Movement"),
+        ms(t.movement_ms)
+    ));
+}
+
+fn section(ui: &mut Ui, title: &str) {
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new(title).strong().color(ACCENT));
+    ui.add_space(2.0);
+}
+
+fn stat_cards(ui: &mut Ui, cards: &[(String, &str)]) {
+    ui.horizontal_wrapped(|ui| {
+        for (value, caption) in cards {
+            egui::Frame::group(ui.style())
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_min_width(96.0);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(value).size(20.0).strong());
+                        ui.label(egui::RichText::new(*caption).small().color(MUTE));
+                    });
+                });
+        }
     });
 }
 
-fn number<T: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut T) {
-    numeric_property(ui, label, egui::DragValue::new(value));
+/// A file path that can be typed or chosen with the system file dialog.
+fn file_field(ui: &mut Ui, language: Language, text: &mut String, extensions: &[&str]) {
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(text)
+                .desired_width(240.0)
+                .hint_text(language.text("No file selected")),
+        );
+        if ui
+            .button(language.text("Browse…"))
+            .on_hover_text(language.text("Choose a file"))
+            .clicked()
+        {
+            let mut dialog = rfd::FileDialog::new();
+            if !extensions.is_empty() {
+                dialog = dialog.add_filter("Factory Sim", extensions);
+            }
+            if let Some(path) = dialog.pick_file() {
+                *text = path.display().to_string();
+            }
+        }
+        if !text.is_empty() && ui.small_button("×").on_hover_text(language.text("Clear")).clicked() {
+            text.clear();
+        }
+    });
+}
+
+fn form_grid(ui: &mut Ui, id: &str, rows: impl FnOnce(&mut Ui)) {
+    egui::Grid::new(id)
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, rows);
 }
 
 #[cfg(test)]

@@ -85,6 +85,10 @@ def check(binary, count, jobs, directory):
         assert value == convergence[f"{prefix}_cycle_us"]
     gate = reference["criteria_1000_to_500_us"]
     assert (convergence["cycle_pass"], convergence["cycle_limit_fraction"]) == (gate["cycle_pass"], gate["cycle_limit_fraction"])
+    path = reference["path_change_1000_to_500_us"]["common_clock"]
+    assert convergence["common_clock_flange"] == dict(sample_period_us=benchmark["feedback_period_us"],
+        samples=path["samples"], peak_translation_m=path["flange_translation_peak_m"],
+        peak_rotation_rad=path["flange_rotation_peak_rad"])
     scenarios = evidence["model_passport"]["scenarios"]
     assert scenarios["Attached tool and part"].startswith("V2")
     assert scenarios["Hardware cycle time"] == "Unverified"
@@ -94,7 +98,7 @@ def check(binary, count, jobs, directory):
     stats = json.loads(run("series", cell, "--count", count, "--jobs", jobs, "--seed", 3000, "--output", series))
     assert stats["runs"] == stats["completed"] == count and stats["errors"] == 0, stats
     archive = payload(series)
-    assert archive["version"] == 9 and archive["variations"] == {}
+    assert archive["version"] == 10 and archive["variations"] == {}
     allocation = archive["scheduling"]
     assert allocation == stats["scheduling"] and allocation["requested_workers"] == jobs
     assert archive["jobs"] == stats["jobs"] == min(count, jobs, allocation["available_parallelism"])
@@ -150,6 +154,13 @@ def check(binary, count, jobs, directory):
         with ZipFile(series) as source, ZipFile(copy, "w") as target:
             for name in source.namelist():
                 target.writestr(name, json.dumps(archive) if name == "content.json" else source.read(name))
+    # A later archive may have cycle times recorded before flange measurements existed.
+    for row in archive["runs"]:
+        del row["result"]["robot_evidence"]["model_passport"]["unloaded_round_trip_convergence"]["common_clock_flange"]
+    write_copy()
+    run("series-observations", copy, "--output", observations)
+    earlier_cycle = payload(observations)["robot_evidence"]["model_passport"]["unloaded_round_trip_convergence"]
+    assert earlier_cycle == {key: value for key, value in convergence.items() if key != "common_clock_flange"}
     for row in archive["runs"]:
         row["result"]["robot_evidence"]["model_passport"] = old_passport
     write_copy()

@@ -1,4 +1,4 @@
-use super::technology_ui::calendar_field;
+use super::{Language, technology_ui::calendar_field};
 use crate::{
     des::{
         self,
@@ -330,7 +330,7 @@ impl Panel {
             self.cap = self.qty.saturating_mul(2).min(10000);
         }
     }
-    pub fn show(&mut self, ui: &mut Ui, input: &mut String, project: &Project) {
+    pub fn show(&mut self, ui: &mut Ui, input: &mut String, project: &Project, lang: Language) {
         self.sync(input, project);
         let Some(s) = &mut self.model else { return };
         let Some(graph) = s.technology.as_ref() else {
@@ -349,20 +349,20 @@ impl Panel {
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
-        ui.heading("Проверка добавления заказа");
+        ui.heading(lang.text("Check a new order"));
         let start = s.origin();
         let old = s
             .commitments()
             .map(|p| p.orders.clone())
             .unwrap_or_default();
-        egui::CollapsingHeader::new(format!("Действующие заказы ({})", old.len()))
+        egui::CollapsingHeader::new(format!("{} ({})", lang.text("Accepted orders"), old.len()))
             .default_open(!old.is_empty())
             .show(ui, |ui| {
                 for o in &old {
                     ui.label(describe_order(s, o));
                 }
                 if old.is_empty() {
-                    ui.label("Пока нет принятых заказов.");
+                    ui.label(lang.text("No accepted orders yet."));
                 }
             });
         let options: Vec<_> = sys
@@ -391,51 +391,64 @@ impl Panel {
         {
             self.selected = opt.0.clone();
         }
-        ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_label("Техкарта и выход")
-                .selected_text(
-                    options
-                        .iter()
-                        .find(|o| o.0 == self.selected)
-                        .map_or("Выберите выход", |o| &o.1),
-                )
-                .show_ui(ui, |ui| {
-                    for (v, label) in &options {
-                        ui.selectable_value(&mut self.selected, v.clone(), label);
-                    }
-                });
-            ui.label("Количество");
-            ui.add(
-                egui::DragValue::new(&mut self.qty)
-                    .range(1..=u32::MAX)
-                    .suffix(" шт."),
-            );
-            ui.label("К сроку");
-            calendar_field(ui, &mut self.deadline, start, 1);
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Момент решения");
-            calendar_field(ui, &mut self.at, start, 0);
-            ui.label("Надёжность");
-            ui.add(
-                egui::DragValue::new(&mut self.threshold)
-                    .range(0.01..=100.)
-                    .suffix("%"),
-            );
-        });
-        ui.collapsing(
-            "Параметры проверки и мощности",
-            |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Испытаний");
+        ui.add_space(4.0);
+        egui::Grid::new("admission-order")
+            .num_columns(2)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                ui.label(lang.text("Route output"));
+                egui::ComboBox::from_id_salt("admission-output")
+                    .selected_text(
+                        options
+                            .iter()
+                            .find(|o| o.0 == self.selected)
+                            .map_or(lang.text("Select an output"), |o| &o.1),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (v, label) in &options {
+                            ui.selectable_value(&mut self.selected, v.clone(), label);
+                        }
+                    });
+                ui.end_row();
+                ui.label(lang.text("Quantity"));
+                ui.add(
+                    egui::DragValue::new(&mut self.qty)
+                        .range(1..=u32::MAX)
+                        .suffix(format!(" {}", lang.text("pcs"))),
+                );
+                ui.end_row();
+                ui.label(lang.text("Due date"));
+                calendar_field(ui, &mut self.deadline, start, 1);
+                ui.end_row();
+                ui.label(lang.text("Decision time"))
+                    .on_hover_text(lang.text("The moment in model time when the schedule may change"));
+                calendar_field(ui, &mut self.at, start, 0);
+                ui.end_row();
+                ui.label(lang.text("Reliability"));
+                ui.add(
+                    egui::DragValue::new(&mut self.threshold)
+                        .range(0.01..=100.)
+                        .suffix("%"),
+                );
+                ui.end_row();
+            });
+        ui.collapsing(lang.text("Check and capacity settings"), |ui| {
+            egui::Grid::new("admission-capacity")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(lang.text("Trials"));
                     ui.add(egui::DragValue::new(&mut self.trials).range(1..=10000));
-                    ui.label("Вариантов поиска");
+                    ui.end_row();
+                    ui.label(lang.text("Search variants"));
                     ui.add(egui::DragValue::new(&mut self.budget).range(1..=10000));
-                    ui.label("Искать дополнительный выпуск до, шт. (0 — только заказ)");
+                    ui.end_row();
+                    ui.label(lang.text("Look for extra output up to, pcs"))
+                        .on_hover_text(lang.text("0 checks only the order"));
                     ui.add(egui::DragValue::new(&mut self.cap).range(0..=10000));
+                    ui.end_row();
                 });
-            },
-        );
+        });
         let q = Request {
             order: Order {
                 route: self.selected.0.clone(),
@@ -458,14 +471,15 @@ impl Panel {
         let mut apply = None;
         if self.job.is_some() {
             ui.spinner();
-            if ui.button("Отменить проверку").clicked() {
+            if ui.button(lang.text("Cancel check")).clicked() {
                 self.job = None;
-                self.message = "Проверка отменена".into();
+                self.message = lang.text("Check cancelled").into();
             }
         } else if ui
             .add_enabled(
                 !options.is_empty(),
-                egui::Button::new("Проверить добавление заказа"),
+                egui::Button::new(egui::RichText::new(lang.text("Check the order")).strong())
+                    .fill(ui.visuals().selection.bg_fill),
             )
             .clicked()
         {
@@ -488,7 +502,7 @@ impl Panel {
             self.message.clear();
         }
         if !self.result.is_empty() && !current {
-            ui.label("Условия изменились. Пересчитайте предложение.");
+            ui.colored_label(super::editor_ui::WARN, lang.text("The conditions changed. Check the order again."));
         }
         for row in &self.result {
             ui.push_id(&row.name, |ui| {

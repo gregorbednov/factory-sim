@@ -446,14 +446,41 @@
             "offset_m": 0.12,
             "checks": {
               "J4": {
+                "holding_torque_at_simulation_gravity_nm": -0.0,
                 "holding_torque_at_standard_vertical_gravity_nm": -0.0,
                 "inertia_kg_m2": 0.007466666666666667,
-                "within_static_moment_rating": true
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
               },
               "J5": {
+                "holding_torque_at_simulation_gravity_nm": 13.999999999999996,
                 "holding_torque_at_standard_vertical_gravity_nm": 13.729309999999995,
                 "inertia_kg_m2": 0.28746666666666654,
-                "within_static_moment_rating": true
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
+              }
+            }
+          },
+          {
+            "offset_m": 0.16,
+            "checks": {
+              "J4": {
+                "holding_torque_at_simulation_gravity_nm": -0.0,
+                "holding_torque_at_standard_vertical_gravity_nm": -0.0,
+                "inertia_kg_m2": 0.007466666666666667,
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
+              },
+              "J5": {
+                "holding_torque_at_simulation_gravity_nm": 16.8,
+                "holding_torque_at_standard_vertical_gravity_nm": 16.475171999999997,
+                "inertia_kg_m2": 0.4106666666666667,
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": false
               }
             }
           },
@@ -461,14 +488,20 @@
             "offset_m": 0.17,
             "checks": {
               "J4": {
+                "holding_torque_at_simulation_gravity_nm": -0.0,
                 "holding_torque_at_standard_vertical_gravity_nm": -0.0,
                 "inertia_kg_m2": 0.007466666666666667,
-                "within_static_moment_rating": true
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
               },
               "J5": {
+                "holding_torque_at_simulation_gravity_nm": 17.5,
                 "holding_torque_at_standard_vertical_gravity_nm": 17.161637499999998,
                 "inertia_kg_m2": 0.4449666666666667,
-                "within_static_moment_rating": false
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": false,
+                "within_static_moment_rating_at_simulation_gravity": false
               }
             }
           }
@@ -490,6 +523,65 @@
             "joint": "J6",
             "max_static_moment_over_orientations_nm": 0.0,
             "radial_lever_m": 0.0,
+            "rated_moment_nm": 9.4,
+            "reference_gravity_m_s2": 9.80665,
+            "within_rating_for_all_gravity_directions": true
+          }
+        ],
+        "axis_moment_in_initial_pose": [
+          {
+            "flange_offset_m": [
+              0,
+              0.135,
+              0.0
+            ],
+            "pinocchio_holding_torque_nm": -9.449999999999998,
+            "initial_pose": {
+              "holding_torque_nm": -9.450000000000001,
+              "simulation_gravity_z_m_s2": -10.0,
+              "within_static_moment_rating": false
+            },
+            "joint": "J6",
+            "max_static_moment_over_orientations_nm": 9.26728425,
+            "radial_lever_m": 0.135,
+            "rated_moment_nm": 9.4,
+            "reference_gravity_m_s2": 9.80665,
+            "within_rating_for_all_gravity_directions": true
+          },
+          {
+            "flange_offset_m": [
+              0,
+              -0.135,
+              0.0
+            ],
+            "pinocchio_holding_torque_nm": 9.449999999999998,
+            "initial_pose": {
+              "holding_torque_nm": 9.450000000000001,
+              "simulation_gravity_z_m_s2": -10.0,
+              "within_static_moment_rating": false
+            },
+            "joint": "J6",
+            "max_static_moment_over_orientations_nm": 9.26728425,
+            "radial_lever_m": 0.135,
+            "rated_moment_nm": 9.4,
+            "reference_gravity_m_s2": 9.80665,
+            "within_rating_for_all_gravity_directions": true
+          },
+          {
+            "flange_offset_m": [
+              0,
+              0.0,
+              0.135
+            ],
+            "pinocchio_holding_torque_nm": 9.62964972193618e-35,
+            "initial_pose": {
+              "holding_torque_nm": -0.0,
+              "simulation_gravity_z_m_s2": -10.0,
+              "within_static_moment_rating": true
+            },
+            "joint": "J6",
+            "max_static_moment_over_orientations_nm": 9.26728425,
+            "radial_lever_m": 0.135,
             "rated_moment_nm": 9.4,
             "reference_gravity_m_s2": 9.80665,
             "within_rating_for_all_gravity_directions": true
@@ -913,14 +1005,41 @@
             "offset_m": 0.12,
             "checks": {
               "J4": {
+                "holding_torque_at_simulation_gravity_nm": -0.0,
                 "holding_torque_at_standard_vertical_gravity_nm": -0.0,
                 "inertia_kg_m2": 0.007466666666666667,
-                "within_static_moment_rating": true
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
               },
               "J5": {
+                "holding_torque_at_simulation_gravity_nm": 13.999999999999996,
                 "holding_torque_at_standard_vertical_gravity_nm": 13.729309999999995,
                 "inertia_kg_m2": 0.28746666666666654,
-                "within_static_moment_rating": true
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
+              }
+            }
+          },
+          {
+            "offset_m": 0.16,
+            "checks": {
+              "J4": {
+                "holding_torque_at_simulation_gravity_nm": -0.0,
+                "holding_torque_at_standard_vertical_gravity_nm": -0.0,
+                "inertia_kg_m2": 0.007466666666666667,
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
+              },
+              "J5": {
+                "holding_torque_at_simulation_gravity_nm": 16.8,
+                "holding_torque_at_standard_vertical_gravity_nm": 16.475171999999997,
+                "inertia_kg_m2": 0.4106666666666667,
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": false
               }
             }
           },
@@ -928,14 +1047,20 @@
             "offset_m": 0.17,
             "checks": {
               "J4": {
+                "holding_torque_at_simulation_gravity_nm": -0.0,
                 "holding_torque_at_standard_vertical_gravity_nm": -0.0,
                 "inertia_kg_m2": 0.007466666666666667,
-                "within_static_moment_rating": true
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": true,
+                "within_static_moment_rating_at_simulation_gravity": true
               },
               "J5": {
+                "holding_torque_at_simulation_gravity_nm": 17.5,
                 "holding_torque_at_standard_vertical_gravity_nm": 17.161637499999998,
                 "inertia_kg_m2": 0.4449666666666667,
-                "within_static_moment_rating": false
+                "simulation_gravity_z_m_s2": -10.0,
+                "within_static_moment_rating": false,
+                "within_static_moment_rating_at_simulation_gravity": false
               }
             }
           }
@@ -957,6 +1082,65 @@
             "joint": "J6",
             "max_static_moment_over_orientations_nm": 0.0,
             "radial_lever_m": 0.0,
+            "rated_moment_nm": 9.4,
+            "reference_gravity_m_s2": 9.80665,
+            "within_rating_for_all_gravity_directions": true
+          }
+        ],
+        "axis_moment_in_initial_pose": [
+          {
+            "flange_offset_m": [
+              0,
+              0.135,
+              0.0
+            ],
+            "pinocchio_holding_torque_nm": -9.45,
+            "initial_pose": {
+              "holding_torque_nm": -9.450000000000001,
+              "simulation_gravity_z_m_s2": -10.0,
+              "within_static_moment_rating": false
+            },
+            "joint": "J6",
+            "max_static_moment_over_orientations_nm": 9.26728425,
+            "radial_lever_m": 0.135,
+            "rated_moment_nm": 9.4,
+            "reference_gravity_m_s2": 9.80665,
+            "within_rating_for_all_gravity_directions": true
+          },
+          {
+            "flange_offset_m": [
+              0,
+              -0.135,
+              0.0
+            ],
+            "pinocchio_holding_torque_nm": 9.45,
+            "initial_pose": {
+              "holding_torque_nm": 9.450000000000001,
+              "simulation_gravity_z_m_s2": -10.0,
+              "within_static_moment_rating": false
+            },
+            "joint": "J6",
+            "max_static_moment_over_orientations_nm": 9.26728425,
+            "radial_lever_m": 0.135,
+            "rated_moment_nm": 9.4,
+            "reference_gravity_m_s2": 9.80665,
+            "within_rating_for_all_gravity_directions": true
+          },
+          {
+            "flange_offset_m": [
+              0,
+              0.0,
+              0.135
+            ],
+            "pinocchio_holding_torque_nm": 0.0,
+            "initial_pose": {
+              "holding_torque_nm": -0.0,
+              "simulation_gravity_z_m_s2": -10.0,
+              "within_static_moment_rating": true
+            },
+            "joint": "J6",
+            "max_static_moment_over_orientations_nm": 9.26728425,
+            "radial_lever_m": 0.135,
             "rated_moment_nm": 9.4,
             "reference_gravity_m_s2": 9.80665,
             "within_rating_for_all_gravity_directions": true

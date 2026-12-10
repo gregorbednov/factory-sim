@@ -401,6 +401,65 @@ def wrist_sweep(binary, entry):
                 moving_payload=moving_payload(binary, package, xml, bare))
 
 
+def axial_moment_in_initial_pose(command, file, xml, bare_model):
+    rows = []
+    for y, z in ((.135, 0.), (-.135, 0.), (0., .135)):
+        payload = {"frame": "flange", "bodies": [box(7., [.08]*3, [0, y, z], [0, 0, 0])]}
+        file.write_text(json.dumps(payload))
+        check = json.loads(subprocess.check_output(command))["load"]["wrist_static_moment_check"]
+        initial = check["initial_pose"]
+        loaded = pin.buildModelFromXML(loaded_urdf(xml, payload))
+        torques = []
+        for arm in (bare_model, loaded):
+            arm.gravity.linear = np.array([0., 0., -10.])
+            idx = arm.joints[arm.getJointId(check["joint"])].idx_v
+            torques.append(pin.computeGeneralizedGravity(arm, arm.createData(), pin.neutral(arm))[idx])
+        expected = float(torques[1] - torques[0])
+        np.testing.assert_allclose(initial["holding_torque_nm"], expected, rtol=0, atol=1e-11)
+        assert initial["simulation_gravity_z_m_s2"] == -10.
+        assert initial["within_static_moment_rating"] == (abs(expected) <= check["rated_moment_nm"])
+        assert check["within_rating_for_all_gravity_directions"]
+        rows.append(dict(flange_offset_m=[0, y, z], pinocchio_holding_torque_nm=expected, **check))
+    np.testing.assert_allclose(rows[0]["initial_pose"]["holding_torque_nm"],
+                               -rows[1]["initial_pose"]["holding_torque_nm"], rtol=0, atol=1e-11)
+    assert {row["initial_pose"]["within_static_moment_rating"] for row in rows} == {True, False}
+    return rows
+
+
+def initial_wrist_checks(command, file, xml, bare_model):
+    rows = []
+    for offset, within_moment in ((.12, True), (.16, True), (.17, False)):
+        payload = {"frame": "flange", "bodies": [box(7., [.08]*3, [offset, 0, 0], [0, 0, 0])]}
+        file.write_text(json.dumps(payload))
+        trial = list(command)
+        trial[trial.index("--ticks")+1] = "1"
+        load = json.loads(subprocess.check_output(trial))["load"]
+        checks = load["initial_pose_wrist_checks"]
+        assert set(checks) == {"J4", "J5"}
+        assert checks["J5"]["within_static_moment_rating"] is within_moment
+        loaded = pin.buildModelFromXML(loaded_urdf(xml, payload))
+        tau, simulated_tau, diagonal = [], [], []
+        for arm in (bare_model, loaded):
+            arm.gravity.linear = np.array([0., 0., -9.80665])
+            q = pin.neutral(arm)
+            data = arm.createData()
+            tau.append(pin.computeGeneralizedGravity(arm, data, q).copy())
+            arm.gravity.linear = np.array([0., 0., -10.])
+            simulated_tau.append(pin.computeGeneralizedGravity(arm, data, q).copy())
+            diagonal.append(pin.crba(arm, data, q).diagonal().copy())
+        for joint, values in checks.items():
+            idx = loaded.joints[loaded.getJointId(joint)].idx_v
+            np.testing.assert_allclose(values["holding_torque_at_standard_vertical_gravity_nm"],
+                                       (tau[1]-tau[0])[idx], atol=1e-11)
+            np.testing.assert_allclose(values["inertia_kg_m2"], (diagonal[1]-diagonal[0])[idx], atol=1e-12)
+            assert values["simulation_gravity_z_m_s2"] == -10.
+            np.testing.assert_allclose(values["holding_torque_at_simulation_gravity_nm"],
+                                       (simulated_tau[1]-simulated_tau[0])[idx], atol=1e-11)
+        assert checks["J5"]["within_static_moment_rating_at_simulation_gravity"] is (offset == .12)
+        rows.append(dict(offset_m=offset, checks=checks))
+    return rows
+
+
 def check(binary, package, xml, directory):
     tool = box(.4, [.08,.04,.06], [0.,0.,.03], [0.,0.,.25])
     part = box(.8, [.11,.07,.08], [.025,0.,.12], [0.2,-.15,.3])
@@ -494,6 +553,7 @@ def check(binary, package, xml, directory):
         # passes the nominal mass gate while the axial moment of inertia doubles.
         file.write_text(json.dumps({"frame": "flange", "bodies": [offset_tool]}))
         single = json.loads(subprocess.check_output(command))["load"]
+        assert single["wrist_check_scope"] == "rated_axis_and_initial_pose"
         tested_inertia = single["wrist_axis_inertia_check"]["inertia_kg_m2"]
         limit = single["nominal_rating"]["wrist_axis_inertia"]["maximum_kg_m2"]
         assert tested_inertia < limit < 2 * tested_inertia
@@ -521,30 +581,8 @@ def check(binary, package, xml, directory):
             expected = loaded_matrix[index, index] - bare_matrix[index, index]
             np.testing.assert_allclose(observed["inertia_kg_m2"], expected, atol=1e-12, rtol=0)
             wrist_case["frames"][frame_name] = observed["inertia_kg_m2"]
-        wrist_case["initial_pose_checks"] = []
-        for offset, within_moment in ((.12, True), (.17, False)):
-            payload = {"frame": "flange", "bodies": [box(7., [.08]*3, [offset, 0, 0], [0, 0, 0])]}
-            file.write_text(json.dumps(payload))
-            trial = list(command)
-            trial[trial.index("--ticks")+1] = "1"
-            load = json.loads(subprocess.check_output(trial))["load"]
-            checks = load["initial_pose_wrist_checks"]
-            assert set(checks) == {"J4", "J5"}
-            assert checks["J5"]["within_static_moment_rating"] is within_moment
-            loaded = pin.buildModelFromXML(loaded_urdf(xml, payload))
-            tau, diagonal = [], []
-            for arm in (bare_model, loaded):
-                arm.gravity.linear = np.array([0., 0., -9.80665])
-                q = pin.neutral(arm)
-                data = arm.createData()
-                tau.append(pin.computeGeneralizedGravity(arm, data, q).copy())
-                diagonal.append(pin.crba(arm, data, q).diagonal().copy())
-            for joint, values in checks.items():
-                idx = loaded.joints[loaded.getJointId(joint)].idx_v
-                np.testing.assert_allclose(values["holding_torque_at_standard_vertical_gravity_nm"],
-                                           (tau[1]-tau[0])[idx], atol=1e-11)
-                np.testing.assert_allclose(values["inertia_kg_m2"], (diagonal[1]-diagonal[0])[idx], atol=1e-12)
-            wrist_case["initial_pose_checks"].append(dict(offset_m=offset, checks=checks))
+        wrist_case["initial_pose_checks"] = initial_wrist_checks(command, file, xml, bare_model)
+        wrist_case["axis_moment_in_initial_pose"] = axial_moment_in_initial_pose(command, file, xml, bare_model)
         invalid.append(({"frame": "flange", "bodies": [box(6., [.08]*3, [.25, 0, 0], [0, 0, 0])]},
                         "load inertia about J5 in the initial pose"))
         invalid.append(({"frame": "J6-flange", "bodies": [box(6., [.08]*3, [.25, 0, 0], [0, 0, 0])]},
@@ -635,6 +673,7 @@ def check(binary, package, xml, directory):
         file.write_text(json.dumps({"frame": "wrist_2_link", "bodies": [
             box(overweight, [.05]*3, [0,.3,.4], [0,0,0])]}))
         other = json.loads(subprocess.check_output(trial))["load"]
+        assert other["wrist_check_scope"] == "wrist_axis_rating_unavailable"
         assert other["mass_offset_diagram_check"] is None and other["load_envelope_validation"] == "unverified"
         if package.name == "ur5e-cell.factory":
             # Rotating the 0.6 m endpoint by two degrees rounds its norm one ulp upward.

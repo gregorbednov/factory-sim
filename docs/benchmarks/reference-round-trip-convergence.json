@@ -420,6 +420,38 @@
           "125": 0
         }
       },
+      "path_change_1000_to_500_us": {
+        "common_clock": {
+          "samples": 500,
+          "peak_rad": 0.012531883754381107,
+          "peak_time_from_origin_us": 764000,
+          "joint": "J1",
+          "flange_translation_peak_m": 0.009888983506609788,
+          "flange_translation_peak_time_us": 764000,
+          "flange_rotation_peak_rad": 0.022917705581470216,
+          "flange_rotation_peak_time_us": 768000
+        },
+        "outbound": {
+          "samples": 250,
+          "peak_rad": 5.291205581992725e-05,
+          "peak_time_from_origin_us": 170000,
+          "joint": "J1",
+          "flange_translation_peak_m": 4.25217146715647e-05,
+          "flange_translation_peak_time_us": 452000,
+          "flange_rotation_peak_rad": 0.00010089737546861195,
+          "flange_rotation_peak_time_us": 172000
+        },
+        "from_each_return_start": {
+          "samples": 250,
+          "peak_rad": 5.515039352058831e-05,
+          "peak_time_from_origin_us": 452000,
+          "joint": "J1",
+          "flange_translation_peak_m": 4.352498244782541e-05,
+          "flange_translation_peak_time_us": 452000,
+          "flange_rotation_peak_rad": 0.00010066491627770755,
+          "flange_rotation_peak_time_us": 454000
+        }
+      },
       "independent_position_update_comparison": [
         {
           "method": "semi_implicit",
@@ -883,6 +915,38 @@
           "500": 0,
           "250": 0,
           "125": 0
+        }
+      },
+      "path_change_1000_to_500_us": {
+        "common_clock": {
+          "samples": 500,
+          "peak_rad": 0.011638488838298218,
+          "peak_time_from_origin_us": 764000,
+          "joint": "shoulder_pan_joint",
+          "flange_translation_peak_m": 0.010665253149754169,
+          "flange_translation_peak_time_us": 764000,
+          "flange_rotation_peak_rad": 0.024016510676339156,
+          "flange_rotation_peak_time_us": 764000
+        },
+        "outbound": {
+          "samples": 250,
+          "peak_rad": 5.3941894925611106e-05,
+          "peak_time_from_origin_us": 172000,
+          "joint": "shoulder_pan_joint",
+          "flange_translation_peak_m": 5.001305365134903e-05,
+          "flange_translation_peak_time_us": 174000,
+          "flange_rotation_peak_rad": 0.00011230653588430838,
+          "flange_rotation_peak_time_us": 452000
+        },
+        "from_each_return_start": {
+          "samples": 250,
+          "peak_rad": 6.0540806675623855e-05,
+          "peak_time_from_origin_us": 434000,
+          "joint": "wrist_3_joint",
+          "flange_translation_peak_m": 4.88604416798994e-05,
+          "flange_translation_peak_time_us": 454000,
+          "flange_rotation_peak_rad": 0.00011463456770080126,
+          "flange_rotation_peak_time_us": 452000
         }
       },
       "independent_position_update_comparison": [

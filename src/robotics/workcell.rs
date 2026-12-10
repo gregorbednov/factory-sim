@@ -40,6 +40,8 @@ pub struct Tool {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workpiece {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpy_rad: Option<[f64; 3]>,
     pub center_m: [f64; 3],
     pub size_m: [f64; 3],
     pub mass_kg: f64,
@@ -52,6 +54,8 @@ pub struct Station {
     pub size_m: [f64; 3],
     #[serde(default)]
     pub belt_velocity_m_s: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub belt_traction_coefficient: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,6 +95,8 @@ pub struct GripOverload {
 #[derive(Serialize, Deserialize)]
 pub struct Sample {
     pub positions: BTreeMap<String, [f64; 3]>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub orientations_xyzw: BTreeMap<String, [f64; 4]>,
     pub held: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<Contact>,
@@ -174,6 +180,16 @@ impl Cell {
                 .all(f64::is_finite),
             "invalid belt velocity"
         );
+        for (name, piece) in &self.workpieces {
+            ensure!(piece.rpy_rad.is_none_or(|rpy| rpy.into_iter().all(f64::is_finite)),
+                    "invalid initial orientation for workpiece {name}");
+        }
+        for (name, station) in &self.stations {
+            ensure!(
+                station.belt_traction_coefficient.is_none_or(|value| value.is_finite() && value >= 0.),
+                "belt traction coefficient for {name} must be finite and nonnegative"
+            );
+        }
         Ok(())
     }
     pub fn readings(&self, sample: &Sample) -> BTreeMap<String, bool> {

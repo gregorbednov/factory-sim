@@ -9,7 +9,6 @@ pub(super) struct Measurements {
     rows: Vec<(Option<usize>, bool)>,
     new_variant: bool,
     name: String,
-    path: String,
     pub message: String,
 }
 
@@ -22,6 +21,13 @@ impl Measurements {
         self.source = Some(source);
         self.snapshot.clear();
         self.message.clear();
+    }
+    pub fn open_file(&mut self, path: &std::path::Path) {
+        let result = crate::factory::read(path, crate::factory::Kind::Observations)
+            .and_then(|json| self.load(&json));
+        if let Err(error) = result {
+            self.message = error.to_string();
+        }
     }
     pub fn has_results(&self) -> bool {
         self.source.is_some()
@@ -78,23 +84,12 @@ impl Measurements {
         }
     }
     pub fn show(&mut self, ui: &mut Ui, draft: &mut String, language: super::Language) -> bool {
-        ui.collapsing("Открыть наблюдения из файла", |ui| {
-            ui.label("Файл замеров .factory");
-            ui.text_edit_singleline(&mut self.path);
-            if ui.button("Открыть наблюдения").clicked() {
-                let result = crate::factory::read(std::path::Path::new(self.path.trim()),crate::factory::Kind::Observations)
-                    .and_then(|json| self.load(&json));
-                if let Err(error) = result {
-                    self.message = error.to_string();
-                }
-            }
-        });
         if !self.message.is_empty() {
             ui.label(&self.message);
         }
         self.sync(draft);
         let Some(source) = &self.source else {
-            ui.label("Запустите эксперимент на стенде или откройте сохранённые наблюдения.");
+            ui.label(language.text("Run an experiment on the testbed or open saved observations from the ribbon."));
             return false;
         };
         let Some(review) = &self.review else {

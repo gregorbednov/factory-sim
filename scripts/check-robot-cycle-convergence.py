@@ -11,6 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "examples/robotics/ur5e-cell.factory"
 
 
+def rotation_difference(a, b):
+    """Shortest relative rotation in radians between two unit quaternions."""
+    assert len(a) == len(b) == 4
+    assert all(abs(math.hypot(*q) - 1.) < 1e-10 for q in (a, b))
+    chords = sorted((math.dist(a, b), math.dist(a, [-x for x in b])))
+    return 4 * math.atan2(*chords)
+
+
 def sample_path(binary, path, step_us, report):
     # 60 ms falls on controller boundaries for both robot periods and the PLC.
     period_us = 60000
@@ -32,12 +40,14 @@ def sample_path(binary, path, step_us, report):
     endpoint_difference = max([math.dist(cell_a["tool_center_m"], cell_b["tool_center_m"])] +
                               [math.dist(pos, cell_b["positions"][key]) for key, pos in cell_a["positions"].items()])
     assert endpoint_difference < 1e-8, (step_us, end_us, endpoint_difference)
+    for name in cell_a["positions"]:
+        assert rotation_difference(cell_a["orientations_xyzw"][name], cell_b["orientations_xyzw"][name]) < 1e-8
     points = []
     for index, sample in enumerate(samples, start=1):
         state = sample["state"]
         assert state["time_ns"] == index * period_us * 1000
         points.append(dict(time_us=index * period_us, tcp_m=state["cell"]["tool_center_m"],
-                           parts_m=state["cell"]["positions"]))
+                           parts_m=state["cell"]["positions"], parts_xyzw=state["cell"]["orientations_xyzw"]))
     return points
 
 
@@ -76,6 +86,7 @@ def run(binary, program, step_us, robot_us, path):
                 grasp_events=[dict(time_us=e["tick"] * step_us, held=e["held"]) for e in events],
                 path_samples=sample_path(binary, path, step_us, report),
                 final_tcp_m=report["state"]["cell"]["tool_center_m"],
+                final_parts_xyzw=report["state"]["cell"]["orientations_xyzw"],
                 final_parts_m=report["state"]["cell"]["positions"],
                 grip_overloads=report.get("grip_overloads", []))
 
@@ -100,10 +111,15 @@ def compare_steps(coarse, fine):
         assert coarse["final_parts_m"].keys() == fine["final_parts_m"].keys()
         # Only compare the common time interval when the programs finish at different ticks.
         peaks = {}
+        rotation_peaks = {}
         jointly_held = 0
         mismatched_hold = 0
         for a, b in zip(coarse["path_samples"], fine["path_samples"]):
             assert a["time_us"] == b["time_us"] and a["parts_m"].keys() == b["parts_m"].keys()
+            for name in a["parts_m"]:
+                angle = rotation_difference(a["parts_xyzw"][name], b["parts_xyzw"][name])
+                if name not in rotation_peaks or angle > rotation_peaks[name]["angle_rad"]:
+                    rotation_peaks[name] = dict(angle_rad=angle, time_us=a["time_us"])
             distances = {"tcp": math.dist(a["tcp_m"], b["tcp_m"])}
             distances.update({f"part/{key}": math.dist(pos, b["parts_m"][key])
                               for key, pos in a["parts_m"].items()})
@@ -123,6 +139,10 @@ def compare_steps(coarse, fine):
         comparison["both_holding_same_part_samples"] = jointly_held
         comparison["different_grasp_state_samples"] = mismatched_hold
         comparison["peak_sampled_distances"] = peaks
+        comparison["peak_sampled_part_rotations"] = rotation_peaks
+        comparison["final_part_rotation_rad"] = {
+            name: rotation_difference(q, fine["final_parts_xyzw"][name])
+            for name, q in coarse["final_parts_xyzw"].items()}
         comparison.update(cycle_shift_us=fine["end_us"]-coarse["end_us"],
                           instruction_completion_shifts_us=instruction_shifts,
                           grasp_time_shifts_us=grasp_shifts,

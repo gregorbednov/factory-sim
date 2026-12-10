@@ -428,6 +428,12 @@ mod tests {
                     .find(|r| r["step_us"].as_u64() == Some(step)).unwrap();
                 assert_eq!(run["cycle_us"].as_u64(), Some(duration));
             }
+            let flange = result.common_clock_flange.as_ref().unwrap();
+            let common = &model["path_change_1000_to_500_us"]["common_clock"];
+            assert_eq!(Some(flange.sample_period_us), report["feedback_period_us"].as_u64());
+            assert_eq!(Some(flange.samples), common["samples"].as_u64());
+            assert_eq!(Some(flange.peak_translation_m), common["flange_translation_peak_m"].as_f64());
+            assert_eq!(Some(flange.peak_rotation_rad), common["flange_rotation_peak_rad"].as_f64());
             let gate = &model["criteria_1000_to_500_us"];
             assert_eq!(gate["cycle_limit_fraction"].as_f64(), Some(result.cycle_limit_fraction));
             assert_eq!(gate["cycle_pass"].as_bool(), Some(result.cycle_pass));

@@ -1,0 +1,70 @@
+{
+  "package": "equipment/experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+  "sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+  "source": "https://doi.org/10.3390/s24082559",
+  "rotary_sensor_table": 4,
+  "tracker_table": 7,
+  "pinocchio": "4.1.0",
+  "pairs": [
+    {
+      "axes": [
+        "J1",
+        "J2"
+      ],
+      "nominal_separation_mm": 50.0,
+      "rotary_sensor_mdh_a_mm": 49.78,
+      "tracker_mdh_a_mm": 50.202,
+      "rotary_sensor_magnitude_minus_nominal_mm": -0.21999999999999886,
+      "tracker_magnitude_minus_nominal_mm": 0.20199999999999818,
+      "difference_between_magnitudes_mm": 0.42199999999999704
+    },
+    {
+      "axes": [
+        "J2",
+        "J3"
+      ],
+      "nominal_separation_mm": 330.0,
+      "rotary_sensor_mdh_a_mm": 330.341,
+      "tracker_mdh_a_mm": 330.049,
+      "rotary_sensor_magnitude_minus_nominal_mm": 0.3410000000000082,
+      "tracker_magnitude_minus_nominal_mm": 0.04899999999997817,
+      "difference_between_magnitudes_mm": 0.29200000000003
+    },
+    {
+      "axes": [
+        "J3",
+        "J4"
+      ],
+      "nominal_separation_mm": 35.00000000000003,
+      "rotary_sensor_mdh_a_mm": 34.969,
+      "tracker_mdh_a_mm": 35.343,
+      "rotary_sensor_magnitude_minus_nominal_mm": -0.031000000000027228,
+      "tracker_magnitude_minus_nominal_mm": 0.3429999999999751,
+      "difference_between_magnitudes_mm": 0.37400000000000233
+    },
+    {
+      "axes": [
+        "J4",
+        "J5"
+      ],
+      "nominal_separation_mm": 0.0,
+      "rotary_sensor_mdh_a_mm": -0.0286,
+      "tracker_mdh_a_mm": -0.232,
+      "rotary_sensor_magnitude_minus_nominal_mm": 0.0286,
+      "tracker_magnitude_minus_nominal_mm": 0.232,
+      "difference_between_magnitudes_mm": 0.20340000000000003
+    },
+    {
+      "axes": [
+        "J5",
+        "J6"
+      ],
+      "nominal_separation_mm": 0.0,
+      "rotary_sensor_mdh_a_mm": -0.0766,
+      "tracker_mdh_a_mm": 0.125,
+      "rotary_sensor_magnitude_minus_nominal_mm": 0.0766,
+      "tracker_magnitude_minus_nominal_mm": 0.125,
+      "difference_between_magnitudes_mm": 0.0484
+    }
+  ]
+}

@@ -27,7 +27,7 @@ def inertia(link, mass, diagonal):
 
 def box(world, name, config, static):
     model = element(world, "model", name=name)
-    element(model, "pose", vector(config["center_m"] + [0, 0, 0]))
+    element(model, "pose", vector(config["center_m"] + config.get("rpy_rad", [0, 0, 0])))
     element(model, "static", "true" if static else "false")
     link = element(model, "link", name="body")
     size = config["size_m"]
@@ -113,6 +113,12 @@ class Workcell:
         self.grip_overloads = []
 
     def bind(self, world, model, ecm):
+        gravity = world.gravity(ecm)
+        if gravity is None:
+            raise ValueError("workcell world is missing gravity")
+        self.gravity_m_s2 = gravity.length()
+        # Station support planes face world +Z. Only downward gravity loads them.
+        self.support_gravity_m_s2 = max(0.0, -gravity.z())
         self.tool = self.gz.Link(model.link_by_name(ecm, "factory_tool"))
         if not self.tool.valid(ecm):
             raise ValueError("gripper link is missing")
@@ -173,14 +179,15 @@ class Workcell:
             ]
             distance, name = min(candidates)
             if distance <= tool["capture_radius_m"]:
-                weight = 10 * self.cfg["workpieces"][name]["mass_kg"]
+                weight = self.gravity_m_s2 * self.cfg["workpieces"][name]["mass_kg"]
                 if weight <= tool["max_force_n"]:
                     self.held = name
                 else:
                     self.record_overload(tick, name, "capture", weight)
         self.last_closed = closed
         for name, piece in self.pieces.items():
-            position = piece.world_pose(ecm).pos()
+            pose = piece.world_pose(ecm)
+            position = pose.pos()
             velocity = piece.world_linear_velocity(ecm) or self.vec()
             config = self.cfg["workpieces"][name]
             mass = config["mass_kg"]
@@ -204,7 +211,10 @@ class Workcell:
                     continue
                 cx, cy, cz = station["center_m"]
                 sx, sy, sz = station["size_m"]
-                bottom = position.z() - config["size_m"][2] / 2
+                up = pose.rot().rotate_vector_reverse(self.vec(0, 0, 1))
+                dx, dy, dz = config["size_m"]
+                half_height = (dx * abs(up.x()) + dy * abs(up.y()) + dz * abs(up.z())) / 2
+                bottom = position.z() - half_height
                 if (
                     abs(position.x() - cx) <= sx / 2
                     and abs(position.y() - cy) <= sy / 2
@@ -214,7 +224,7 @@ class Workcell:
                     force = self.vec(vx - velocity.x(), vy - velocity.y(), 0) * (
                         mass / dt
                     )
-                    limit = 2 * mass * 10
+                    limit = station.get("belt_traction_coefficient", 2.0) * mass * self.support_gravity_m_s2
                     if force.length() > limit:
                         force = force.normalized() * limit
                     piece.add_world_force(ecm, force)
@@ -229,13 +239,15 @@ class Workcell:
         def xyz(v):
             return [v.x(), v.y(), v.z()]
 
+        def xyzw(q):
+            return [q.x(), q.y(), q.z(), q.w()]
+
+        poses = {name: link.world_pose(ecm) for name, link in self.pieces.items()}
         overloads, self.grip_overloads = self.grip_overloads, []
         return {
             "grip_overloads": overloads,
-            "positions": {
-                name: xyz(link.world_pose(ecm).pos())
-                for name, link in self.pieces.items()
-            },
+            "positions": {name: xyz(pose.pos()) for name, pose in poses.items()},
+            "orientations_xyzw": {name: xyzw(pose.rot()) for name, pose in poses.items()},
             "held": self.held,
             "tool_center_m": xyz(self.tcp(ecm)),
         }
