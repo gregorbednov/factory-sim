@@ -3,6 +3,7 @@ name: Desktop packages
 on:
   workflow_dispatch:
   push:
+    branches: ['codex/release-nautilus-ci']
     tags: ['v*']
 
 permissions:
