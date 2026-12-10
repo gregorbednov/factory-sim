@@ -94,7 +94,7 @@ impl Runner {
             match instruction {
                 Step::SetSignal { tag, value } => image.set(tag, *value)?,
                 Step::WaitSignal { tag, value } => ensure!(
-                    image.read(tag)? == *value,
+                    image.read_named(tag)? == *value,
                     "checkpoint completed an unsatisfied signal wait"
                 ),
                 Step::WaitTicks { ticks } => ensure!(

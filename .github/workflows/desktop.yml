@@ -18,22 +18,28 @@ jobs:
           - platform: Linux-x64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            library: libfactory_nautilus.so
           - platform: Linux-arm64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
+            library: libfactory_nautilus.so
           - platform: Windows-x64
             runner: windows-2025
             target: x86_64-pc-windows-msvc
+            library: factory_nautilus.dll
           - platform: macOS-arm64
             runner: macos-15
             target: aarch64-apple-darwin
+            library: libfactory_nautilus.dylib
           - platform: macOS-x64
             runner: macos-15-intel
             target: x86_64-apple-darwin
+            library: libfactory_nautilus.dylib
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
+      PLC_LIBRARY: ${{ matrix.library }}
       MACOSX_DEPLOYMENT_TARGET: '13.0'
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
     defaults:
@@ -41,6 +47,26 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+      - name: Read Nautilus pin
+        id: nautilus
+        run: echo "revision=$(cat adapters/nautilus/REVISION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: gregorbednov/nautilus
+          ref: ${{ steps.nautilus.outputs.revision }}
+          path: target/nautilus-upstream
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: target/nautilus-upstream/go.mod
+          cache-dependency-path: target/nautilus-upstream/go.sum
+      - name: Build bundled Nautilus
+        run: |
+          mkdir -p target/nautilus-bundle
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CGO_LDFLAGS=-static-libgcc
+          fi
+          bash adapters/nautilus/build.sh target/nautilus-upstream "target/nautilus-bundle/$PLC_LIBRARY"
+          python adapters/nautilus/test_abi.py "target/nautilus-bundle/$PLC_LIBRARY"
       - name: Set up Rust
         run: |
           rustup update stable --no-self-update
@@ -49,7 +75,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils file squashfs-tools
       - name: Build Studio
         run: |
           version=$(cargo +stable metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "factory-sim"))')
@@ -60,12 +86,20 @@ jobs:
           cargo +stable build --release --locked --bin factory-sim --target "$TARGET" --features desktop-package
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist
+      - name: Test Studio with bundled Nautilus
+        run: |
+          cp "target/nautilus-bundle/$PLC_LIBRARY" "target/$TARGET/release/deps/$PLC_LIBRARY"
+          test_name=studio::plc_ui::tests::nautilus_draft_compiles_and_runs_with_library_and_tasks
+          test_log="$RUNNER_TEMP/factory-studio-nautilus.log"
+          cargo +stable test --release --locked --bin factory-sim --target "$TARGET" --features desktop-package \
+            -- --ignored --exact "$test_name" | tee "$test_log"
+          grep -F "test $test_name ... ok" "$test_log"
       - name: Package AppImage
         if: runner.os == 'Linux'
-        run: bash packaging/linux.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.AppImage"
+        run: bash packaging/linux.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.AppImage" "target/nautilus-bundle/$PLC_LIBRARY"
       - name: Package DMG
         if: runner.os == 'macOS'
-        run: bash packaging/macos.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.dmg" "$APP_VERSION"
+        run: bash packaging/macos.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.dmg" "$APP_VERSION" "target/nautilus-bundle/$PLC_LIBRARY"
       - name: Create and test Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -76,7 +110,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           $binary = (Resolve-Path "target/$env:TARGET/release/factory-sim.exe").Path
-          & $compiler "/DAppVersion=$env:APP_VERSION" "/DBinaryPath=$binary" "/DDistDir=$PWD/dist" packaging/windows.iss
+          $adapter = (Resolve-Path target/nautilus-bundle).Path
+          & $compiler "/DAppVersion=$env:APP_VERSION" "/DBinaryPath=$binary" "/DAdapterDir=$adapter" "/DDistDir=$PWD/dist" packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $folder = Join-Path $env:RUNNER_TEMP 'Factory Sim Test'
           $installer = Get-Item "dist/Factory-Sim-$env:APP_VERSION-Windows-x64.exe"
@@ -86,6 +121,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $test = Start-Process "$folder/factory-sim.exe" -ArgumentList 'examples' -Wait -PassThru
           if ($test.ExitCode -ne 0) { exit $test.ExitCode }
+          $python = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $python packaging/test-nautilus.py "$folder/factory-sim.exe" "$folder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: Factory-Sim-${{ env.APP_VERSION }}-${{ matrix.platform }}

@@ -39,6 +39,24 @@ pub enum DesCommands {
     /// Run a scenario and write its passport, summary and event log.
     Run {
         scenario: PathBuf,
+        /// JSON array of PLC configurations for the DES model.
+        #[arg(long)]
+        plc: Option<PathBuf>,
+        /// Advance a physical scene in the same run. Use physical.<tag> in PLC bindings.
+        #[arg(long, requires = "plc")]
+        physical: Option<PathBuf>,
+        /// Limit the workers that execute independent PLC replications.
+        #[arg(long, requires = "plc")]
+        workers: Option<std::num::NonZeroUsize>,
+        /// Set the process-wide CPU budget for the embedded Go runtime.
+        #[arg(long, requires = "plc")]
+        go_max_procs: Option<std::num::NonZeroU32>,
+        /// Start the remaining PLC replications in descending seed order after the base seed.
+        #[arg(long, requires = "plc")]
+        reverse_replications: bool,
+        /// Print completed PLC replications to stderr.
+        #[arg(long, requires = "plc")]
+        progress: bool,
         /// New directory for run artifacts.
         #[arg(long)]
         output: PathBuf,
@@ -138,17 +156,45 @@ pub fn execute(command: DesCommands) -> Result<()> {
             scene.validate()?;
             write_document(&output, Kind::Project, &scene)?;
         }
-        DesCommands::Run { scenario, output } => {
+        DesCommands::Run { scenario, output, plc, physical, workers, go_max_procs, reverse_replications, progress } => {
             let scenario = Scenario::parse(&plan(&scenario)?)?;
-            let report = des::run(&scenario)?;
+            let configs = plc.as_ref().map(|path| -> Result<Vec<crate::softplc::Config>> {
+                serde_json::from_slice(&fs::read(path)?).with_context(|| format!("read DES controllers from {}", path.display()))
+            }).transpose()?;
+            let report = match &configs {
+                Some(configs) => {
+                    let plant = physical.as_deref().map(Project::load).transpose()?;
+                    let workers = workers
+                        .or_else(|| std::thread::available_parallelism().ok())
+                        .unwrap_or(std::num::NonZeroUsize::MIN);
+                    crate::softplc::configure_batch_workers(
+                        configs, workers.get().min(scenario.trials as usize), go_max_procs,
+                    )?;
+                    des::run_with_plc(&scenario, configs, plant, workers, reverse_replications, |count| {
+                        if progress && (count == scenario.trials || (count != 0 && count.is_multiple_of(10))) {
+                            eprintln!("{count}/{}", scenario.trials);
+                        }
+                        Ok(())
+                    })?
+                }
+                None => des::run(&scenario)?,
+            };
             let files = report.files()?;
             fs::create_dir(&output).with_context(|| format!("create {}", output.display()))?;
             write_new(&output.join("passport.json"), &files.passport)?;
             write_new(&output.join("summary.json"), &files.summary)?;
             write_new(&output.join("events.csv"), &files.events)?;
+            if let Some(physical) = &report.physical {
+                write_new(&output.join("physical.json"), &serde_json::to_string_pretty(physical)?)?;
+            }
             println!(
                 "{}: {} good, {} scrap",
                 report.run_id, report.summary.good, report.summary.scrap
+            );
+            let failed = report.controller_error_trials();
+            anyhow::ensure!(
+                failed == 0,
+                "embedded controller errors in {failed} DES replications; see passport.json"
             );
         }
         DesCommands::ExportAssignment {

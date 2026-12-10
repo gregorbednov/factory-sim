@@ -1,18 +1,20 @@
 { lib, rustPlatform, makeWrapper, makeDesktopItem, copyDesktopItems, pkg-config,
   vulkan-loader, libglvnd, wayland, dbus, libxkbcommon, libx11, libxcursor,
-  libxi, libxrandr, libxcb, zenity, xdg-utils, nautilusAdapter ? null, headless ? false }:
+  libxi, libxrandr, libxcb, zenity, xdg-utils, python3, nautilusAdapter ? null, headless ? false }:
 
 rustPlatform.buildRustPackage {
   pname = "factory-sim";
   version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./docs/benchmarks/reference-round-trip-convergence.json ./build.rs ./adapters/nautilus/REVISION ./adapters/gazebo/worker.py ./adapters/gazebo/workcell.py ./adapters/robotics/kinematics.py ./adapters/robotics/ruckig_controller.py ./adapters/fmi/worker.py ./src ./examples ./equipment/native-catalog.json (lib.fileset.difference ./equipment/industrial ./equipment/industrial/kuka-kr6r900sixx-1.0.0.equipment.factory) ./equipment/experimental ./packaging/factory-sim.svg ./packaging/application-x-factory.xml ];
+    fileset = lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./crates ./docs/benchmarks/reference-round-trip-convergence.json ./build.rs ./adapters/nautilus/REVISION ./adapters/gazebo/worker.py ./adapters/gazebo/workcell.py ./adapters/robotics/kinematics.py ./adapters/robotics/ruckig_controller.py ./adapters/fmi/worker.py ./src ./examples ./equipment/native-catalog.json (lib.fileset.difference ./equipment/industrial ./equipment/industrial/kuka-kr6r900sixx-1.0.0.equipment.factory) ./equipment/experimental ./packaging/factory-sim.svg ./packaging/application-x-factory.xml
+      (if nautilusAdapter != null then ./packaging/test-nautilus.py else lib.fileset.empty)
+    ];
   };
   cargoLock.lockFile = ./Cargo.lock;
   env.FACTORY_SIM_NIX_PACKAGE = "1";
   buildNoDefaultFeatures = headless;
-  buildFeatures = lib.optional (!headless) "desktop-package" ++ lib.optional (nautilusAdapter != null) "plc-nautilus";
+  buildFeatures = lib.optional (!headless) "equipment-wasm" ++ lib.optional (nautilusAdapter != null) "plc-nautilus";
   cargoBuildFlags = [ "--bin" "factory-sim" ];
   cargoTestFlags = [ "--bin" "factory-sim" ];
 
@@ -43,6 +45,14 @@ rustPlatform.buildRustPackage {
         vulkan-loader libglvnd wayland dbus libxkbcommon libx11 libxcursor libxi libxrandr libxcb
       ]}:/run/opengl-driver/lib" \
       --suffix PATH : "${lib.makeBinPath [ zenity xdg-utils ]}"
+  '';
+
+  doInstallCheck = nautilusAdapter != null;
+  installCheckPhase = lib.optionalString (nautilusAdapter != null) ''
+    runHook preInstallCheck
+    ${python3.interpreter} packaging/test-nautilus.py \
+      "$out/bin/factory-sim" "$out/share/factory-sim" --license-dir licenses
+    runHook postInstallCheck
   '';
 
   meta = {

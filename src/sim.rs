@@ -24,8 +24,9 @@ pub use transfers::{
     TransferTrace, material_port_positions,
 };
 
+use indexmap::IndexMap;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
 };
 
@@ -64,12 +65,23 @@ pub enum Quality {
     Stale,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum SignalSource {
+    Stored,
+    Running,
+    Time,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct TagState {
     #[serde(flatten)]
     pub tag: Tag,
     pub value: Value,
     pub quality: Quality,
+    #[serde(skip)]
+    source: SignalSource,
+    #[serde(skip)]
+    fault: Option<SignalFault>,
     #[serde(skip)]
     actuator_override: Option<Value>,
     #[cfg(any(feature = "studio", feature = "web"))]
@@ -102,12 +114,26 @@ pub struct ParcelPose {
     pub liquid: Option<filling::Contents>,
 }
 
+#[cfg(feature = "studio")]
+#[derive(Clone, Debug)]
+pub struct ControllerInspection {
+    pub id: String,
+    pub sampled_at: u64,
+    pub result: Result<Option<factory_controller::ControllerVariables>, String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Snapshot {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub robots: BTreeMap<String, crate::project::stand_robot::ArmState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub controller_error: Option<String>,
+    #[cfg(feature = "studio")]
+    #[serde(skip)]
+    pub controller_scans: BTreeMap<String, crate::softplc::ScanFrame>,
+    #[cfg(feature = "studio")]
+    #[serde(skip)]
+    pub controller_inspection: Option<Arc<ControllerInspection>>,
     pub project: String,
     pub running: bool,
     pub tick: u64,
@@ -197,12 +223,17 @@ pub struct Simulation {
     #[cfg(not(target_arch = "wasm32"))]
     pub commissioning_times: Option<[std::time::Duration; 2]>,
     controllers: Option<crate::softplc::Controllers>,
+    #[cfg(feature = "studio")]
+    pub(crate) monitor_controller_scans: bool,
+    #[cfg(feature = "studio")]
+    controller_inspection: Option<Arc<ControllerInspection>>,
     controller_error: Option<String>,
     replay_initial_faults: Option<BTreeMap<String, SignalFault>>,
     pub project: Project,
     pub running: bool,
     pub tick: u64,
-    tags: BTreeMap<String, TagState>,
+    tags: IndexMap<String, TagState>,
+    actuator_faults: BTreeSet<usize>,
     pub drivers: BTreeMap<String, String>,
     world: Box<dyn ScenePhysics>,
     belts: BTreeMap<String, Belt>,
@@ -241,7 +272,8 @@ impl Simulation {
     fn with_world(project: Project, world: Box<dyn ScenePhysics>) -> Result<Self> {
         project.validate()?;
         let mut initial = BTreeMap::new();
-        let mut tags = BTreeMap::new();
+        let mut tags = IndexMap::new();
+        let mut actuator_faults = BTreeSet::new();
         for (id, tag) in project.tags() {
             let value = tag.check(
                 project
@@ -251,12 +283,23 @@ impl Simulation {
                     .unwrap_or(tag.default),
             )?;
             initial.insert(id.clone(), value);
+            let source = match id.as_str() {
+                "sim.running" => SignalSource::Running,
+                "sim.time" => SignalSource::Time,
+                _ => SignalSource::Stored,
+            };
+            let fault = project.signal_faults.get(&id).copied();
+            if fault.is_some() && tag.direction == Direction::Actuator {
+                actuator_faults.insert(tags.len());
+            }
             tags.insert(
                 id,
                 TagState {
                     tag,
                     value,
                     quality: Quality::Good,
+                    source,
+                    fault,
                     actuator_override: None,
                     #[cfg(any(feature = "studio", feature = "web"))]
                     physical_reading: None,
@@ -325,6 +368,10 @@ impl Simulation {
             #[cfg(not(target_arch = "wasm32"))]
             commissioning_times: None,
             controllers: None,
+            #[cfg(feature = "studio")]
+            monitor_controller_scans: false,
+            #[cfg(feature = "studio")]
+            controller_inspection: None,
             controller_error: None,
             replay_initial_faults: project
                 .replay
@@ -347,6 +394,7 @@ impl Simulation {
             route_observation: None,
             assigned_handoff: None,
             tags,
+            actuator_faults,
             drivers: BTreeMap::new(),
             world,
             belts: BTreeMap::new(),
@@ -578,17 +626,20 @@ impl Simulation {
     }
 
     pub fn set_signal_fault(&mut self, id: &str, fault: Option<SignalFault>) -> Result<()> {
-        let state = self
-            .tags
-            .get_mut(id)
-            .with_context(|| format!("unknown tag {id}"))?;
+        let index = self.signal_slot(id).with_context(|| format!("unknown tag {id}"))?;
+        let state = &mut self.tags[index];
         if let Some(fault) = fault {
             fault.validate(&state.tag)?;
             self.project.signal_faults.insert(id.to_owned(), fault);
+            if state.tag.direction == Direction::Actuator {
+                self.actuator_faults.insert(index);
+            }
         } else {
             self.project.signal_faults.remove(id);
+            self.actuator_faults.remove(&index);
             state.actuator_override = None;
         }
+        state.fault = fault;
         Ok(())
     }
 
@@ -603,19 +654,19 @@ impl Simulation {
     }
 
     fn refresh_actuator_overrides(&mut self) {
-        for (id, fault) in &self.project.signal_faults {
-            let state = self.tags.get_mut(id).expect("validated signal fault tag");
-            if state.tag.direction == Direction::Actuator {
-                state.actuator_override = Some(fault.apply(&state.tag, state.value, self.tick));
-            }
+        for &index in &self.actuator_faults {
+            let state = &mut self.tags[index];
+            state.actuator_override = state.fault.map(|fault| fault.apply(&state.tag, state.value, self.tick));
         }
     }
 
-    fn checked_command(&self, id: &str, value: Value) -> Result<Value> {
-        let state = self
-            .tags
-            .get(id)
-            .with_context(|| format!("unknown tag {id}"))?;
+    pub(crate) fn checked_command(&self, id: &str, value: Value) -> Result<Value> {
+        let index = self.signal_slot(id).with_context(|| format!("unknown tag {id}"))?;
+        self.checked_command_at(index, value)
+    }
+
+    pub(crate) fn checked_command_at(&self, index: usize, value: Value) -> Result<Value> {
+        let (id, state) = self.tags.get_index(index).context("unknown actuator slot")?;
         ensure!(
             state.tag.direction == Direction::Actuator,
             "{id} is read only"
@@ -648,21 +699,23 @@ impl Simulation {
     }
 
     pub fn command_batch(&mut self, values: Vec<(String, Value)>) -> Result<()> {
-        for (tag, _) in &values {
-            self.check_external_owner(tag)?
-        }
-        self.commit_controller_outputs(values)
+        let mut commands = values.into_iter().map(|(tag, value)| {
+            self.check_external_owner(&tag)?;
+            let slot = self.signal_slot(&tag).with_context(|| format!("unknown tag {tag}"))?;
+            Ok((slot, value))
+        }).collect::<Result<Vec<_>>>()?;
+        self.commit_controller_outputs_at(&mut commands)
     }
 
-    pub(crate) fn commit_controller_outputs(
+    pub(crate) fn commit_controller_outputs_at(
         &mut self,
-        mut values: Vec<(String, Value)>,
+        values: &mut [(usize, Value)],
     ) -> Result<()> {
-        for (id, value) in &mut values {
-            *value = self.checked_command(id, *value)?;
+        for (slot, value) in &mut *values {
+            *value = self.checked_command_at(*slot, *value)?;
         }
-        for (id, value) in values {
-            let state = self.tags.get_mut(&id).unwrap();
+        for &(slot, value) in values.iter() {
+            let state = &mut self.tags[slot];
             state.value = value;
             state.quality = Quality::Good;
         }
@@ -692,42 +745,70 @@ impl Simulation {
         if let Some(faults) = &self.replay_initial_faults {
             project.signal_faults.clone_from(faults);
         }
-        *self = Self::with_world(project, self.world.fresh())?;
-        self.drivers = drivers;
+        let mut fresh = Self::with_world(project, self.world.fresh())?;
+        #[cfg(feature = "studio")]
+        {
+            fresh.monitor_controller_scans = self.monitor_controller_scans;
+        }
+        fresh.drivers = drivers;
+        *self = fresh;
         for id in stale {
             self.stale(&id, false);
         }
         Ok(())
     }
 
+    pub(crate) fn signal_slot(&self, tag: &str) -> Option<usize> {
+        self.tags.get_index_of(tag)
+    }
+
     pub fn signal(&self, tag: &str) -> Result<Value> {
-        self.effective_signal(tag, self.running)
+        let slot = self.signal_slot(tag).with_context(|| format!("unknown signal {tag}"))?;
+        self.effective_signal_at(slot, self.running)
     }
 
-    pub(crate) fn controller_input(&self, tag: &str) -> Result<Value> {
+    pub(crate) fn signal_at(&self, slot: usize) -> Result<Value> {
+        self.effective_signal_at(slot, self.running)
+    }
+
+    pub(crate) fn controller_input_at(&self, slot: usize) -> Result<Value> {
         // A single requested step and a continuously paced tick have identical PLC inputs.
-        self.effective_signal(tag, true)
+        self.effective_signal_at(slot, true)
     }
 
-    fn effective_signal(&self, tag: &str, running: bool) -> Result<Value> {
-        let state = self
-            .tags
-            .get(tag)
-            .with_context(|| format!("unknown signal {tag}"))?;
-        let raw = match tag {
-            "sim.running" => Value::Bool(running),
-            "sim.time" => Value::Float((self.tick as f64 / f64::from(HZ)) as f32),
-            _ => state.value,
+    fn effective_signal_at(&self, slot: usize, running: bool) -> Result<Value> {
+        let (_, state) = self.tags.get_index(slot).context("unknown signal slot")?;
+        let raw = match state.source {
+            SignalSource::Running => Value::Bool(running),
+            SignalSource::Time => Value::Float((self.tick as f64 / f64::from(HZ)) as f32),
+            SignalSource::Stored => state.value,
         };
-        Ok(self
-            .project
-            .signal_faults
-            .get(tag)
-            .map_or(raw, |f| f.apply(&state.tag, raw, self.tick)))
+        Ok(state.fault.map_or(raw, |f| f.apply(&state.tag, raw, self.tick)))
+    }
+
+    #[cfg(feature = "studio")]
+    pub(crate) fn inspect_controller(&mut self, id: String) {
+        let result = self.controllers.as_ref().map_or(Ok(None), |manager| manager.inspect_controller(&id))
+            .map_err(|error| format!("{error:#}"));
+        self.controller_inspection = Some(Arc::new(ControllerInspection { id, sampled_at: self.tick, result }));
     }
 
     pub fn disabled_controllers(&self) -> Vec<crate::softplc::DisabledController> {
         self.controllers.iter().flat_map(|c| c.disabled_controllers()).cloned().collect()
+    }
+
+    pub(crate) fn use_controller_programs(
+        &mut self,
+        programs: &crate::softplc::ControllerPrograms,
+    ) -> Result<()> {
+        if self.project.controllers.iter().any(|config| config.active) {
+            let seed = crate::project::replay::ControllerSeed::for_scene(&self.project)
+                .resolve(self.project.production.seed);
+            let mut controllers = programs.instantiate(seed)?;
+            controllers.bind(self)?;
+            self.controllers = Some(controllers);
+        }
+        Ok(())
     }
 
     pub fn prepare_controllers(&mut self) -> Result<()> {
@@ -735,10 +816,15 @@ impl Simulation {
             anyhow::bail!("{error}");
         }
         if self.controllers.is_none() && self.project.controllers.iter().any(|c| c.active) {
-            self.controllers = Some(crate::softplc::Controllers::create(
+            let registry = crate::softplc::Registry::builtin()?;
+            let programs = crate::softplc::ControllerPrograms::prepare_for_scene(
                 &self.project.controllers,
-                &crate::softplc::Registry::builtin()?,
-            )?);
+                &registry,
+                HZ,
+                &self.project,
+                "",
+            )?;
+            self.use_controller_programs(&programs)?;
         }
         Ok(())
     }
@@ -1224,6 +1310,7 @@ impl Simulation {
                         Value::Float(value) => f64::from(value),
                         Value::Bool(value) => f64::from(u8::from(value)),
                         Value::Int(value) => f64::from(value),
+                        Value::Extended(_) => unreachable!("physical water port"),
                     })
             },
             |id| self.heated_tanks[id].storage(),
@@ -1519,7 +1606,7 @@ impl Simulation {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let mut tags = self.tags.clone();
+        let mut tags: BTreeMap<_, _> = self.tags.iter().map(|(id, state)| (id.clone(), state.clone())).collect();
         tags.get_mut("sim.running").unwrap().value = Value::Bool(self.running);
         let elapsed_seconds = self.tick as f64 / HZ as f64;
         tags.get_mut("sim.time").unwrap().value = Value::Float(elapsed_seconds as f32);
@@ -1557,6 +1644,11 @@ impl Simulation {
                 })
                 .collect(),
             controller_error: self.controller_error.clone(),
+            #[cfg(feature = "studio")]
+            controller_inspection: self.controller_inspection.clone(),
+            #[cfg(feature = "studio")]
+            controller_scans: self.controllers.as_ref().map_or_else(BTreeMap::new,
+                crate::softplc::Controllers::last_scans),
             drivers: self.drivers.clone(),
             #[cfg(any(feature = "studio", feature = "web"))]
             water_outlet_volume_l: self.water_outlet_volume_l.clone(),
@@ -1593,18 +1685,18 @@ fn tag_id(part: &str, role: &str) -> String {
     format!("{part}.{role}")
 }
 
-fn flag(tags: &BTreeMap<String, TagState>, id: &str, role: &str) -> bool {
+fn flag(tags: &IndexMap<String, TagState>, id: &str, role: &str) -> bool {
     matches!(tags[&tag_id(id, role)].actuator_signal(), Value::Bool(true))
 }
 
-fn number(tags: &BTreeMap<String, TagState>, id: &str, role: &str) -> f32 {
+fn number(tags: &IndexMap<String, TagState>, id: &str, role: &str) -> f32 {
     match tags[&tag_id(id, role)].actuator_signal() {
         Value::Float(value) => value,
         _ => unreachable!("float tag"),
     }
 }
 
-fn count(tags: &BTreeMap<String, TagState>, id: &str) -> i32 {
+fn count(tags: &IndexMap<String, TagState>, id: &str) -> i32 {
     match tags[&tag_id(id, "count")].value {
         Value::Int(value) => value,
         _ => unreachable!("count tag"),
@@ -1794,10 +1886,22 @@ mod tests {
             simulation.reset()?;
             let snapshot = simulation.snapshot();
             assert_eq!(snapshot.tick, 0);
-            assert_eq!(number(&snapshot.tags, "tank", "temperature_c"), 20.0);
-            assert_eq!(number(&snapshot.tags, "tank", "heater_pct"), 0.0);
-            assert_eq!(number(&snapshot.tags, "tank", "heater_actual_w"), 0.0);
-            assert!(!flag(&snapshot.tags, "tank", "mixer_on"));
+            assert_eq!(
+                snapshot.tags["tank.temperature_c"].actuator_signal(),
+                Value::Float(20.0)
+            );
+            assert_eq!(
+                snapshot.tags["tank.heater_pct"].actuator_signal(),
+                Value::Float(0.0)
+            );
+            assert_eq!(
+                snapshot.tags["tank.heater_actual_w"].actuator_signal(),
+                Value::Float(0.0)
+            );
+            assert_eq!(
+                snapshot.tags["tank.mixer_on"].actuator_signal(),
+                Value::Bool(false)
+            );
         }
         Ok(())
     }
@@ -2044,7 +2148,9 @@ mod tests {
         simulation.step();
         let snapshot = simulation.snapshot();
         let supplied = snapshot.water_outlet_volume_l[&("pump".to_owned(), 0)];
-        let rate = number(&snapshot.tags, "pump", "flow_l_s");
+        let Value::Float(rate) = snapshot.tags["pump.flow_l_s"].actuator_signal() else {
+            panic!("pump flow tag must be a float");
+        };
         assert!(supplied > 0.0);
         assert!((supplied * f64::from(HZ) - f64::from(rate)).abs() < 1e-8);
         simulation.refresh_water_sensors();
@@ -2052,6 +2158,55 @@ mod tests {
             simulation.snapshot().water_outlet_volume_l,
             snapshot.water_outlet_volume_l
         );
+        Ok(())
+    }
+
+    #[test]
+    fn coupled_tank_hydraulics_and_temperature_converge() -> Result<()> {
+        fn final_state(frequency: u32) -> Result<[f64; 2]> {
+            let mut project = tank_project()?;
+            let PartKind::HeatedTank(tank) = &mut project.parts[0].kind else {
+                unreachable!("tank regression fixture");
+            };
+            tank.volume_l = 4.0;
+            tank.initial_volume_l = Some(1.6);
+            let mut sim = Simulation::new(project)?;
+            sim.command("pump.target_l_s", Value::Float(0.14))?;
+            sim.command("tank.mixer_on", Value::Bool(true))?;
+            sim.command("tank.heater_pct", Value::Float(60.0))?;
+
+            let mut sensors = Vec::new();
+            let dt = 1.0 / f64::from(frequency);
+            for tick in 0..12 * frequency {
+                if tick == 5 * frequency {
+                    sim.command("valve.opening_pct", Value::Float(75.0))?;
+                }
+                sensors.clear();
+                sim.step_heated_tanks(dt, &mut sensors);
+            }
+            let storage = sim.heated_tanks["tank"].storage();
+            assert!((0.0..4.0).contains(&storage.volume_l));
+            Ok([storage.volume_l, storage.temperature_c])
+        }
+
+        let reference = final_state(16 * HZ)?;
+        let mut previous = [f64::INFINITY; 2];
+        for hz in [HZ / 4, HZ / 2, HZ, 2 * HZ, 4 * HZ] {
+            let state = final_state(hz)?;
+            let error = [
+                (state[0] - reference[0]).abs(),
+                (state[1] - reference[1]).abs(),
+            ];
+            println!("{hz} Hz | {state:?} | {error:?}");
+            for i in 0..error.len() {
+                assert!(error[i] < previous[i], "{hz} Hz: {error:?} vs {previous:?}");
+            }
+            if hz == HZ {
+                assert!(error[0] < 0.001, "120 Hz volume error, L: {}", error[0]);
+                assert!(error[1] < 0.002, "120 Hz temperature error, °C: {}", error[1]);
+            }
+            previous = error;
+        }
         Ok(())
     }
 

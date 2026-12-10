@@ -103,6 +103,8 @@ pub struct Project {
     #[serde(default)]
     pub initial_commands: BTreeMap<String, Value>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub controller_tags: BTreeMap<String, ControllerTag>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub signal_faults: BTreeMap<String, signal_fault::SignalFault>,
     #[serde(default, skip_serializing_if = "InstructorView::is_default")]
     pub instructor_view: InstructorView,
@@ -700,28 +702,7 @@ impl PartKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Value {
-    Bool(bool),
-    Int(i32),
-    Float(f32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Direction {
-    Sensor,
-    Actuator,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ValueType {
-    Bool,
-    Float,
-    Int,
-}
+pub use factory_controller::{Direction, Value, ValueType};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Tag {
@@ -732,6 +713,23 @@ pub struct Tag {
     pub default: Value,
     pub range: Option<[f32; 2]>,
     pub description: tag_description::TagDescription,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ControllerTag {
+    pub direction: Direction,
+    pub default: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+impl ControllerTag {
+    pub fn valid_name(name: &str) -> bool {
+        valid_id(name)
+    }
 }
 
 impl Tag {
@@ -742,6 +740,9 @@ impl Tag {
                 self.range.map_or(value, |[lo, hi]| value.clamp(lo, hi)),
             )),
             (ValueType::Float, Value::Int(value)) => self.check(Value::Float(value as f32)),
+            (_, Value::Extended(_)) if value.kind() == self.value_type && value.is_finite() => {
+                Ok(value)
+            }
             _ => bail!("tag {} expects {:?}", self.id, self.value_type),
         }
     }
@@ -918,6 +919,7 @@ impl Project {
             active_operations: BTreeMap::new(),
             tag_names: Default::default(),
             initial_commands: Default::default(),
+            controller_tags: Default::default(),
             signal_faults: Default::default(),
             instructor_view: Default::default(),
             library_allowlist: None,
@@ -1026,7 +1028,8 @@ impl Project {
     }
 
     pub fn part_id_reserved(&self, id: &str) -> bool {
-        self.robots.contains_key(id)
+        (id == "plc" && !self.controller_tags.is_empty())
+            || self.robots.contains_key(id)
             || self.parts.iter().any(|part| part.id == id)
             || self.production_model.as_ref().is_some_and(|model| {
                 model
@@ -1271,7 +1274,7 @@ impl Project {
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
-    fn remove_tag_configuration(&mut self, removed: impl Fn(&str) -> bool) -> Vec<String> {
+    pub(crate) fn remove_tag_configuration(&mut self, removed: impl Fn(&str) -> bool) -> Vec<String> {
         if let Some(replay) = &mut self.replay {
             replay.remove_events(&removed);
         }
@@ -1524,17 +1527,37 @@ impl Project {
     }
 
     pub fn tags(&self) -> BTreeMap<String, Tag> {
-        self.tags_for_parts(&self.parts)
+        self.tags_with_controller_tags(&self.controller_tags)
+    }
+
+    pub(crate) fn tags_with_controller_tags(
+        &self,
+        controller_tags: &BTreeMap<String, ControllerTag>,
+    ) -> BTreeMap<String, Tag> {
+        let mut tags = self.tags_for_parts(&self.parts);
+        for (name, signal) in controller_tags {
+            let id = format!("plc.{name}");
+            tags.entry(id.clone()).or_insert_with(|| Tag {
+                name: self.tag_names.get(&id).cloned().unwrap_or_else(|| name.clone()),
+                id,
+                direction: signal.direction,
+                value_type: signal.default.kind(),
+                default: signal.default,
+                range: None,
+                description: tag_description::TagDescription {
+                    en: "Project-defined controller signal.",
+                    ru: "Сигнал контроллера, заданный в проекте.",
+                },
+                unit: signal.unit.clone(),
+            });
+        }
+        tags
     }
 
     fn tags_for_parts(&self, parts: &[Part]) -> BTreeMap<String, Tag> {
         let mut result = BTreeMap::new();
-        let mut add = |id: &str, name: &str, direction, default, range, description| {
-            let value_type = match default {
-                Value::Bool(_) => ValueType::Bool,
-                Value::Int(_) => ValueType::Int,
-                Value::Float(_) => ValueType::Float,
-            };
+        let mut add = |id: &str, name: &str, direction, default: Value, range, description| {
+            let value_type = default.kind();
             result.insert(
                 id.to_owned(),
                 Tag {
@@ -1549,6 +1572,7 @@ impl Project {
                     default,
                     range,
                     description,
+                    unit: None,
                 },
             );
         };
@@ -2667,6 +2691,17 @@ impl Project {
                 pipe.to
             );
         }
+        ensure!(
+            self.controller_tags.is_empty() || self.parts.iter().all(|part| part.id != "plc"),
+            "part id plc conflicts with the controller tag namespace"
+        );
+        for (name, signal) in &self.controller_tags {
+            ensure!(ControllerTag::valid_name(name), "invalid controller tag {name}");
+            ensure!(
+                signal.default.is_finite() && signal.unit.as_ref().is_none_or(|unit| !unit.trim().is_empty()),
+                "invalid default value or unit for controller tag {name}"
+            );
+        }
         let tags = self.tags();
         crate::softplc::validate(&self.controllers, &tags)?;
         if let Some(replay) = &self.replay {
@@ -2741,6 +2776,11 @@ impl Project {
                 let tag = tags
                     .get(id)
                     .with_context(|| format!("{}: unknown tag {id}", driver.id))?;
+                ensure!(
+                    !tag.value_type.is_extended(),
+                    "{}: driver does not support the type of {id}",
+                    driver.id
+                );
                 ensure!(mapped.insert(id), "{}: duplicate tag {id}", driver.id);
                 if driver.enabled && tag.direction == Direction::Actuator {
                     ensure!(

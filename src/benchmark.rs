@@ -90,6 +90,7 @@ pub fn plc(path: &Path, ticks: u64) -> Result<()> {
         &crate::softplc::Registry::builtin()?,
     )?;
     let mut sim = Simulation::new(project)?;
+    controllers.bind(&sim)?;
     let started = Instant::now();
     for tick in 1..=ticks {
         sim.tick = tick;

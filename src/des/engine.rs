@@ -10,7 +10,8 @@ use rand_chacha::ChaCha8Rng;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{Compiled, MAX_TIME, Order, Scenario, Supply, VERSION};
+use super::{Compiled, MAX_TIME, Order, Scenario, Supply, VERSION, plc};
+use crate::softplc::DisabledController;
 
 #[derive(Serialize)]
 pub struct Report<'a> {
@@ -20,6 +21,14 @@ pub struct Report<'a> {
     pub scenario: &'a Scenario,
     pub summary: Summary,
     pub events: Vec<Event>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plc: Option<plc::Evidence<'a>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    backend_artifact_sha256: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physical: Option<crate::sim::Snapshot>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trial_traces: Vec<TrialTrace>,
 }
 
 #[derive(Serialize)]
@@ -30,14 +39,31 @@ pub struct RunFiles {
 }
 
 impl Report<'_> {
+    pub fn controller_error_trials(&self) -> usize {
+        self.summary.monte_carlo.as_ref().map_or_else(
+            || usize::from(self.plc.as_ref().is_some_and(|plc| !plc.disabled.is_empty())),
+            |stats| stats.controller_error_trials,
+        )
+    }
+
     pub fn files(&self) -> Result<RunFiles> {
-        let passport = serde_json::to_string_pretty(&serde_json::json!({
+        let mut passport = serde_json::json!({
             "version": self.version,
             "engine_version": self.engine_version,
             "run_id": self.run_id,
             "time_unit": "ms",
             "scenario": self.scenario,
-        }))?;
+        });
+        if let Some(plc) = &self.plc {
+            passport["plc"] = serde_json::to_value(plc)?;
+        }
+        if !self.backend_artifact_sha256.is_empty() {
+            passport["backend_artifact_sha256"] = serde_json::to_value(&self.backend_artifact_sha256)?;
+        }
+        if !self.trial_traces.is_empty() {
+            passport["trial_traces"] = serde_json::to_value(&self.trial_traces)?;
+        }
+        let passport = serde_json::to_string_pretty(&passport)?;
         let summary = serde_json::to_string_pretty(&serde_json::json!({
             "run_id": self.run_id,
             "summary": self.summary,
@@ -229,6 +255,7 @@ struct Engine<'a> {
     waiting: Vec<BTreeSet<(usize, usize)>>,
     unbuffered: BTreeSet<(usize, usize)>,
     queue: BinaryHeap<Reverse<(u64, Scheduled)>>,
+    plc: Option<plc::Control>,
     events: Vec<Event>,
     summary: Summary,
     now: u64,
@@ -239,6 +266,8 @@ struct Engine<'a> {
 #[derive(Default, Serialize)]
 pub struct TrialStats {
     pub trials: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub controller_error_trials: usize,
     pub good_min: usize,
     pub good_max: usize,
     pub good_mean: f64,
@@ -253,42 +282,90 @@ pub fn run(scenario: &Scenario) -> Result<Report<'_>> {
     run_series(scenario, |_| Ok(()))
 }
 
+#[derive(Serialize)]
+struct TrialTrace {
+    seed: u64,
+    sha256: String,
+    events_sha256: String,
+    io_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    physical_trace_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    disabled_controllers: Vec<DisabledController>,
+}
+
+struct TrialOutcome {
+    summary: Summary,
+    trace: Option<TrialTrace>,
+}
+
+impl Report<'_> {
+    fn trace(&self) -> Result<TrialTrace> {
+        let plc = self.plc.as_ref().context("missing PLC trace")?;
+        let trace = serde_json::to_vec(&(&self.summary, &self.events, plc, &self.physical))?;
+        Ok(TrialTrace {
+            seed: self.scenario.seed,
+            sha256: format!("{:x}", Sha256::digest(trace)),
+            events_sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(&self.events)?)),
+            io_sha256: plc.io_sha256.clone(),
+            physical_trace_sha256: plc.physical_trace_sha256.clone(),
+            disabled_controllers: plc.disabled.clone(),
+        })
+    }
+}
+
 // The journal and individual equipment metrics always refer to the base seed.
-// Keep just that journal while accumulating outcomes for independent trials.
 pub fn run_series(
     scenario: &Scenario,
-    mut progress: impl FnMut(u32) -> Result<()>,
+    progress: impl FnMut(u32) -> Result<()>,
 ) -> Result<Report<'_>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let workers = std::thread::available_parallelism().map_or(1, |count| count.get());
+    #[cfg(target_arch = "wasm32")]
+    let workers = 1;
+    run_prepared_series(scenario, progress, workers, false, || run_once(scenario), |replica, _| {
+        Ok(TrialOutcome { summary: run_once(replica)?.summary, trace: None })
+    })
+}
+
+fn run_prepared_series<'a>(
+    scenario: &'a Scenario,
+    mut progress: impl FnMut(u32) -> Result<()>,
+    workers: usize,
+    reverse: bool,
+    first: impl FnOnce() -> Result<Report<'a>>,
+    run: impl Fn(&Scenario, u32) -> Result<TrialOutcome> + Sync,
+) -> Result<Report<'a>> {
     scenario.validate_plan()?;
     progress(0)?;
 
     #[cfg(not(target_arch = "wasm32"))]
-    if scenario.trials > 1 {
-        let workers = std::thread::available_parallelism().map_or(1, |count| count.get());
-        if workers > 1 {
-            return run_parallel_series(scenario, progress, workers);
-        }
+    if scenario.trials > 1 && workers > 1 {
+        return run_parallel_series(scenario, progress, workers, reverse, first, &run);
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = workers;
 
     let mut replica = None;
-    let trials = (1..scenario.trials).map(|index| {
-        run_replica(
-            replica.get_or_insert_with(|| scenario.clone()),
-            scenario.seed,
-            index,
-        )
+    let trials = (1..scenario.trials).map(|position| {
+        let index = trial_index(scenario.trials, position, reverse);
+        run_replica(replica.get_or_insert_with(|| scenario.clone()), scenario.seed, index, &run)
     });
-    collect_series(scenario, progress, trials)
+    collect_series(first()?, progress, trials, reverse)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn run_parallel_series(
-    scenario: &Scenario,
+fn run_parallel_series<'a>(
+    scenario: &'a Scenario,
     progress: impl FnMut(u32) -> Result<()>,
     workers: usize,
-) -> Result<Report<'_>> {
+    reverse: bool,
+    first: impl FnOnce() -> Result<Report<'a>>,
+    run: &(impl Fn(&Scenario, u32) -> Result<TrialOutcome> + Sync),
+) -> Result<Report<'a>> {
     use std::{sync::mpsc::sync_channel, thread};
 
+    let first = first()?;
     let workers = workers.min((scenario.trials - 1) as usize) as u32;
     thread::scope(|scope| {
         let mut results = Vec::with_capacity(workers as usize);
@@ -297,8 +374,9 @@ fn run_parallel_series(
             results.push(receive);
             thread::Builder::new().spawn_scoped(scope, move || {
                 let mut replica = scenario.clone();
-                for index in ((1 + lane)..scenario.trials).step_by(workers as usize) {
-                    let outcome = run_replica(&mut replica, scenario.seed, index);
+                for position in ((1 + lane)..scenario.trials).step_by(workers as usize) {
+                    let index = trial_index(scenario.trials, position, reverse);
+                    let outcome = run_replica(&mut replica, scenario.seed, index, run);
                     let failed = outcome.is_err();
                     if send.send(outcome).is_err() || failed {
                         break;
@@ -307,29 +385,41 @@ fn run_parallel_series(
             })?;
         }
 
-        // Consume results in seed order so the floating-point totals and progress
-        // match the serial run. Dropping the receivers also stops the workers on
-        // error or cancellation, after any trial already in flight.
-        let trials = (1..scenario.trials).map(|index| {
-            results[((index - 1) % workers) as usize]
+        // Consume results in scheduling order. The summary is folded in seed order.
+        let trials = (1..scenario.trials).map(|position| {
+            results[((position - 1) % workers) as usize]
                 .recv()
                 .context("DES trial worker stopped")?
         });
-        collect_series(scenario, progress, trials)
+        collect_series(first, progress, trials, reverse)
     })
 }
 
-fn run_replica(replica: &mut Scenario, seed: u64, index: u32) -> Result<Summary> {
+fn trial_index(trials: u32, position: u32, reverse: bool) -> u32 {
+    if reverse { trials - position } else { position }
+}
+
+fn run_replica(
+    replica: &mut Scenario,
+    seed: u64,
+    index: u32,
+    run: &impl Fn(&Scenario, u32) -> Result<TrialOutcome>,
+) -> Result<TrialOutcome> {
     replica.seed = seed.wrapping_add(u64::from(index));
-    Ok(run_once(replica)?.summary)
+    run(replica, index)
+        .with_context(|| format!("DES trial {} (seed {})", index + 1, replica.seed))
 }
 
 fn collect_series<'a>(
-    scenario: &'a Scenario,
+    mut first: Report<'a>,
     mut progress: impl FnMut(u32) -> Result<()>,
-    trials: impl Iterator<Item = Result<Summary>>,
+    trials: impl Iterator<Item = Result<TrialOutcome>>,
+    reverse: bool,
 ) -> Result<Report<'a>> {
-    let mut first = run_once(scenario)?;
+    let scenario = first.scenario;
+    if first.plc.is_some() && scenario.trials > 1 {
+        first.trial_traces.push(first.trace()?);
+    }
     if scenario.trials == 1 && scenario.target_good.is_none() && scenario.portfolio.is_none() {
         progress(1)?;
         return Ok(first);
@@ -341,30 +431,51 @@ fn collect_series<'a>(
         ..Default::default()
     };
     let mut times = Vec::with_capacity(scenario.trials as usize);
-    let mut record = |s: &Summary| {
-        let good = s
-            .planned_output
-            .as_ref()
-            .map_or(s.good, |output| output.good as usize);
+    let measure = |s: &Summary| {
+        let good = s.planned_output.as_ref().map_or(s.good, |output| output.good as usize);
         let good = s.portfolio_good.map_or(good, |n| n as usize);
+        let hit = if let Some(portfolio) = &scenario.portfolio {
+            portfolio.success(&s.orders_on_time)
+        } else {
+            scenario.target_good.is_some_and(|target| good as u64 >= u64::from(target))
+        };
+        (good, s.scrap, s.nodes.values().map(|n| n.failures).sum::<usize>(), s.end_ms, hit)
+    };
+    let mut record = |(good, scrap, failures, end_ms, hit): (usize, usize, usize, u64, bool),
+                      controller_error: bool| {
+        stats.controller_error_trials += usize::from(controller_error);
         stats.good_min = stats.good_min.min(good);
         stats.good_max = stats.good_max.max(good);
         stats.good_mean += good as f64;
-        stats.scrap_mean += s.scrap as f64;
-        stats.failures_mean += s.nodes.values().map(|n| n.failures).sum::<usize>() as f64;
-        stats.end_mean_ms += s.end_ms as f64;
-        times.push(s.end_ms);
-        if let Some(portfolio) = &scenario.portfolio {
-            *stats.target_hits.as_mut().unwrap() += u32::from(portfolio.success(&s.orders_on_time));
-        } else if let (Some(target), Some(hits)) = (scenario.target_good, &mut stats.target_hits) {
-            *hits += u32::from(good as u64 >= u64::from(target));
+        stats.scrap_mean += scrap as f64;
+        stats.failures_mean += failures as f64;
+        stats.end_mean_ms += end_ms as f64;
+        times.push(end_ms);
+        if let Some(target_hits) = &mut stats.target_hits {
+            *target_hits += u32::from(hit && !controller_error);
         }
     };
-    record(&first.summary);
+    let first_failed = first.plc.as_ref().is_some_and(|plc| !plc.disabled.is_empty());
+    record(measure(&first.summary), first_failed);
+    let has_controller_error = |trace: &Option<TrialTrace>| {
+        trace.as_ref().is_some_and(|trace| !trace.disabled_controllers.is_empty())
+    };
     progress(1)?;
-    for (index, trial) in (1..scenario.trials).zip(trials) {
-        record(&trial?);
-        progress(index + 1)?;
+    let mut reversed = Vec::new();
+    for (position, trial) in (1..scenario.trials).zip(trials) {
+        let trial = trial?;
+        let measured = measure(&trial.summary);
+        if reverse {
+            reversed.push((measured, trial.trace));
+        } else {
+            record(measured, has_controller_error(&trial.trace));
+            first.trial_traces.extend(trial.trace);
+        }
+        progress(position + 1)?;
+    }
+    for (measured, trace) in reversed.into_iter().rev() {
+        record(measured, has_controller_error(&trace));
+        first.trial_traces.extend(trace);
     }
     times.sort_unstable();
     stats.end_p90_ms = times[(times.len() * 9).div_ceil(10) - 1];
@@ -381,8 +492,75 @@ fn run_once(scenario: &Scenario) -> Result<Report<'_>> {
     if let Some(graph) = &scenario.technology {
         scenario.validate()?;
         let (summary, events) = super::technology::run(graph, scenario)?;
-        return report(scenario, summary, events);
+        return report(scenario, summary, events, None, None, BTreeMap::new());
     }
+    run_queue(scenario, None, 0)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn run_with_plc<'a>(
+    scenario: &'a Scenario,
+    configs: &'a [crate::softplc::Config],
+    physical: Option<crate::project::Project>,
+    workers: std::num::NonZeroUsize,
+    reverse: bool,
+    progress: impl FnMut(u32) -> Result<()>,
+) -> Result<Report<'a>> {
+    ensure!(scenario.horizon_ms.is_some(), "PLC dispatch requires horizon_ms");
+    ensure!(configs.iter().any(|config| config.active), "no active DES controllers");
+    let workers = workers.get();
+    let registry = crate::softplc::Registry::builtin()?;
+    let prepared = if let Some(graph) = &scenario.technology {
+        let nodes = graph.nodes.iter().map(|node| {
+            matches!(node.kind, super::technology::Kind::Machine | super::technology::Kind::Assembly)
+                .then_some(node.id.as_str())
+        });
+        plc::Prepared::new("node", nodes, configs, physical, &registry)?
+    } else {
+        plc::Prepared::new(
+            "stage", scenario.stages.iter().map(|stage| Some(stage.id.as_str())),
+            configs, physical, &registry,
+        )?
+    };
+    run_prepared_series(
+        scenario, progress, workers, reverse,
+        || run_controlled(scenario, &prepared, 0),
+        |replica, index| {
+            let report = run_controlled(replica, &prepared, index)?;
+            let trace = Some(report.trace()?);
+            Ok(TrialOutcome { summary: report.summary, trace })
+        },
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_controlled<'a>(
+    scenario: &'a Scenario,
+    prepared: &plc::Prepared<'a>,
+    index: u32,
+) -> Result<Report<'a>> {
+    if let Some(graph) = &scenario.technology {
+        scenario.validate()?;
+        let mut control = prepared.instantiate(scenario.seed, index)?;
+        let (summary, events) = super::technology::run_with_control(graph, scenario, Some(&mut control))?;
+        let physical = control.physical_snapshot();
+        return report(
+            scenario,
+            summary,
+            events,
+            Some(prepared.evidence(control)?),
+            physical,
+            prepared.artifacts.clone(),
+        );
+    }
+    run_queue(scenario, Some(prepared), index)
+}
+
+fn run_queue<'a>(
+    scenario: &'a Scenario,
+    prepared: Option<&plc::Prepared<'a>>,
+    index: u32,
+) -> Result<Report<'a>> {
     let compiled = scenario.compile()?;
     let stages: BTreeMap<_, _> = scenario
         .stages
@@ -466,19 +644,47 @@ fn run_once(scenario: &Scenario) -> Result<Report<'_>> {
             ..Summary::default()
         },
         now: 0,
+        plc: prepared.map(|setup| setup.instantiate(scenario.seed, index)).transpose()?,
         samples: ChaCha8Rng::seed_from_u64(scenario.seed ^ 0x214a_0527_b127_11dd),
         quality: ChaCha8Rng::seed_from_u64(scenario.seed ^ 0x256c_32ac_97ed_587d),
     };
     engine.execute()?;
-    report(scenario, engine.summary, engine.events)
+    let physical = engine.plc.as_ref().and_then(plc::Control::physical_snapshot);
+    let evidence = engine
+        .plc
+        .zip(prepared)
+        .map(|(control, setup)| setup.evidence(control))
+        .transpose()?;
+    report(
+        scenario,
+        engine.summary,
+        engine.events,
+        evidence,
+        physical,
+        prepared.map_or_else(BTreeMap::new, |setup| setup.artifacts.clone()),
+    )
 }
 
-fn report(scenario: &Scenario, summary: Summary, events: Vec<Event>) -> Result<Report<'_>> {
+fn report<'a>(
+    scenario: &'a Scenario,
+    summary: Summary,
+    events: Vec<Event>,
+    plc: Option<plc::Evidence<'a>>,
+    physical: Option<crate::sim::Snapshot>,
+    backend_artifact_sha256: BTreeMap<String, String>,
+) -> Result<Report<'a>> {
     let engine_version = env!("CARGO_PKG_VERSION");
-    let run_id = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&(engine_version, scenario))?)
-    );
+    let identity = match &plc {
+        Some(plc) if plc.physical_scene_sha256.is_some() => serde_json::to_vec(&(
+            engine_version, scenario, plc.configs, &plc.backend_versions, plc.clock_hz,
+            &plc.physical_scene_sha256,
+        ))?,
+        Some(plc) => serde_json::to_vec(&(
+            engine_version, scenario, plc.configs, &plc.backend_versions, plc.clock_hz,
+        ))?,
+        None => serde_json::to_vec(&(engine_version, scenario))?,
+    };
+    let run_id = format!("{:x}", Sha256::digest(identity));
     Ok(Report {
         version: VERSION,
         run_id,
@@ -486,23 +692,35 @@ fn report(scenario: &Scenario, summary: Summary, events: Vec<Event>) -> Result<R
         scenario,
         summary,
         events,
+        plc,
+        backend_artifact_sha256,
+        physical,
+        trial_traces: Vec::new(),
     })
 }
 
 impl<'a> Engine<'a> {
     fn execute(&mut self) -> Result<()> {
-        while let Some(Reverse((at, scheduled))) = self.queue.peek().copied() {
-            if let Scheduled::HandoffAvailable(id, step) = scheduled
-                && (self.jobs[id].step != step || self.jobs[id].ready_from.is_none())
-            {
+        loop {
+            while let Some(Reverse((_, Scheduled::HandoffAvailable(id, step)))) = self.queue.peek().copied() {
+                if self.jobs[id].step == step && self.jobs[id].ready_from.is_some() {
+                    break;
+                }
                 self.queue.pop();
-                continue;
             }
+            let scan_at = self.plc.as_ref().and_then(|plc| plc.next_tick(self.now));
+            let Some(at) = self.queue.peek().map(|event| event.0.0).into_iter().chain(scan_at).min() else {
+                break;
+            };
             if self.scenario.horizon_ms.is_some_and(|horizon| at > horizon) {
                 break;
             }
             ensure!(at <= MAX_TIME, "handoff time exceeds supported range");
+            if let Some(plc) = &mut self.plc {
+                plc.advance_physics(at)?;
+            }
             self.now = at;
+            let mut scan_due = scan_at == Some(at);
             loop {
                 while let Some(Reverse((time, _))) = self.queue.peek() {
                     if *time != at {
@@ -510,6 +728,12 @@ impl<'a> Engine<'a> {
                     }
                     let Reverse((_, event)) = self.queue.pop().unwrap();
                     self.process(event)?;
+                }
+                if scan_due {
+                    if let Some(plc) = &mut self.plc {
+                        plc.scan(at, self.waiting.iter().map(|queue| !queue.is_empty()))?;
+                    }
+                    scan_due = false;
                 }
                 self.transfer()?;
                 if !self
@@ -534,6 +758,9 @@ impl<'a> Engine<'a> {
             }
         }
         self.now = self.scenario.horizon_ms.unwrap_or(self.now);
+        if let Some(plc) = &mut self.plc {
+            plc.advance_physics(self.now)?;
+        }
         self.summary.end_ms = self.now;
         for id in 0..self.jobs.len() {
             let location = self.jobs[id].location;
@@ -742,6 +969,9 @@ impl<'a> Engine<'a> {
         loop {
             let mut changed = false;
             for stage in (0..self.compiled.len()).rev() {
+                if self.plc.as_ref().is_some_and(|plc| !plc.permits(stage)) {
+                    continue;
+                }
                 while (0..self.compiled[stage].len()).any(|node| {
                     self.resource_owner
                         .get(self.resource((stage, node)))
@@ -988,5 +1218,45 @@ impl<'a> Engine<'a> {
             operation,
             quantity,
         });
+    }
+}
+
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    #[test]
+    fn reverse_schedule_executes_descending_seeds_and_keeps_base_journal() -> Result<()> {
+        let scenario = Scenario::parse(r#"{
+            "version": 1, "name": "Replication order", "horizon_ms": 50,
+            "trials": 5, "seed": 19, "target_good": 1,
+            "products": {"part": {"route": [{"stage": "buffer", "operation": "process"}]}},
+            "stages": [{"id": "buffer", "nodes": [{"id": "machine", "operations": {
+                "process": {"duration_ms": 5, "scrap_probability": 0.3}
+            }}]}],
+            "orders": [{"id": "first", "product": "part", "at_ms": 0}]
+        }"#)?;
+        let mut progress = Vec::new();
+        let observed = std::sync::Mutex::new(Vec::new());
+        let backwards = run_prepared_series(
+            &scenario,
+            |done| { progress.push(done); Ok(()) },
+            1,
+            true,
+            || run_once(&scenario),
+            |replica, _| {
+                observed.lock().unwrap().push(replica.seed);
+                Ok(TrialOutcome { summary: run_once(replica)?.summary, trace: None })
+            },
+        )?;
+        assert_eq!(observed.into_inner().unwrap(), [23, 22, 21, 20]);
+        assert_eq!(progress, [0, 1, 2, 3, 4, 5]);
+        let forwards = run(&scenario)?.files()?;
+        let backwards = backwards.files()?;
+        assert_eq!(forwards.passport, backwards.passport);
+        assert_eq!(forwards.summary, backwards.summary);
+        assert_eq!(forwards.events, backwards.events);
+        Ok(())
     }
 }

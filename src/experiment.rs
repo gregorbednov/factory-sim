@@ -148,6 +148,7 @@ struct PhysicalExperiment {
     commands_sha256: Option<String>,
     commands: Vec<Command>,
     ticks: u64,
+    controller_programs: Result<crate::softplc::ControllerPrograms, String>,
 }
 
 impl PhysicalExperiment {
@@ -158,9 +159,17 @@ impl PhysicalExperiment {
             ensure!(ticks <= replay.stop_tick, "experiment horizon {ticks} exceeds replay end {}", replay.stop_tick);
         }
         let scene_sha256 = fingerprint(&serde_json::to_string(&serde_json::to_value(&project)?)?);
+        let controller_programs = crate::softplc::Registry::builtin()
+            .and_then(|registry| {
+                crate::softplc::ControllerPrograms::prepare_for_scene(
+                    &project.controllers, &registry, HZ, &project, "",
+                )
+            })
+            .map_err(|error| format!("{error:#}"));
         Ok(Self {
             project,
             scene_sha256,
+            controller_programs,
             commands_sha256: script
                 .map(|s| -> Result<_> {
                     Ok(fingerprint(&serde_json::to_string(
@@ -206,7 +215,10 @@ impl PhysicalExperiment {
         let mut project = self.project.clone();
         project.production.seed = seed;
         let mut sim = Simulation::new(project)?;
-        sim.prepare_controllers()
+        let programs = self.controller_programs.as_ref()
+            .map_err(|error| anyhow::anyhow!("{error}"))
+            .context(crate::softplc::ControllerFailure)?;
+        sim.use_controller_programs(programs)
             .context(crate::softplc::ControllerFailure)?;
         Ok(sim)
     }
@@ -229,16 +241,32 @@ impl PhysicalExperiment {
     }
 }
 
-pub(crate) fn controller_metadata(c:&crate::softplc::Config,registry:&crate::softplc::Registry)->Result<des::ControllerMetadata> {
-    controller_metadata_version(c, registry.version(&c.backend))
+pub(crate) fn controller_metadata(
+    config: &crate::softplc::Config,
+    registry: &crate::softplc::Registry,
+) -> Result<des::ControllerMetadata> {
+    let artifact = if config.active {
+        registry.artifact_sha256(&config.backend)
+    } else {
+        None
+    };
+    controller_metadata_with_backend(config, registry.version(&config.backend), artifact)
 }
 
-pub(crate) fn controller_metadata_version(c: &crate::softplc::Config, version: Option<&str>) -> Result<des::ControllerMetadata> {
+pub(crate) fn controller_metadata_with_backend(
+    config: &crate::softplc::Config,
+    version: Option<&str>,
+    artifact: Option<&str>,
+) -> Result<des::ControllerMetadata> {
     Ok(des::ControllerMetadata {
-        id:c.id.clone(),backend:c.backend.clone(),active:Some(c.active),
-        backend_version:version.map(str::to_owned),
-        period_ticks:c.period_ticks,program_sha256:fingerprint(&c.program),
-        config_sha256:fingerprint(&serde_json::to_string(c)?),
+        id: config.id.clone(),
+        backend: config.backend.clone(),
+        active: Some(config.active),
+        backend_version: version.map(str::to_owned),
+        backend_artifact_sha256: artifact.map(str::to_owned),
+        period_ticks: config.period_ticks,
+        program_sha256: fingerprint(&config.program),
+        config_sha256: fingerprint(&serde_json::to_string(config)?),
     })
 }
 

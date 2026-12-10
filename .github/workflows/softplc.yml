@@ -28,6 +28,8 @@ jobs:
         with:
           go-version-file: upstream/go.mod
           cache-dependency-path: upstream/go.sum
+      - if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: cargo test --locked -p factory-controller
       - run: cargo test --locked --no-default-features --bin factory-sim
       - run: cargo build --locked --no-default-features --features plc-nautilus --bin factory-sim
       - if: runner.os == 'Linux'
@@ -39,5 +41,32 @@ jobs:
       - run: python scripts/test-softplc.py target/debug/factory-sim mock && python scripts/test-softplc.py target/debug/factory-sim nautilus
       - run: python scripts/test-sorting.py target/debug/factory-sim
       - run: python scripts/test-plc-failure.py target/debug/factory-sim
+      - if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: python scripts/test-plc-regulator.py target/debug/factory-sim > "$RUNNER_TEMP/tank-regulator.json"
       - run: python scripts/test-plc-equipment.py target/debug/factory-sim
       - run: python scripts/test-plc-des.py target/debug/factory-sim
+      - run: python scripts/test-des-plc-dispatch.py target/debug/factory-sim
+        if: runner.os != 'Linux' || runner.arch != 'X64'
+      - if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: python scripts/test-des-plc-dispatch.py target/debug/factory-sim --stress-report "$RUNNER_TEMP/hybrid-stress.json"
+      - name: Verify 100 replications of 100 embedded PLCs
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          python scripts/bench-softplc.py target/debug/factory-sim \
+            --scale-controllers 100 --replications 100 --ticks 24 --scale-stress \
+            > "$RUNNER_TEMP/physical-stress.json"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        with:
+          name: embedded-plc-determinism-linux-x64
+          path: |
+            ${{ runner.temp }}/physical-stress.json
+            ${{ runner.temp }}/hybrid-stress.json
+          if-no-files-found: error
+      - name: Check external PLC interoperability
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/plc-io"
+          "$RUNNER_TEMP/plc-io/bin/python" -m pip install 'asyncua==2.2.0'
+          cargo build --locked --no-default-features --features plc-nautilus,opcua --bin factory-sim
+          "$RUNNER_TEMP/plc-io/bin/python" scripts/test-plc-io.py target/debug/factory-sim --opcua

@@ -10,6 +10,14 @@ import (
 
 // InitializeLocal sets a writable scalar in a freshly created program.
 func (p *Program) InitializeLocal(name string, value any) error {
+	return p.initializeLocal(name, "", value)
+}
+
+func (p *Program) InitializeTypedLocal(name, declared string, value any) error {
+	return p.initializeLocal(name, declared, value)
+}
+
+func (p *Program) initializeLocal(name, declared string, value any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for i, slot := range p.prog.Slots {
@@ -18,6 +26,9 @@ func (p *Program) InitializeLocal(name string, value any) error {
 		}
 		if slot.Temp || slot.Constant {
 			return fmt.Errorf("cannot initialize temporary or constant %s", name)
+		}
+		if declared != "" && slot.Type.String() != declared {
+			return fmt.Errorf("initial %s expects %s, ST declaration is %s", name, declared, slot.Type)
 		}
 		v, err := ir.SetFieldTypedStrict(p.frame.Slots[i], slot.Type, nil, value, name)
 		if err != nil {

@@ -11,8 +11,12 @@ on:
       - Cargo.toml
       - Cargo.lock
       - src/**
+      - crates/**
       - examples/**
       - build.rs
+      - adapters/nautilus/**
+      - packaging/test-nautilus.py
+      - scripts/test-softplc.py
       - packaging/factory-sim.svg
       - .github/workflows/nixos.yml
 
@@ -38,3 +42,14 @@ jobs:
         run: |
           nix build --print-build-logs .#factory-sim
           result/bin/factory-sim examples
+          python3 scripts/test-softplc.py result/bin/factory-sim mock
+          test ! -e result/bin/libfactory_nautilus.so
+          result/bin/factory-sim plc-backends | python3 -c 'import json,sys; assert all(backend["id"] != "nautilus" for backend in json.load(sys.stdin))'
+      - name: Verify the Nix package with bundled Nautilus
+        run: |
+          nix build --print-build-logs .#factory-sim-nautilus --out-link result-nautilus
+          nix-store --query --requisites result-nautilus > nautilus-runtime-closure.txt
+          if grep -E '/nix/store/[^/]+-go(-bootstrap)?-[0-9]' nautilus-runtime-closure.txt; then
+            echo "::error::The Nautilus runtime closure contains the Go toolchain"
+            exit 1
+          fi

@@ -478,13 +478,13 @@ mod tests {
              "bindings":[{"signal":"in","direction":"sensor","value_type":"float","tag":"feed.speed"},
                          {"signal":"out","direction":"actuator","value_type":"float","tag":"feed2.target_speed"}]}
         ]))?;
-        scene.replay = Some(Replay { stop_tick: 12, events: BTreeMap::from([
+        scene.replay = Some(Replay { stop_tick: 12, controller_seed: None, events: BTreeMap::from([
             (1, vec![Event::Fault { tag:"feed.speed".into(), fault:None }]),
             (2, vec![
                 Event::Command { tag:"feed.enabled".into(), value:Value::Bool(false) },
                 Event::Command { tag:"feed2.enabled".into(), value:Value::Bool(false) },
             ]),
-        ]) });
+        ]), ..Default::default() });
         scene.validate()?;
         let package = EquipmentPackage::from_part(&scene, "feed")?;
         let bytes = crate::factory::encode_typed(crate::factory::Kind::Equipment, &package)?;

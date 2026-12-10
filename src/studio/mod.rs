@@ -150,7 +150,7 @@ pub fn open(
             let p:Project=serde_json::from_value(file.content()?)?;p.validate()?;(p,Some(path),None)
         } else {(Project::empty("Новая линия"),None,Some(path))}
     } else {(Project::demo(),None,None)};
-    let session = Session::new(project.clone(), true)?;
+    let session = Session::new(project.clone(), false)?;
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = backend.flags();
     let options = eframe::NativeOptions {
@@ -725,7 +725,7 @@ impl Studio {
 
     fn apply_edits(&mut self) -> Result<()> {
         if self.dirty {
-            let session = Session::new(self.project.clone(), true)?;
+            let session = Session::new(self.project.clone(), false)?;
             session
                 .runtime
                 .handle
@@ -1270,10 +1270,9 @@ impl Studio {
                 });
                 if apply {
                     let result = (|| {
-                        let mut project = self.project.clone();
-                        project.drivers = editor.drivers()?;
-                        project.controllers = editor.controllers.clone();
-                        let session = Session::new(project.clone(), true)?;
+                        let simulation = editor.prepare(&self.project)?;
+                        let project = simulation.project.clone();
+                        let session = Session::from_simulation(simulation, false)?;
                         session
                             .runtime
                             .handle
@@ -1286,7 +1285,9 @@ impl Studio {
                             self.session = session;
                             self.dirty = false;
                             editor.error = None;
-                            editor.section = plc_ui::Section::Status;
+                            if !matches!(editor.section, plc_ui::Section::Embedded | plc_ui::Section::ProjectSignals) {
+                                editor.section = plc_ui::Section::Status;
+                            }
                             self.note_scene_change();
                         }
                         Err(error) => editor.error = Some(format!("{error:#}")),
@@ -1956,7 +1957,7 @@ impl Studio {
         project.instructor_view = self.project.instructor_view;
         project.library_allowlist.clone_from(&self.project.library_allowlist);
         project.validate()?;
-        let session = Session::new(project.clone(), true)?;
+        let session = Session::new(project.clone(), false)?;
         self.history_base = project.clone();
         self.project = project;
         self.session = session;
@@ -2118,7 +2119,14 @@ impl Studio {
                     let editor = self
                         .plc
                         .get_or_insert_with(|| plc_ui::Editor::new(&self.project));
-                    editor.show(ui, &self.project, &snapshot, self.settings.language);
+                    editor.show(
+                        ui,
+                        &self.project,
+                        &snapshot,
+                        &mut self.session,
+                        self.dirty,
+                        self.settings.language,
+                    );
                 });
             });
             self.dialogs(ui.ctx(), &snapshot);

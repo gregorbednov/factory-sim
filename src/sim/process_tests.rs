@@ -231,6 +231,44 @@ fn exchanger_preserves_heat_balance_and_filler_stops_at_dose() -> Result<()> {
 }
 
 #[test]
+fn bottling_example_repeats_the_cycle_and_waits_for_water() -> Result<()> {
+    let project = serde_json::from_str(include_str!(concat!(
+        env!("OUT_DIR"),
+        "/water-treatment-filling.json"
+    )))?;
+    let mut sim = Simulation::new(project)?;
+    assert!(sim.parcels.is_empty());
+    sim.command("pump.target_l_s", Value::Float(0.0))?;
+    for _ in 0..HZ * 8 {
+        sim.controlled_step()?;
+    }
+    assert_eq!(count(&sim.tags, "bottle_source"), 1);
+    assert_eq!(count(&sim.tags, "bottle_sink"), 0);
+    assert!(flag(&sim.tags, "bottle_position", "detected"));
+    assert_eq!(number(&sim.tags, "belt", "speed"), 0.0);
+    assert_eq!(number(&sim.tags, "filler", "filled_l"), 0.0);
+
+    sim.command("pump.target_l_s", Value::Float(0.25))?;
+    let mut received = 0;
+    for _ in 0..HZ * 18 {
+        let outbound = sim.parcels.values().next().and_then(|parcel| parcel.liquid);
+        sim.controlled_step()?;
+        let emitted = count(&sim.tags, "bottle_source");
+        let total_received = count(&sim.tags, "bottle_sink");
+        assert!((0..=1).contains(&(emitted - total_received)));
+        if total_received > received {
+            assert_eq!(total_received, received + 1);
+            let dose = outbound.expect("the receiver should remove a bottle");
+            assert!((dose.volume_l - 0.45).abs() < 1e-6);
+            assert!(dose.dirt_mg_l < 1.0);
+            received = total_received;
+        }
+    }
+    assert!(received >= 2);
+    Ok(())
+}
+
+#[test]
 fn parallel_legs_feed_a_capped_common_outlet() -> Result<()> {
     let mut sim = process(
         vec![

@@ -155,6 +155,7 @@ async fn exchange(
                     Value::Bool(value) => Variant::Boolean(value),
                     Value::Float(value) => Variant::Float(value),
                     Value::Int(value) => Variant::Int32(value),
+                    Value::Extended(_) => unreachable!("validated OPC UA binding"),
                 };
                 WriteValue {
                     node_id: node_id.clone(),

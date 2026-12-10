@@ -93,16 +93,21 @@ impl Series {
                 let first: &des::ObservationFile = first;
                 ensure!(first.robot_evidence == report.robot_evidence, "mixed robot evidence in selected replications");
             }
-            let current = (&report.physics_version, &report.controller_versions);
-            if let Some((physics, controllers)) = &versions {
+            let current = (
+                &report.physics_version,
+                &report.controller_versions,
+                &report.controller_artifact_sha256,
+            );
+            if let Some((physics, controllers, artifacts)) = &versions {
                 ensure!(
-                    (physics, controllers) == current,
+                    (physics, controllers, artifacts) == current,
                     "mixed runtime versions in selected replications"
                 );
             } else {
                 versions = Some((
                     report.physics_version.clone(),
                     report.controller_versions.clone(),
+                    report.controller_artifact_sha256.clone(),
                 ));
             }
             report.conditions = conditions::observe(
@@ -132,7 +137,8 @@ impl Series {
                             .controller_versions
                             .get(&c.id)
                             .and_then(|s| s.strip_prefix(&format!("{} ", c.backend)));
-                        crate::experiment::controller_metadata_version(c, version)
+                        let artifact = report.controller_artifact_sha256.get(&c.id).map(String::as_str);
+                        crate::experiment::controller_metadata_with_backend(c, version, artifact)
                     })
                     .collect::<Result<_>>()?;
                 template = Some(file);
@@ -154,7 +160,7 @@ impl Series {
                 horizon_ticks: u64::from(definition.horizon_ticks),
                 equipment_names: Default::default(),
                 controllers: definition.controllers.iter()
-                    .map(|c| crate::experiment::controller_metadata_version(c, None))
+                    .map(|c| crate::experiment::controller_metadata_with_backend(c, None, None))
                     .collect::<Result<_>>()?,
                 replications: Vec::new(),
             }

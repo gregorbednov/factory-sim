@@ -9,6 +9,7 @@ pub mod series;
 mod tests;
 pub mod workcell;
 
+use indexmap::IndexMap;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -84,11 +85,7 @@ struct Signal {
 }
 
 fn value_type(v: Value) -> ValueType {
-    match v {
-        Value::Bool(_) => ValueType::Bool,
-        Value::Int(_) => ValueType::Int,
-        Value::Float(_) => ValueType::Float,
-    }
+    v.kind()
 }
 
 #[derive(Deserialize)]
@@ -130,7 +127,7 @@ enum Step {
 
 struct Image {
     tick: u64,
-    values: BTreeMap<String, Value>,
+    values: IndexMap<String, Value>,
     changes: Vec<Change>,
     errors: Vec<(u64, String, String)>,
 }
@@ -142,32 +139,42 @@ struct Change {
 }
 
 impl Image {
+    fn read_named(&self, tag: &str) -> Result<Value> {
+        self.values.get(tag).copied().with_context(|| format!("unknown tag {tag}"))
+    }
+
     fn set(&mut self, tag: &str, value: Value) -> Result<()> {
-        let slot = self
-            .values
-            .get_mut(tag)
-            .with_context(|| format!("unknown tag {tag}"))?;
-        if *slot != value {
-            *slot = value;
+        let slot = self.resolve_signal(tag).with_context(|| format!("unknown tag {tag}"))?;
+        self.set_at(slot, value)
+    }
+
+    fn set_at(&mut self, slot: usize, value: Value) -> Result<()> {
+        let (tag, prior) = self.values.get_index_mut(slot).context("absent robot signal slot")?;
+        if *prior != value {
+            *prior = value;
             self.changes.push(Change {
                 tick: self.tick,
-                tag: tag.to_owned(),
+                tag: tag.clone(),
                 value,
             });
         }
         Ok(())
     }
 }
+
 impl SignalImage for Image {
     fn tick(&self) -> u64 {
         self.tick
     }
-    fn read(&self, tag: &str) -> Result<Value> {
-        self.values.get(tag).copied().context("absent signal")
+    fn resolve_signal(&self, tag: &str) -> Option<usize> {
+        self.values.get_index_of(tag)
     }
-    fn commit(&mut self, outputs: Vec<(String, Value)>) -> Result<()> {
-        for (tag, value) in outputs {
-            self.set(&tag, value)?;
+    fn read(&self, slot: usize) -> Result<Value> {
+        self.values.get_index(slot).map(|(_, value)| *value).context("absent robot signal slot")
+    }
+    fn commit(&mut self, outputs: &mut [(usize, Value)]) -> Result<()> {
+        for &(slot, value) in outputs.iter() {
+            self.set_at(slot, value)?;
         }
         Ok(())
     }
@@ -349,6 +356,8 @@ pub struct Report {
     physics_version: String,
     step_ns: u64,
     controller_versions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    controller_artifact_sha256: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     operation_comparisons: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -483,7 +492,7 @@ impl Execution {
                 self.image.set(tag, *value)?;
                 true
             }
-            Step::WaitSignal { tag, value } => self.image.read(tag)? == *value,
+            Step::WaitSignal { tag, value } => self.image.read_named(tag)? == *value,
             Step::Gripper { closed, workpiece } => {
                 let sent = self.gripper_closed == Some(*closed);
                 self.gripper_closed = Some(*closed);
@@ -519,7 +528,7 @@ impl Execution {
             .as_ref()
             .and_then(|c| c.tool.command_tag.as_deref())
         {
-            let Value::Bool(closed) = self.image.read(tag)? else {
+            let Value::Bool(closed) = self.image.read_named(tag)? else {
                 anyhow::bail!("tool command is not Boolean")
             };
             world.set_gripper(closed)?;
@@ -663,7 +672,7 @@ impl Runner {
             })?;
             mode.check(&cfg.id, &caps.time)?;
         }
-        let controllers = softplc::Controllers::create_seeded(
+        let mut controllers = softplc::Controllers::create_seeded(
             &program.controllers,
             &registry,
             (1_000_000_000 / program.step_ns()) as u32,
@@ -720,6 +729,7 @@ impl Runner {
             changes: vec![],
             errors: vec![],
         };
+        controllers.bind(&image)?;
         let execution = Execution {
             servo,
             last_realtime_exchange: (mode == controller::Mode::Realtime).then(std::time::Instant::now),
@@ -805,16 +815,21 @@ impl Runner {
         let state = state.context("no physics step has run")?;
         let registry = softplc::Registry::builtin()?;
         let samples = measure::samples(&program, &execution.image.changes);
+        let controller_metadata: Vec<_> = program
+            .controllers
+            .iter()
+            .map(|c| crate::experiment::controller_metadata(c, &registry))
+            .collect::<Result<_>>()?;
+        let controller_artifact_sha256 = controller_metadata.iter().filter_map(|c| {
+            c.backend_artifact_sha256.as_ref().map(|hash| (c.id.clone(), hash.clone()))
+        }).collect();
         Ok(Report {
             robot_evidence: Some(self.robot_evidence),
             conditions: conditions::observe(&program, &execution.image.changes, &execution.contacts, state.tick)?,
             operation_comparisons: measure::comparison(&program, &samples),
             samples,
-            controller_metadata: program
-                .controllers
-                .iter()
-                .map(|c| crate::experiment::controller_metadata(c, &registry))
-                .collect::<Result<_>>()?,
+            controller_metadata,
+            controller_artifact_sha256,
             experiment_seed: program.experiment_seed,
             completed: execution.index == program.steps.len() && execution.image.errors.is_empty(),
             servo_statistics: execution.servo.map(|s| s.statistics).unwrap_or_default(),
@@ -824,7 +839,7 @@ impl Runner {
             contacts: execution.contacts,
             step_ns: program.step_ns(),
             state,
-            signals: execution.image.values,
+            signals: execution.image.values.into_iter().collect(),
             controller_errors: execution.image.errors,
             signal_changes: execution.image.changes,
             model_sha256,

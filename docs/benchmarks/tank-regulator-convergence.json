@@ -1,0 +1,1809 @@
+{
+  "physics_hz": 120,
+  "setpoint_pct": 60.0,
+  "stop_tick": 7200,
+  "disturbance_tick": 2400,
+  "reference_period_ticks": 3,
+  "runs": [
+    {
+      "period_ticks": 3,
+      "period_ms": 25.0,
+      "post_disturbance_min_pct": 56.25433,
+      "samples": [
+        {
+          "tick": 3,
+          "level_pct": 39.98071,
+          "pump_command_l_s": 0.16015433,
+          "pump_flow_l_s": 0.0,
+          "drain_flow_l_s": 0.030866336
+        },
+        {
+          "tick": 4,
+          "level_pct": 40.005493,
+          "pump_command_l_s": 0.16015433,
+          "pump_flow_l_s": 0.14983809,
+          "drain_flow_l_s": 0.030863853
+        },
+        {
+          "tick": 120,
+          "level_pct": 42.857956,
+          "pump_command_l_s": 0.15882702,
+          "pump_flow_l_s": 0.14863238,
+          "drain_flow_l_s": 0.03194607
+        },
+        {
+          "tick": 240,
+          "level_pct": 45.717323,
+          "pump_command_l_s": 0.15475169,
+          "pump_flow_l_s": 0.14478382,
+          "drain_flow_l_s": 0.032995496
+        },
+        {
+          "tick": 360,
+          "level_pct": 48.42748,
+          "pump_command_l_s": 0.14852561,
+          "pump_flow_l_s": 0.13885416,
+          "drain_flow_l_s": 0.033960402
+        },
+        {
+          "tick": 480,
+          "level_pct": 50.945427,
+          "pump_command_l_s": 0.14069957,
+          "pump_flow_l_s": 0.13136657,
+          "drain_flow_l_s": 0.03483307
+        },
+        {
+          "tick": 600,
+          "level_pct": 53.24069,
+          "pump_command_l_s": 0.13176796,
+          "pump_flow_l_s": 0.12278917,
+          "drain_flow_l_s": 0.035610057
+        },
+        {
+          "tick": 720,
+          "level_pct": 55.29382,
+          "pump_command_l_s": 0.12216656,
+          "pump_flow_l_s": 0.113533564,
+          "drain_flow_l_s": 0.03629109
+        },
+        {
+          "tick": 840,
+          "level_pct": 57.094894,
+          "pump_command_l_s": 0.1122723,
+          "pump_flow_l_s": 0.10395437,
+          "drain_flow_l_s": 0.036878258
+        },
+        {
+          "tick": 960,
+          "level_pct": 58.64208,
+          "pump_command_l_s": 0.10240419,
+          "pump_flow_l_s": 0.09435075,
+          "drain_flow_l_s": 0.037375383
+        },
+        {
+          "tick": 1080,
+          "level_pct": 59.940205,
+          "pump_command_l_s": 0.092825875,
+          "pump_flow_l_s": 0.084968574,
+          "drain_flow_l_s": 0.037787523
+        },
+        {
+          "tick": 1200,
+          "level_pct": 60.999474,
+          "pump_command_l_s": 0.08374881,
+          "pump_flow_l_s": 0.07600427,
+          "drain_flow_l_s": 0.038120613
+        },
+        {
+          "tick": 1320,
+          "level_pct": 61.83426,
+          "pump_command_l_s": 0.07533615,
+          "pump_flow_l_s": 0.067609064,
+          "drain_flow_l_s": 0.038381163
+        },
+        {
+          "tick": 1440,
+          "level_pct": 62.462017,
+          "pump_command_l_s": 0.067707166,
+          "pump_flow_l_s": 0.05989426,
+          "drain_flow_l_s": 0.038576026
+        },
+        {
+          "tick": 1560,
+          "level_pct": 62.902363,
+          "pump_command_l_s": 0.06094147,
+          "pump_flow_l_s": 0.052937083,
+          "drain_flow_l_s": 0.03871223
+        },
+        {
+          "tick": 1680,
+          "level_pct": 63.1763,
+          "pump_command_l_s": 0.05508311,
+          "pump_flow_l_s": 0.04678672,
+          "drain_flow_l_s": 0.038796835
+        },
+        {
+          "tick": 1800,
+          "level_pct": 63.30559,
+          "pump_command_l_s": 0.05014435,
+          "pump_flow_l_s": 0.041470513,
+          "drain_flow_l_s": 0.038836855
+        },
+        {
+          "tick": 1920,
+          "level_pct": 63.31228,
+          "pump_command_l_s": 0.04610888,
+          "pump_flow_l_s": 0.036998745,
+          "drain_flow_l_s": 0.038839195
+        },
+        {
+          "tick": 2040,
+          "level_pct": 63.218307,
+          "pump_command_l_s": 0.042934734,
+          "pump_flow_l_s": 0.033367433,
+          "drain_flow_l_s": 0.03881059
+        },
+        {
+          "tick": 2160,
+          "level_pct": 63.04517,
+          "pump_command_l_s": 0.040557485,
+          "pump_flow_l_s": 0.03055744,
+          "drain_flow_l_s": 0.038757585
+        },
+        {
+          "tick": 2280,
+          "level_pct": 62.813484,
+          "pump_command_l_s": 0.038894393,
+          "pump_flow_l_s": 0.028530207,
+          "drain_flow_l_s": 0.038686432
+        },
+        {
+          "tick": 2400,
+          "level_pct": 62.542446,
+          "pump_command_l_s": 0.03785017,
+          "pump_flow_l_s": 0.027223058,
+          "drain_flow_l_s": 0.038602956
+        },
+        {
+          "tick": 2401,
+          "level_pct": 62.526505,
+          "pump_command_l_s": 0.03785017,
+          "pump_flow_l_s": 0.02719887,
+          "drain_flow_l_s": 0.10371647
+        },
+        {
+          "tick": 2520,
+          "level_pct": 60.820168,
+          "pump_command_l_s": 0.049674306,
+          "pump_flow_l_s": 0.040526256,
+          "drain_flow_l_s": 0.10228926
+        },
+        {
+          "tick": 2640,
+          "level_pct": 59.443256,
+          "pump_command_l_s": 0.060584027,
+          "pump_flow_l_s": 0.05213168,
+          "drain_flow_l_s": 0.101122744
+        },
+        {
+          "tick": 2760,
+          "level_pct": 58.3644,
+          "pump_command_l_s": 0.07057433,
+          "pump_flow_l_s": 0.06237586,
+          "drain_flow_l_s": 0.10019905
+        },
+        {
+          "tick": 2880,
+          "level_pct": 57.546833,
+          "pump_command_l_s": 0.0796048,
+          "pump_flow_l_s": 0.07145815,
+          "drain_flow_l_s": 0.099493116
+        },
+        {
+          "tick": 3000,
+          "level_pct": 56.95746,
+          "pump_command_l_s": 0.08764728,
+          "pump_flow_l_s": 0.07945476,
+          "drain_flow_l_s": 0.09898083
+        },
+        {
+          "tick": 3120,
+          "level_pct": 56.56522,
+          "pump_command_l_s": 0.094695665,
+          "pump_flow_l_s": 0.08641262,
+          "drain_flow_l_s": 0.098638125
+        },
+        {
+          "tick": 3240,
+          "level_pct": 56.340782,
+          "pump_command_l_s": 0.10076629,
+          "pump_flow_l_s": 0.09237712,
+          "drain_flow_l_s": 0.09844113
+        },
+        {
+          "tick": 3360,
+          "level_pct": 56.256615,
+          "pump_command_l_s": 0.10589516,
+          "pump_flow_l_s": 0.09740067,
+          "drain_flow_l_s": 0.09836665
+        },
+        {
+          "tick": 3480,
+          "level_pct": 56.287178,
+          "pump_command_l_s": 0.11013418,
+          "pump_flow_l_s": 0.10154439,
+          "drain_flow_l_s": 0.09839261
+        },
+        {
+          "tick": 3600,
+          "level_pct": 56.409096,
+          "pump_command_l_s": 0.11354727,
+          "pump_flow_l_s": 0.104876965,
+          "drain_flow_l_s": 0.09849853
+        },
+        {
+          "tick": 3720,
+          "level_pct": 56.601273,
+          "pump_command_l_s": 0.116206795,
+          "pump_flow_l_s": 0.107472666,
+          "drain_flow_l_s": 0.09866573
+        },
+        {
+          "tick": 3840,
+          "level_pct": 56.844955,
+          "pump_command_l_s": 0.11819023,
+          "pump_flow_l_s": 0.10940916,
+          "drain_flow_l_s": 0.09887759
+        },
+        {
+          "tick": 3960,
+          "level_pct": 57.123745,
+          "pump_command_l_s": 0.119577274,
+          "pump_flow_l_s": 0.1107652,
+          "drain_flow_l_s": 0.09911957
+        },
+        {
+          "tick": 4080,
+          "level_pct": 57.42354,
+          "pump_command_l_s": 0.12044753,
+          "pump_flow_l_s": 0.11161873,
+          "drain_flow_l_s": 0.09937923
+        },
+        {
+          "tick": 4200,
+          "level_pct": 57.732445,
+          "pump_command_l_s": 0.120878436,
+          "pump_flow_l_s": 0.112045266,
+          "drain_flow_l_s": 0.09964616
+        },
+        {
+          "tick": 4320,
+          "level_pct": 58.040646,
+          "pump_command_l_s": 0.12094385,
+          "pump_flow_l_s": 0.11211653,
+          "drain_flow_l_s": 0.099911824
+        },
+        {
+          "tick": 4440,
+          "level_pct": 58.340244,
+          "pump_command_l_s": 0.12071284,
+          "pump_flow_l_s": 0.11189949,
+          "drain_flow_l_s": 0.10016946
+        },
+        {
+          "tick": 4560,
+          "level_pct": 58.625107,
+          "pump_command_l_s": 0.12024873,
+          "pump_flow_l_s": 0.11145547,
+          "drain_flow_l_s": 0.100413844
+        },
+        {
+          "tick": 4680,
+          "level_pct": 58.89066,
+          "pump_command_l_s": 0.11960875,
+          "pump_flow_l_s": 0.11083991,
+          "drain_flow_l_s": 0.10064117
+        },
+        {
+          "tick": 4800,
+          "level_pct": 59.13372,
+          "pump_command_l_s": 0.11884362,
+          "pump_flow_l_s": 0.11010192,
+          "drain_flow_l_s": 0.10084882
+        },
+        {
+          "tick": 4920,
+          "level_pct": 59.352306,
+          "pump_command_l_s": 0.11799753,
+          "pump_flow_l_s": 0.10928436,
+          "drain_flow_l_s": 0.10103522
+        },
+        {
+          "tick": 5040,
+          "level_pct": 59.545444,
+          "pump_command_l_s": 0.117108315,
+          "pump_flow_l_s": 0.10842391,
+          "drain_flow_l_s": 0.101199664
+        },
+        {
+          "tick": 5160,
+          "level_pct": 59.713024,
+          "pump_command_l_s": 0.11620754,
+          "pump_flow_l_s": 0.10755124,
+          "drain_flow_l_s": 0.10134215
+        },
+        {
+          "tick": 5280,
+          "level_pct": 59.855618,
+          "pump_command_l_s": 0.11532102,
+          "pump_flow_l_s": 0.10669155,
+          "drain_flow_l_s": 0.10146326
+        },
+        {
+          "tick": 5400,
+          "level_pct": 59.974335,
+          "pump_command_l_s": 0.114469215,
+          "pump_flow_l_s": 0.10586473,
+          "drain_flow_l_s": 0.10156399
+        },
+        {
+          "tick": 5520,
+          "level_pct": 60.070694,
+          "pump_command_l_s": 0.11366773,
+          "pump_flow_l_s": 0.10508609,
+          "drain_flow_l_s": 0.1016457
+        },
+        {
+          "tick": 5640,
+          "level_pct": 60.14651,
+          "pump_command_l_s": 0.11292777,
+          "pump_flow_l_s": 0.104366675,
+          "drain_flow_l_s": 0.10170997
+        },
+        {
+          "tick": 5760,
+          "level_pct": 60.203777,
+          "pump_command_l_s": 0.11225686,
+          "pump_flow_l_s": 0.103713885,
+          "drain_flow_l_s": 0.1017585
+        },
+        {
+          "tick": 5880,
+          "level_pct": 60.244595,
+          "pump_command_l_s": 0.11165915,
+          "pump_flow_l_s": 0.10313193,
+          "drain_flow_l_s": 0.101793095
+        },
+        {
+          "tick": 6000,
+          "level_pct": 60.271076,
+          "pump_command_l_s": 0.11113617,
+          "pump_flow_l_s": 0.102622315,
+          "drain_flow_l_s": 0.10181556
+        },
+        {
+          "tick": 6120,
+          "level_pct": 60.285316,
+          "pump_command_l_s": 0.11068708,
+          "pump_flow_l_s": 0.10218444,
+          "drain_flow_l_s": 0.101827666
+        },
+        {
+          "tick": 6240,
+          "level_pct": 60.28931,
+          "pump_command_l_s": 0.110309355,
+          "pump_flow_l_s": 0.10181583,
+          "drain_flow_l_s": 0.10183111
+        },
+        {
+          "tick": 6360,
+          "level_pct": 60.284946,
+          "pump_command_l_s": 0.10999903,
+          "pump_flow_l_s": 0.10151277,
+          "drain_flow_l_s": 0.10182747
+        },
+        {
+          "tick": 6480,
+          "level_pct": 60.27396,
+          "pump_command_l_s": 0.109751165,
+          "pump_flow_l_s": 0.10127048,
+          "drain_flow_l_s": 0.101818234
+        },
+        {
+          "tick": 6600,
+          "level_pct": 60.257927,
+          "pump_command_l_s": 0.10956011,
+          "pump_flow_l_s": 0.10108353,
+          "drain_flow_l_s": 0.10180472
+        },
+        {
+          "tick": 6720,
+          "level_pct": 60.238243,
+          "pump_command_l_s": 0.109419875,
+          "pump_flow_l_s": 0.10094608,
+          "drain_flow_l_s": 0.10178811
+        },
+        {
+          "tick": 6840,
+          "level_pct": 60.216137,
+          "pump_command_l_s": 0.10932424,
+          "pump_flow_l_s": 0.10085214,
+          "drain_flow_l_s": 0.10176945
+        },
+        {
+          "tick": 6960,
+          "level_pct": 60.192657,
+          "pump_command_l_s": 0.10926706,
+          "pump_flow_l_s": 0.10079571,
+          "drain_flow_l_s": 0.101749614
+        },
+        {
+          "tick": 7080,
+          "level_pct": 60.168686,
+          "pump_command_l_s": 0.10924238,
+          "pump_flow_l_s": 0.10077099,
+          "drain_flow_l_s": 0.10172935
+        },
+        {
+          "tick": 7200,
+          "level_pct": 60.14495,
+          "pump_command_l_s": 0.10924449,
+          "pump_flow_l_s": 0.10077243,
+          "drain_flow_l_s": 0.101709284
+        }
+      ],
+      "rms_difference_pct_points": 0.0,
+      "max_difference_pct_points": 0.0
+    },
+    {
+      "period_ticks": 6,
+      "period_ms": 50.0,
+      "post_disturbance_min_pct": 56.254505,
+      "samples": [
+        {
+          "tick": 6,
+          "level_pct": 39.96142,
+          "pump_command_l_s": 0.16030866,
+          "pump_flow_l_s": 0.0,
+          "drain_flow_l_s": 0.03085889
+        },
+        {
+          "tick": 7,
+          "level_pct": 39.986237,
+          "pump_command_l_s": 0.16030866,
+          "pump_flow_l_s": 0.14998598,
+          "drain_flow_l_s": 0.030856408
+        },
+        {
+          "tick": 120,
+          "level_pct": 42.76923,
+          "pump_command_l_s": 0.15900038,
+          "pump_flow_l_s": 0.14886242,
+          "drain_flow_l_s": 0.031912945
+        },
+        {
+          "tick": 240,
+          "level_pct": 45.634884,
+          "pump_command_l_s": 0.15493448,
+          "pump_flow_l_s": 0.14508282,
+          "drain_flow_l_s": 0.032965694
+        },
+        {
+          "tick": 360,
+          "level_pct": 48.351986,
+          "pump_command_l_s": 0.14870681,
+          "pump_flow_l_s": 0.13919769,
+          "drain_flow_l_s": 0.033933885
+        },
+        {
+          "tick": 480,
+          "level_pct": 50.87716,
+          "pump_command_l_s": 0.14087129,
+          "pump_flow_l_s": 0.13173456,
+          "drain_flow_l_s": 0.03480969
+        },
+        {
+          "tick": 600,
+          "level_pct": 53.179626,
+          "pump_command_l_s": 0.13192502,
+          "pump_flow_l_s": 0.12316562,
+          "drain_flow_l_s": 0.035589594
+        },
+        {
+          "tick": 720,
+          "level_pct": 55.23972,
+          "pump_command_l_s": 0.12230602,
+          "pump_flow_l_s": 0.11390592,
+          "drain_flow_l_s": 0.0362733
+        },
+        {
+          "tick": 840,
+          "level_pct": 57.047367,
+          "pump_command_l_s": 0.11239294,
+          "pump_flow_l_s": 0.10431328,
+          "drain_flow_l_s": 0.036862876
+        },
+        {
+          "tick": 960,
+          "level_pct": 58.600624,
+          "pump_command_l_s": 0.10250625,
+          "pump_flow_l_s": 0.09468945,
+          "drain_flow_l_s": 0.037362143
+        },
+        {
+          "tick": 1080,
+          "level_pct": 59.904278,
+          "pump_command_l_s": 0.09291049,
+          "pump_flow_l_s": 0.085282646,
+          "drain_flow_l_s": 0.037776172
+        },
+        {
+          "tick": 1200,
+          "level_pct": 60.96851,
+          "pump_command_l_s": 0.0838178,
+          "pump_flow_l_s": 0.07629103,
+          "drain_flow_l_s": 0.038110916
+        },
+        {
+          "tick": 1320,
+          "level_pct": 61.807693,
+          "pump_command_l_s": 0.075391814,
+          "pump_flow_l_s": 0.067867376,
+          "drain_flow_l_s": 0.038372897
+        },
+        {
+          "tick": 1440,
+          "level_pct": 62.439316,
+          "pump_command_l_s": 0.06775193,
+          "pump_flow_l_s": 0.060124107,
+          "drain_flow_l_s": 0.038569
+        },
+        {
+          "tick": 1560,
+          "level_pct": 62.883034,
+          "pump_command_l_s": 0.060977746,
+          "pump_flow_l_s": 0.053139225,
+          "drain_flow_l_s": 0.038706265
+        },
+        {
+          "tick": 1680,
+          "level_pct": 63.159897,
+          "pump_command_l_s": 0.055113215,
+          "pump_flow_l_s": 0.046962503,
+          "drain_flow_l_s": 0.038791787
+        },
+        {
+          "tick": 1800,
+          "level_pct": 63.29171,
+          "pump_command_l_s": 0.05017042,
+          "pump_flow_l_s": 0.0416216,
+          "drain_flow_l_s": 0.03883259
+        },
+        {
+          "tick": 1920,
+          "level_pct": 63.300575,
+          "pump_command_l_s": 0.046132702,
+          "pump_flow_l_s": 0.037126962,
+          "drain_flow_l_s": 0.038835596
+        },
+        {
+          "tick": 2040,
+          "level_pct": 63.20848,
+          "pump_command_l_s": 0.0429578,
+          "pump_flow_l_s": 0.033474725,
+          "drain_flow_l_s": 0.038807567
+        },
+        {
+          "tick": 2160,
+          "level_pct": 63.03697,
+          "pump_command_l_s": 0.040580906,
+          "pump_flow_l_s": 0.03064578,
+          "drain_flow_l_s": 0.03875506
+        },
+        {
+          "tick": 2280,
+          "level_pct": 62.806694,
+          "pump_command_l_s": 0.038918942,
+          "pump_flow_l_s": 0.028601732,
+          "drain_flow_l_s": 0.038684335
+        },
+        {
+          "tick": 2400,
+          "level_pct": 62.53689,
+          "pump_command_l_s": 0.037876293,
+          "pump_flow_l_s": 0.027280059,
+          "drain_flow_l_s": 0.03860124
+        },
+        {
+          "tick": 2401,
+          "level_pct": 62.520954,
+          "pump_command_l_s": 0.037876293,
+          "pump_flow_l_s": 0.027231453,
+          "drain_flow_l_s": 0.10371186
+        },
+        {
+          "tick": 2520,
+          "level_pct": 60.812027,
+          "pump_command_l_s": 0.049755383,
+          "pump_flow_l_s": 0.040300984,
+          "drain_flow_l_s": 0.10228245
+        },
+        {
+          "tick": 2640,
+          "level_pct": 59.434326,
+          "pump_command_l_s": 0.06070242,
+          "pump_flow_l_s": 0.051980805,
+          "drain_flow_l_s": 0.101115175
+        },
+        {
+          "tick": 2760,
+          "level_pct": 58.355804,
+          "pump_command_l_s": 0.07071676,
+          "pump_flow_l_s": 0.062277507,
+          "drain_flow_l_s": 0.10019169
+        },
+        {
+          "tick": 2880,
+          "level_pct": 57.539326,
+          "pump_command_l_s": 0.07976044,
+          "pump_flow_l_s": 0.071399175,
+          "drain_flow_l_s": 0.099486634
+        },
+        {
+          "tick": 3000,
+          "level_pct": 56.951527,
+          "pump_command_l_s": 0.08780718,
+          "pump_flow_l_s": 0.079425484,
+          "drain_flow_l_s": 0.09897568
+        },
+        {
+          "tick": 3120,
+          "level_pct": 56.561134,
+          "pump_command_l_s": 0.09485262,
+          "pump_flow_l_s": 0.08640521,
+          "drain_flow_l_s": 0.09863456
+        },
+        {
+          "tick": 3240,
+          "level_pct": 56.338654,
+          "pump_command_l_s": 0.1009146,
+          "pump_flow_l_s": 0.09238506,
+          "drain_flow_l_s": 0.09843927
+        },
+        {
+          "tick": 3360,
+          "level_pct": 56.256416,
+          "pump_command_l_s": 0.10603059,
+          "pump_flow_l_s": 0.097418636,
+          "drain_flow_l_s": 0.09836647
+        },
+        {
+          "tick": 3480,
+          "level_pct": 56.288788,
+          "pump_command_l_s": 0.110253744,
+          "pump_flow_l_s": 0.10156797,
+          "drain_flow_l_s": 0.098394014
+        },
+        {
+          "tick": 3600,
+          "level_pct": 56.412315,
+          "pump_command_l_s": 0.11364915,
+          "pump_flow_l_s": 0.104902655,
+          "drain_flow_l_s": 0.09850133
+        },
+        {
+          "tick": 3720,
+          "level_pct": 56.605854,
+          "pump_command_l_s": 0.11629014,
+          "pump_flow_l_s": 0.1074978,
+          "drain_flow_l_s": 0.09866972
+        },
+        {
+          "tick": 3840,
+          "level_pct": 56.850624,
+          "pump_command_l_s": 0.118255,
+          "pump_flow_l_s": 0.10943173,
+          "drain_flow_l_s": 0.09888252
+        },
+        {
+          "tick": 3960,
+          "level_pct": 57.13022,
+          "pump_command_l_s": 0.11962408,
+          "pump_flow_l_s": 0.11078386,
+          "drain_flow_l_s": 0.099125184
+        },
+        {
+          "tick": 4080,
+          "level_pct": 57.43054,
+          "pump_command_l_s": 0.1204775,
+          "pump_flow_l_s": 0.11163266,
+          "drain_flow_l_s": 0.099385284
+        },
+        {
+          "tick": 4200,
+          "level_pct": 57.739704,
+          "pump_command_l_s": 0.120893106,
+          "pump_flow_l_s": 0.11205411,
+          "drain_flow_l_s": 0.09965242
+        },
+        {
+          "tick": 4320,
+          "level_pct": 58.04792,
+          "pump_command_l_s": 0.12094504,
+          "pump_flow_l_s": 0.11212028,
+          "drain_flow_l_s": 0.09991809
+        },
+        {
+          "tick": 4440,
+          "level_pct": 58.34733,
+          "pump_command_l_s": 0.12070242,
+          "pump_flow_l_s": 0.11189836,
+          "drain_flow_l_s": 0.10017554
+        },
+        {
+          "tick": 4560,
+          "level_pct": 58.631817,
+          "pump_command_l_s": 0.12022875,
+          "pump_flow_l_s": 0.11144998,
+          "drain_flow_l_s": 0.10041959
+        },
+        {
+          "tick": 4680,
+          "level_pct": 58.89685,
+          "pump_command_l_s": 0.119581215,
+          "pump_flow_l_s": 0.11083069,
+          "drain_flow_l_s": 0.10064646
+        },
+        {
+          "tick": 4800,
+          "level_pct": 59.139282,
+          "pump_command_l_s": 0.11881044,
+          "pump_flow_l_s": 0.11008964,
+          "drain_flow_l_s": 0.10085356
+        },
+        {
+          "tick": 4920,
+          "level_pct": 59.35716,
+          "pump_command_l_s": 0.11796051,
+          "pump_flow_l_s": 0.10926976,
+          "drain_flow_l_s": 0.10103936
+        },
+        {
+          "tick": 5040,
+          "level_pct": 59.54955,
+          "pump_command_l_s": 0.11706903,
+          "pump_flow_l_s": 0.10840771,
+          "drain_flow_l_s": 0.10120316
+        },
+        {
+          "tick": 5160,
+          "level_pct": 59.71636,
+          "pump_command_l_s": 0.11616748,
+          "pump_flow_l_s": 0.10753419,
+          "drain_flow_l_s": 0.10134499
+        },
+        {
+          "tick": 5280,
+          "level_pct": 59.85819,
+          "pump_command_l_s": 0.1152814,
+          "pump_flow_l_s": 0.10667424,
+          "drain_flow_l_s": 0.10146544
+        },
+        {
+          "tick": 5400,
+          "level_pct": 59.976173,
+          "pump_command_l_s": 0.11443106,
+          "pump_flow_l_s": 0.10584779,
+          "drain_flow_l_s": 0.101565555
+        },
+        {
+          "tick": 5520,
+          "level_pct": 60.071846,
+          "pump_command_l_s": 0.11363186,
+          "pump_flow_l_s": 0.105069965,
+          "drain_flow_l_s": 0.10164668
+        },
+        {
+          "tick": 5640,
+          "level_pct": 60.14703,
+          "pump_command_l_s": 0.11289486,
+          "pump_flow_l_s": 0.1043518,
+          "drain_flow_l_s": 0.10171041
+        },
+        {
+          "tick": 5760,
+          "level_pct": 60.203735,
+          "pump_command_l_s": 0.11222731,
+          "pump_flow_l_s": 0.1037005,
+          "drain_flow_l_s": 0.101758465
+        },
+        {
+          "tick": 5880,
+          "level_pct": 60.244064,
+          "pump_command_l_s": 0.11163326,
+          "pump_flow_l_s": 0.10312026,
+          "drain_flow_l_s": 0.10179265
+        },
+        {
+          "tick": 6000,
+          "level_pct": 60.270138,
+          "pump_command_l_s": 0.111114055,
+          "pump_flow_l_s": 0.10261252,
+          "drain_flow_l_s": 0.10181477
+        },
+        {
+          "tick": 6120,
+          "level_pct": 60.284042,
+          "pump_command_l_s": 0.110668786,
+          "pump_flow_l_s": 0.10217654,
+          "drain_flow_l_s": 0.10182659
+        },
+        {
+          "tick": 6240,
+          "level_pct": 60.287785,
+          "pump_command_l_s": 0.11029472,
+          "pump_flow_l_s": 0.10180986,
+          "drain_flow_l_s": 0.10182982
+        },
+        {
+          "tick": 6360,
+          "level_pct": 60.283234,
+          "pump_command_l_s": 0.109987915,
+          "pump_flow_l_s": 0.101508625,
+          "drain_flow_l_s": 0.10182603
+        },
+        {
+          "tick": 6480,
+          "level_pct": 60.27213,
+          "pump_command_l_s": 0.1097433,
+          "pump_flow_l_s": 0.101268046,
+          "drain_flow_l_s": 0.101816684
+        },
+        {
+          "tick": 6600,
+          "level_pct": 60.256035,
+          "pump_command_l_s": 0.10955521,
+          "pump_flow_l_s": 0.10108268,
+          "drain_flow_l_s": 0.101803124
+        },
+        {
+          "tick": 6720,
+          "level_pct": 60.236343,
+          "pump_command_l_s": 0.10941761,
+          "pump_flow_l_s": 0.10094663,
+          "drain_flow_l_s": 0.10178651
+        },
+        {
+          "tick": 6840,
+          "level_pct": 60.21428,
+          "pump_command_l_s": 0.10932423,
+          "pump_flow_l_s": 0.10085387,
+          "drain_flow_l_s": 0.101767875
+        },
+        {
+          "tick": 6960,
+          "level_pct": 60.190876,
+          "pump_command_l_s": 0.10926898,
+          "pump_flow_l_s": 0.10079845,
+          "drain_flow_l_s": 0.10174811
+        },
+        {
+          "tick": 7080,
+          "level_pct": 60.16702,
+          "pump_command_l_s": 0.10924581,
+          "pump_flow_l_s": 0.10077454,
+          "drain_flow_l_s": 0.10172794
+        },
+        {
+          "tick": 7200,
+          "level_pct": 60.143414,
+          "pump_command_l_s": 0.10924915,
+          "pump_flow_l_s": 0.10077663,
+          "drain_flow_l_s": 0.10170798
+        }
+      ],
+      "rms_difference_pct_points": 0.027450419413826803,
+      "max_difference_pct_points": 0.09364000000000061
+    },
+    {
+      "period_ticks": 12,
+      "period_ms": 100.0,
+      "post_disturbance_min_pct": 56.254738,
+      "samples": [
+        {
+          "tick": 12,
+          "level_pct": 39.922855,
+          "pump_command_l_s": 0.16061716,
+          "pump_flow_l_s": 0.0,
+          "drain_flow_l_s": 0.030843997
+        },
+        {
+          "tick": 13,
+          "level_pct": 39.94774,
+          "pump_command_l_s": 0.16061716,
+          "pump_flow_l_s": 0.1502816,
+          "drain_flow_l_s": 0.030841516
+        },
+        {
+          "tick": 120,
+          "level_pct": 42.59115,
+          "pump_command_l_s": 0.15934895,
+          "pump_flow_l_s": 0.14931674,
+          "drain_flow_l_s": 0.03184636
+        },
+        {
+          "tick": 240,
+          "level_pct": 45.46939,
+          "pump_command_l_s": 0.15530203,
+          "pump_flow_l_s": 0.14567813,
+          "drain_flow_l_s": 0.032905784
+        },
+        {
+          "tick": 360,
+          "level_pct": 48.20043,
+          "pump_command_l_s": 0.14907095,
+          "pump_flow_l_s": 0.13988425,
+          "drain_flow_l_s": 0.033880584
+        },
+        {
+          "tick": 480,
+          "level_pct": 50.74011,
+          "pump_command_l_s": 0.14121611,
+          "pump_flow_l_s": 0.13247162,
+          "drain_flow_l_s": 0.0347627
+        },
+        {
+          "tick": 600,
+          "level_pct": 53.057037,
+          "pump_command_l_s": 0.13224013,
+          "pump_flow_l_s": 0.123920515,
+          "drain_flow_l_s": 0.035548482
+        },
+        {
+          "tick": 720,
+          "level_pct": 55.131107,
+          "pump_command_l_s": 0.12258553,
+          "pump_flow_l_s": 0.11465325,
+          "drain_flow_l_s": 0.036237556
+        },
+        {
+          "tick": 840,
+          "level_pct": 56.95194,
+          "pump_command_l_s": 0.11263448,
+          "pump_flow_l_s": 0.10503394,
+          "drain_flow_l_s": 0.036831975
+        },
+        {
+          "tick": 960,
+          "level_pct": 58.517387,
+          "pump_command_l_s": 0.10271021,
+          "pump_flow_l_s": 0.095369786,
+          "drain_flow_l_s": 0.037335545
+        },
+        {
+          "tick": 1080,
+          "level_pct": 59.832123,
+          "pump_command_l_s": 0.09307933,
+          "pump_flow_l_s": 0.08591352,
+          "drain_flow_l_s": 0.03775337
+        },
+        {
+          "tick": 1200,
+          "level_pct": 60.9063,
+          "pump_command_l_s": 0.083955236,
+          "pump_flow_l_s": 0.07686713,
+          "drain_flow_l_s": 0.038091425
+        },
+        {
+          "tick": 1320,
+          "level_pct": 61.7543,
+          "pump_command_l_s": 0.07550243,
+          "pump_flow_l_s": 0.06838635,
+          "drain_flow_l_s": 0.03835628
+        },
+        {
+          "tick": 1440,
+          "level_pct": 62.39366,
+          "pump_command_l_s": 0.06784069,
+          "pump_flow_l_s": 0.06058584,
+          "drain_flow_l_s": 0.038554866
+        },
+        {
+          "tick": 1560,
+          "level_pct": 62.844128,
+          "pump_command_l_s": 0.06104958,
+          "pump_flow_l_s": 0.053545315,
+          "drain_flow_l_s": 0.038694263
+        },
+        {
+          "tick": 1680,
+          "level_pct": 63.126835,
+          "pump_command_l_s": 0.05517285,
+          "pump_flow_l_s": 0.047315657,
+          "drain_flow_l_s": 0.03878161
+        },
+        {
+          "tick": 1800,
+          "level_pct": 63.263702,
+          "pump_command_l_s": 0.05022203,
+          "pump_flow_l_s": 0.041925184,
+          "drain_flow_l_s": 0.038823973
+        },
+        {
+          "tick": 1920,
+          "level_pct": 63.27692,
+          "pump_command_l_s": 0.04617998,
+          "pump_flow_l_s": 0.03738472,
+          "drain_flow_l_s": 0.03882832
+        },
+        {
+          "tick": 2040,
+          "level_pct": 63.188583,
+          "pump_command_l_s": 0.043003704,
+          "pump_flow_l_s": 0.033690505,
+          "drain_flow_l_s": 0.038801443
+        },
+        {
+          "tick": 2160,
+          "level_pct": 63.020317,
+          "pump_command_l_s": 0.040627725,
+          "pump_flow_l_s": 0.030823588,
+          "drain_flow_l_s": 0.03874993
+        },
+        {
+          "tick": 2280,
+          "level_pct": 62.792866,
+          "pump_command_l_s": 0.0389682,
+          "pump_flow_l_s": 0.028745882,
+          "drain_flow_l_s": 0.03868007
+        },
+        {
+          "tick": 2400,
+          "level_pct": 62.52554,
+          "pump_command_l_s": 0.037928756,
+          "pump_flow_l_s": 0.027395114,
+          "drain_flow_l_s": 0.03859773
+        },
+        {
+          "tick": 2401,
+          "level_pct": 62.50962,
+          "pump_command_l_s": 0.037928756,
+          "pump_flow_l_s": 0.027296841,
+          "drain_flow_l_s": 0.10370245
+        },
+        {
+          "tick": 2520,
+          "level_pct": 60.795406,
+          "pump_command_l_s": 0.049919065,
+          "pump_flow_l_s": 0.03984161,
+          "drain_flow_l_s": 0.102268554
+        },
+        {
+          "tick": 2640,
+          "level_pct": 59.416096,
+          "pump_command_l_s": 0.060941353,
+          "pump_flow_l_s": 0.051674344,
+          "drain_flow_l_s": 0.10109973
+        },
+        {
+          "tick": 2760,
+          "level_pct": 58.338257,
+          "pump_command_l_s": 0.07100399,
+          "pump_flow_l_s": 0.06207834,
+          "drain_flow_l_s": 0.10017666
+        },
+        {
+          "tick": 2880,
+          "level_pct": 57.523987,
+          "pump_command_l_s": 0.08007403,
+          "pump_flow_l_s": 0.071280345,
+          "drain_flow_l_s": 0.099473394
+        },
+        {
+          "tick": 3000,
+          "level_pct": 56.939377,
+          "pump_command_l_s": 0.088129096,
+          "pump_flow_l_s": 0.079367034,
+          "drain_flow_l_s": 0.09896513
+        },
+        {
+          "tick": 3120,
+          "level_pct": 56.552734,
+          "pump_command_l_s": 0.095168255,
+          "pump_flow_l_s": 0.08639117,
+          "drain_flow_l_s": 0.09862724
+        },
+        {
+          "tick": 3240,
+          "level_pct": 56.334217,
+          "pump_command_l_s": 0.10121256,
+          "pump_flow_l_s": 0.09240219,
+          "drain_flow_l_s": 0.09843539
+        },
+        {
+          "tick": 3360,
+          "level_pct": 56.25589,
+          "pump_command_l_s": 0.10630237,
+          "pump_flow_l_s": 0.09745601,
+          "drain_flow_l_s": 0.09836601
+        },
+        {
+          "tick": 3480,
+          "level_pct": 56.29192,
+          "pump_command_l_s": 0.1104934,
+          "pump_flow_l_s": 0.10161664,
+          "drain_flow_l_s": 0.09839674
+        },
+        {
+          "tick": 3600,
+          "level_pct": 56.418697,
+          "pump_command_l_s": 0.11385309,
+          "pump_flow_l_s": 0.10495552,
+          "drain_flow_l_s": 0.0985069
+        },
+        {
+          "tick": 3720,
+          "level_pct": 56.61499,
+          "pump_command_l_s": 0.116456665,
+          "pump_flow_l_s": 0.10754941,
+          "drain_flow_l_s": 0.09867768
+        },
+        {
+          "tick": 3840,
+          "level_pct": 56.86196,
+          "pump_command_l_s": 0.11838406,
+          "pump_flow_l_s": 0.10947808,
+          "drain_flow_l_s": 0.09889237
+        },
+        {
+          "tick": 3960,
+          "level_pct": 57.143177,
+          "pump_command_l_s": 0.11971703,
+          "pump_flow_l_s": 0.11082221,
+          "drain_flow_l_s": 0.09913642
+        },
+        {
+          "tick": 4080,
+          "level_pct": 57.444557,
+          "pump_command_l_s": 0.12053664,
+          "pump_flow_l_s": 0.11166134,
+          "drain_flow_l_s": 0.09939741
+        },
+        {
+          "tick": 4200,
+          "level_pct": 57.754246,
+          "pump_command_l_s": 0.120921575,
+          "pump_flow_l_s": 0.112072416,
+          "drain_flow_l_s": 0.099664964
+        },
+        {
+          "tick": 4320,
+          "level_pct": 58.0625,
+          "pump_command_l_s": 0.12094644,
+          "pump_flow_l_s": 0.11212816,
+          "drain_flow_l_s": 0.09993064
+        },
+        {
+          "tick": 4440,
+          "level_pct": 58.36151,
+          "pump_command_l_s": 0.12068076,
+          "pump_flow_l_s": 0.111896425,
+          "drain_flow_l_s": 0.10018772
+        },
+        {
+          "tick": 4560,
+          "level_pct": 58.64525,
+          "pump_command_l_s": 0.12018802,
+          "pump_flow_l_s": 0.111439176,
+          "drain_flow_l_s": 0.1004311
+        },
+        {
+          "tick": 4680,
+          "level_pct": 58.909237,
+          "pump_command_l_s": 0.11952545,
+          "pump_flow_l_s": 0.11081222,
+          "drain_flow_l_s": 0.100657046
+        },
+        {
+          "tick": 4800,
+          "level_pct": 59.150406,
+          "pump_command_l_s": 0.118743464,
+          "pump_flow_l_s": 0.110065006,
+          "drain_flow_l_s": 0.100863054
+        },
+        {
+          "tick": 4920,
+          "level_pct": 59.366863,
+          "pump_command_l_s": 0.117885955,
+          "pump_flow_l_s": 0.10924043,
+          "drain_flow_l_s": 0.10104762
+        },
+        {
+          "tick": 5040,
+          "level_pct": 59.557743,
+          "pump_command_l_s": 0.11699015,
+          "pump_flow_l_s": 0.10837519,
+          "drain_flow_l_s": 0.101210125
+        },
+        {
+          "tick": 5160,
+          "level_pct": 59.72301,
+          "pump_command_l_s": 0.116087124,
+          "pump_flow_l_s": 0.10749991,
+          "drain_flow_l_s": 0.101350635
+        },
+        {
+          "tick": 5280,
+          "level_pct": 59.863316,
+          "pump_command_l_s": 0.115202054,
+          "pump_flow_l_s": 0.10663952,
+          "drain_flow_l_s": 0.10146979
+        },
+        {
+          "tick": 5400,
+          "level_pct": 59.979828,
+          "pump_command_l_s": 0.1143548,
+          "pump_flow_l_s": 0.10581374,
+          "drain_flow_l_s": 0.101568654
+        },
+        {
+          "tick": 5520,
+          "level_pct": 60.074123,
+          "pump_command_l_s": 0.11356029,
+          "pump_flow_l_s": 0.10503758,
+          "drain_flow_l_s": 0.101648614
+        },
+        {
+          "tick": 5640,
+          "level_pct": 60.14805,
+          "pump_command_l_s": 0.11282924,
+          "pump_flow_l_s": 0.10432185,
+          "drain_flow_l_s": 0.10171127
+        },
+        {
+          "tick": 5760,
+          "level_pct": 60.203632,
+          "pump_command_l_s": 0.112168506,
+          "pump_flow_l_s": 0.10367364,
+          "drain_flow_l_s": 0.10175838
+        },
+        {
+          "tick": 5880,
+          "level_pct": 60.24299,
+          "pump_command_l_s": 0.111581825,
+          "pump_flow_l_s": 0.10309692,
+          "drain_flow_l_s": 0.10179175
+        },
+        {
+          "tick": 6000,
+          "level_pct": 60.26824,
+          "pump_command_l_s": 0.11107025,
+          "pump_flow_l_s": 0.1025929,
+          "drain_flow_l_s": 0.101813175
+        },
+        {
+          "tick": 6120,
+          "level_pct": 60.281487,
+          "pump_command_l_s": 0.110632576,
+          "pump_flow_l_s": 0.102160774,
+          "drain_flow_l_s": 0.10182444
+        },
+        {
+          "tick": 6240,
+          "level_pct": 60.284718,
+          "pump_command_l_s": 0.11026591,
+          "pump_flow_l_s": 0.1017979,
+          "drain_flow_l_s": 0.10182723
+        },
+        {
+          "tick": 6360,
+          "level_pct": 60.2798,
+          "pump_command_l_s": 0.109966114,
+          "pump_flow_l_s": 0.10150036,
+          "drain_flow_l_s": 0.10182313
+        },
+        {
+          "tick": 6480,
+          "level_pct": 60.268463,
+          "pump_command_l_s": 0.10972798,
+          "pump_flow_l_s": 0.10126324,
+          "drain_flow_l_s": 0.10181359
+        },
+        {
+          "tick": 6600,
+          "level_pct": 60.252254,
+          "pump_command_l_s": 0.10954578,
+          "pump_flow_l_s": 0.10108101,
+          "drain_flow_l_s": 0.10179993
+        },
+        {
+          "tick": 6720,
+          "level_pct": 60.23256,
+          "pump_command_l_s": 0.109413356,
+          "pump_flow_l_s": 0.10094777,
+          "drain_flow_l_s": 0.10178331
+        },
+        {
+          "tick": 6840,
+          "level_pct": 60.21058,
+          "pump_command_l_s": 0.10932446,
+          "pump_flow_l_s": 0.100857414,
+          "drain_flow_l_s": 0.101764746
+        },
+        {
+          "tick": 6960,
+          "level_pct": 60.187336,
+          "pump_command_l_s": 0.10927297,
+          "pump_flow_l_s": 0.10080401,
+          "drain_flow_l_s": 0.101745114
+        },
+        {
+          "tick": 7080,
+          "level_pct": 60.163696,
+          "pump_command_l_s": 0.109252885,
+          "pump_flow_l_s": 0.10078167,
+          "drain_flow_l_s": 0.10172513
+        },
+        {
+          "tick": 7200,
+          "level_pct": 60.140358,
+          "pump_command_l_s": 0.10925862,
+          "pump_flow_l_s": 0.100785,
+          "drain_flow_l_s": 0.101705395
+        }
+      ],
+      "rms_difference_pct_points": 0.08232331581732827,
+      "max_difference_pct_points": 0.2808610000000016
+    },
+    {
+      "period_ticks": 24,
+      "period_ms": 200.0,
+      "post_disturbance_min_pct": 56.254307,
+      "samples": [
+        {
+          "tick": 24,
+          "level_pct": 39.845787,
+          "pump_command_l_s": 0.16123371,
+          "pump_flow_l_s": 0.0,
+          "drain_flow_l_s": 0.030814214
+        },
+        {
+          "tick": 25,
+          "level_pct": 39.8708,
+          "pump_command_l_s": 0.16123371,
+          "pump_flow_l_s": 0.15087235,
+          "drain_flow_l_s": 0.030811733
+        },
+        {
+          "tick": 120,
+          "level_pct": 42.23245,
+          "pump_command_l_s": 0.16005374,
+          "pump_flow_l_s": 0.15020134,
+          "drain_flow_l_s": 0.031711813
+        },
+        {
+          "tick": 240,
+          "level_pct": 45.13595,
+          "pump_command_l_s": 0.15604506,
+          "pump_flow_l_s": 0.14685737,
+          "drain_flow_l_s": 0.032784745
+        },
+        {
+          "tick": 360,
+          "level_pct": 47.89503,
+          "pump_command_l_s": 0.14980642,
+          "pump_flow_l_s": 0.14125514,
+          "drain_flow_l_s": 0.03377292
+        },
+        {
+          "tick": 480,
+          "level_pct": 50.463917,
+          "pump_command_l_s": 0.14191166,
+          "pump_flow_l_s": 0.13394976,
+          "drain_flow_l_s": 0.03466781
+        },
+        {
+          "tick": 600,
+          "level_pct": 52.809994,
+          "pump_command_l_s": 0.13287458,
+          "pump_flow_l_s": 0.12543838,
+          "drain_flow_l_s": 0.035465483
+        },
+        {
+          "tick": 720,
+          "level_pct": 54.912235,
+          "pump_command_l_s": 0.12314694,
+          "pump_flow_l_s": 0.11615828,
+          "drain_flow_l_s": 0.036165424
+        },
+        {
+          "tick": 840,
+          "level_pct": 56.759617,
+          "pump_command_l_s": 0.11311836,
+          "pump_flow_l_s": 0.10648669,
+          "drain_flow_l_s": 0.036769614
+        },
+        {
+          "tick": 960,
+          "level_pct": 58.3496,
+          "pump_command_l_s": 0.10311754,
+          "pump_flow_l_s": 0.096742,
+          "drain_flow_l_s": 0.037281875
+        },
+        {
+          "tick": 1080,
+          "level_pct": 59.68663,
+          "pump_command_l_s": 0.093415245,
+          "pump_flow_l_s": 0.08718642,
+          "drain_flow_l_s": 0.037707344
+        },
+        {
+          "tick": 1200,
+          "level_pct": 60.780777,
+          "pump_command_l_s": 0.08422764,
+          "pump_flow_l_s": 0.07802964,
+          "drain_flow_l_s": 0.03805207
+        },
+        {
+          "tick": 1320,
+          "level_pct": 61.646465,
+          "pump_command_l_s": 0.075720765,
+          "pump_flow_l_s": 0.06943353,
+          "drain_flow_l_s": 0.038322706
+        },
+        {
+          "tick": 1440,
+          "level_pct": 62.301346,
+          "pump_command_l_s": 0.068015136,
+          "pump_flow_l_s": 0.061517514,
+          "drain_flow_l_s": 0.038526267
+        },
+        {
+          "tick": 1560,
+          "level_pct": 62.765324,
+          "pump_command_l_s": 0.06119031,
+          "pump_flow_l_s": 0.054364715,
+          "drain_flow_l_s": 0.03866994
+        },
+        {
+          "tick": 1680,
+          "level_pct": 63.05973,
+          "pump_command_l_s": 0.05528947,
+          "pump_flow_l_s": 0.048028324,
+          "drain_flow_l_s": 0.03876094
+        },
+        {
+          "tick": 1800,
+          "level_pct": 63.20669,
+          "pump_command_l_s": 0.05032321,
+          "pump_flow_l_s": 0.042538024,
+          "drain_flow_l_s": 0.03880644
+        },
+        {
+          "tick": 1920,
+          "level_pct": 63.228615,
+          "pump_command_l_s": 0.046273082,
+          "pump_flow_l_s": 0.037905283,
+          "drain_flow_l_s": 0.038813464
+        },
+        {
+          "tick": 2040,
+          "level_pct": 63.14779,
+          "pump_command_l_s": 0.043094743,
+          "pump_flow_l_s": 0.03412672,
+          "drain_flow_l_s": 0.03878889
+        },
+        {
+          "tick": 2160,
+          "level_pct": 62.986027,
+          "pump_command_l_s": 0.04072122,
+          "pump_flow_l_s": 0.031183682,
+          "drain_flow_l_s": 0.03873936
+        },
+        {
+          "tick": 2280,
+          "level_pct": 62.76424,
+          "pump_command_l_s": 0.039067164,
+          "pump_flow_l_s": 0.029038504,
+          "drain_flow_l_s": 0.038671233
+        },
+        {
+          "tick": 2400,
+          "level_pct": 62.501892,
+          "pump_command_l_s": 0.038034737,
+          "pump_flow_l_s": 0.027629457,
+          "drain_flow_l_s": 0.038590413
+        },
+        {
+          "tick": 2401,
+          "level_pct": 62.486004,
+          "pump_command_l_s": 0.038034737,
+          "pump_flow_l_s": 0.027428733,
+          "drain_flow_l_s": 0.10368284
+        },
+        {
+          "tick": 2520,
+          "level_pct": 60.76079,
+          "pump_command_l_s": 0.050252687,
+          "pump_flow_l_s": 0.038885262,
+          "drain_flow_l_s": 0.1022396
+        },
+        {
+          "tick": 2640,
+          "level_pct": 59.37816,
+          "pump_command_l_s": 0.061427828,
+          "pump_flow_l_s": 0.051041625,
+          "drain_flow_l_s": 0.10106756
+        },
+        {
+          "tick": 2760,
+          "level_pct": 58.301716,
+          "pump_command_l_s": 0.071588,
+          "pump_flow_l_s": 0.06166983,
+          "drain_flow_l_s": 0.100145355
+        },
+        {
+          "tick": 2880,
+          "level_pct": 57.491993,
+          "pump_command_l_s": 0.0807106,
+          "pump_flow_l_s": 0.071038716,
+          "drain_flow_l_s": 0.099445775
+        },
+        {
+          "tick": 3000,
+          "level_pct": 56.91395,
+          "pump_command_l_s": 0.088781364,
+          "pump_flow_l_s": 0.07925049,
+          "drain_flow_l_s": 0.098943055
+        },
+        {
+          "tick": 3120,
+          "level_pct": 56.535007,
+          "pump_command_l_s": 0.095806636,
+          "pump_flow_l_s": 0.08636622,
+          "drain_flow_l_s": 0.09861178
+        },
+        {
+          "tick": 3240,
+          "level_pct": 56.32462,
+          "pump_command_l_s": 0.10181399,
+          "pump_flow_l_s": 0.092441335,
+          "drain_flow_l_s": 0.098427
+        },
+        {
+          "tick": 3360,
+          "level_pct": 56.254307,
+          "pump_command_l_s": 0.106849715,
+          "pump_flow_l_s": 0.097536504,
+          "drain_flow_l_s": 0.09836461
+        },
+        {
+          "tick": 3480,
+          "level_pct": 56.297817,
+          "pump_command_l_s": 0.11097487,
+          "pump_flow_l_s": 0.10172004,
+          "drain_flow_l_s": 0.09840188
+        },
+        {
+          "tick": 3600,
+          "level_pct": 56.43125,
+          "pump_command_l_s": 0.1142615,
+          "pump_flow_l_s": 0.105067156,
+          "drain_flow_l_s": 0.09851784
+        },
+        {
+          "tick": 3720,
+          "level_pct": 56.633167,
+          "pump_command_l_s": 0.11678892,
+          "pump_flow_l_s": 0.10765806,
+          "drain_flow_l_s": 0.0986935
+        },
+        {
+          "tick": 3840,
+          "level_pct": 56.88462,
+          "pump_command_l_s": 0.11864036,
+          "pump_flow_l_s": 0.10957553,
+          "drain_flow_l_s": 0.09891206
+        },
+        {
+          "tick": 3960,
+          "level_pct": 57.169147,
+          "pump_command_l_s": 0.119900204,
+          "pump_flow_l_s": 0.11090287,
+          "drain_flow_l_s": 0.099158935
+        },
+        {
+          "tick": 4080,
+          "level_pct": 57.472675,
+          "pump_command_l_s": 0.120651685,
+          "pump_flow_l_s": 0.111721925,
+          "drain_flow_l_s": 0.09942173
+        },
+        {
+          "tick": 4200,
+          "level_pct": 57.783424,
+          "pump_command_l_s": 0.12097493,
+          "pump_flow_l_s": 0.11211141,
+          "drain_flow_l_s": 0.09969014
+        },
+        {
+          "tick": 4320,
+          "level_pct": 58.091747,
+          "pump_command_l_s": 0.12094561,
+          "pump_flow_l_s": 0.11214565,
+          "drain_flow_l_s": 0.099955805
+        },
+        {
+          "tick": 4440,
+          "level_pct": 58.389965,
+          "pump_command_l_s": 0.12063377,
+          "pump_flow_l_s": 0.11189358,
+          "drain_flow_l_s": 0.10021214
+        },
+        {
+          "tick": 4560,
+          "level_pct": 58.672173,
+          "pump_command_l_s": 0.120103195,
+          "pump_flow_l_s": 0.11141801,
+          "drain_flow_l_s": 0.10045416
+        },
+        {
+          "tick": 4680,
+          "level_pct": 58.934048,
+          "pump_command_l_s": 0.11941092,
+          "pump_flow_l_s": 0.110775426,
+          "drain_flow_l_s": 0.10067825
+        },
+        {
+          "tick": 4800,
+          "level_pct": 59.172653,
+          "pump_command_l_s": 0.11860708,
+          "pump_flow_l_s": 0.110015474,
+          "drain_flow_l_s": 0.10088204
+        },
+        {
+          "tick": 4920,
+          "level_pct": 59.38625,
+          "pump_command_l_s": 0.11773489,
+          "pump_flow_l_s": 0.10918132,
+          "drain_flow_l_s": 0.10106413
+        },
+        {
+          "tick": 5040,
+          "level_pct": 59.574085,
+          "pump_command_l_s": 0.116830975,
+          "pump_flow_l_s": 0.10830956,
+          "drain_flow_l_s": 0.10122402
+        },
+        {
+          "tick": 5160,
+          "level_pct": 59.736244,
+          "pump_command_l_s": 0.11592561,
+          "pump_flow_l_s": 0.107430674,
+          "drain_flow_l_s": 0.10136188
+        },
+        {
+          "tick": 5280,
+          "level_pct": 59.873478,
+          "pump_command_l_s": 0.115043096,
+          "pump_flow_l_s": 0.10656935,
+          "drain_flow_l_s": 0.10147842
+        },
+        {
+          "tick": 5400,
+          "level_pct": 59.98704,
+          "pump_command_l_s": 0.11420245,
+          "pump_flow_l_s": 0.10574502,
+          "drain_flow_l_s": 0.10157477
+        },
+        {
+          "tick": 5520,
+          "level_pct": 60.07858,
+          "pump_command_l_s": 0.11341777,
+          "pump_flow_l_s": 0.104972295,
+          "drain_flow_l_s": 0.10165239
+        },
+        {
+          "tick": 5640,
+          "level_pct": 60.149986,
+          "pump_command_l_s": 0.112698965,
+          "pump_flow_l_s": 0.10426156,
+          "drain_flow_l_s": 0.10171293
+        },
+        {
+          "tick": 5760,
+          "level_pct": 60.20333,
+          "pump_command_l_s": 0.11205218,
+          "pump_flow_l_s": 0.103619605,
+          "drain_flow_l_s": 0.10175814
+        },
+        {
+          "tick": 5880,
+          "level_pct": 60.24075,
+          "pump_command_l_s": 0.111480474,
+          "pump_flow_l_s": 0.103049956,
+          "drain_flow_l_s": 0.10178986
+        },
+        {
+          "tick": 6000,
+          "level_pct": 60.264385,
+          "pump_command_l_s": 0.11098424,
+          "pump_flow_l_s": 0.102553524,
+          "drain_flow_l_s": 0.10180992
+        },
+        {
+          "tick": 6120,
+          "level_pct": 60.276325,
+          "pump_command_l_s": 0.11056184,
+          "pump_flow_l_s": 0.10212918,
+          "drain_flow_l_s": 0.10182008
+        },
+        {
+          "tick": 6240,
+          "level_pct": 60.27855,
+          "pump_command_l_s": 0.11021002,
+          "pump_flow_l_s": 0.10177406,
+          "drain_flow_l_s": 0.101822026
+        },
+        {
+          "tick": 6360,
+          "level_pct": 60.272923,
+          "pump_command_l_s": 0.10992415,
+          "pump_flow_l_s": 0.10148393,
+          "drain_flow_l_s": 0.10181732
+        },
+        {
+          "tick": 6480,
+          "level_pct": 60.261135,
+          "pump_command_l_s": 0.10969892,
+          "pump_flow_l_s": 0.10125374,
+          "drain_flow_l_s": 0.1018074
+        },
+        {
+          "tick": 6600,
+          "level_pct": 60.24472,
+          "pump_command_l_s": 0.10952832,
+          "pump_flow_l_s": 0.10107782,
+          "drain_flow_l_s": 0.101793565
+        },
+        {
+          "tick": 6720,
+          "level_pct": 60.225025,
+          "pump_command_l_s": 0.10940614,
+          "pump_flow_l_s": 0.10095016,
+          "drain_flow_l_s": 0.10177694
+        },
+        {
+          "tick": 6840,
+          "level_pct": 60.203224,
+          "pump_command_l_s": 0.109326065,
+          "pump_flow_l_s": 0.10086464,
+          "drain_flow_l_s": 0.10175853
+        },
+        {
+          "tick": 6960,
+          "level_pct": 60.180313,
+          "pump_command_l_s": 0.10928191,
+          "pump_flow_l_s": 0.10081523,
+          "drain_flow_l_s": 0.101739176
+        },
+        {
+          "tick": 7080,
+          "level_pct": 60.15712,
+          "pump_command_l_s": 0.10926779,
+          "pump_flow_l_s": 0.1007961,
+          "drain_flow_l_s": 0.101719566
+        },
+        {
+          "tick": 7200,
+          "level_pct": 60.13432,
+          "pump_command_l_s": 0.109278135,
+          "pump_flow_l_s": 0.10080181,
+          "drain_flow_l_s": 0.10170028
+        }
+      ],
+      "rms_difference_pct_points": 0.19196478333274042,
+      "max_difference_pct_points": 0.6550129999999967
+    }
+  ]
+}

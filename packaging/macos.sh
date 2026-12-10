@@ -50,3 +50,6 @@ hdiutil verify "$output"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$output"
 trap 'hdiutil detach "$work/mounted"; rm -rf -- "$work"' EXIT
 "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim" examples > /dev/null
+if [[ -n "${4:-}" ]]; then
+    python3 packaging/test-nautilus.py "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim"       "$work/mounted/Factory Sim.app/Contents/Resources"
+fi

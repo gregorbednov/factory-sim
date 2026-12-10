@@ -139,7 +139,7 @@ impl Window {
     }
 
     fn insert(&mut self, project: Project, path: Option<PathBuf>) -> Result<()> {
-        let session = Session::new(project.clone(), true)?;
+        let session = Session::new(project.clone(), false)?;
         let studio = self.config.document(project, path, session)?;
         self.tabs.push(Tab {
             id: self.next_id,

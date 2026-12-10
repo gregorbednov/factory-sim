@@ -52,9 +52,15 @@ case "$arch" in
     ;;
   *) echo "Unsupported Linux architecture: $arch" >&2; exit 1 ;;
 esac
-curl --fail --location --retry 3 -o "$work/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage"
-curl --fail --location --retry 3 -o "$work/runtime" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch"
+curl --fail --silent --show-error --location --retry 3 -o "$work/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage"
+curl --fail --silent --show-error --location --retry 3 -o "$work/runtime" "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch"
 (cd "$work" && printf '%s  %s\n' "$tool_sha" appimagetool "$runtime_sha" runtime | sha256sum --check)
 chmod +x "$work/appimagetool"
-ARCH="$arch" "$work/appimagetool" --appimage-extract-and-run --no-appstream --runtime-file "$work/runtime" "$app" "$output"
-"$output" --appimage-extract-and-run examples > /dev/null
+APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$arch" "$work/appimagetool" --no-appstream --runtime-file "$work/runtime" "$app" "$output"
+APPIMAGE_EXTRACT_AND_RUN=1 "$output" examples > /dev/null
+if [[ -n "${3:-}" ]]; then
+    # The pinned runtime is the prefix of the image; extract its SquashFS payload.
+    offset=$(wc -c < "$work/runtime")
+    unsquashfs -no-progress -offset "$offset" -dest "$work/extracted" "$output" > /dev/null
+    python3 packaging/test-nautilus.py "$work/extracted/usr/bin/factory-sim"       "$work/extracted/usr/share/factory-sim"
+fi

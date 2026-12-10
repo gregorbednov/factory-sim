@@ -1,0 +1,115 @@
+{
+  "replications": 100,
+  "controllers_per_replication": 100,
+  "horizon_ms": 203,
+  "seed": 42,
+  "library_sha256": "926b23b5f4905298ef2e177f4b9ee4328e7ffb5585ff1fac1cb60d16b16d7547",
+  "binary_sha256": {
+    "previous": "b422fff37737e45ffca3312f91421e9c52ce913c31faea27b72e7303e7c35abd",
+    "prepared": "4670277b8835a2e2cea5b3a366d9d16fafab46c5fd930b0617261960e61b582d"
+  },
+  "series": [
+    {
+      "variant": "previous",
+      "workers": 1,
+      "go_threads": 1,
+      "repeat": 1,
+      "wall_ns": 1312258629,
+      "peak_rss_kib": 33424
+    },
+    {
+      "variant": "prepared",
+      "workers": 1,
+      "go_threads": 1,
+      "repeat": 1,
+      "wall_ns": 937565673,
+      "peak_rss_kib": 33916
+    },
+    {
+      "variant": "prepared",
+      "workers": 1,
+      "go_threads": 1,
+      "repeat": 2,
+      "wall_ns": 947814748,
+      "peak_rss_kib": 32984
+    },
+    {
+      "variant": "previous",
+      "workers": 1,
+      "go_threads": 1,
+      "repeat": 2,
+      "wall_ns": 1348903175,
+      "peak_rss_kib": 33324
+    },
+    {
+      "variant": "previous",
+      "workers": 1,
+      "go_threads": 1,
+      "repeat": 3,
+      "wall_ns": 1346477209,
+      "peak_rss_kib": 33192
+    },
+    {
+      "variant": "prepared",
+      "workers": 1,
+      "go_threads": 1,
+      "repeat": 3,
+      "wall_ns": 940936117,
+      "peak_rss_kib": 34584
+    },
+    {
+      "variant": "prepared",
+      "workers": 8,
+      "go_threads": 8,
+      "repeat": 1,
+      "wall_ns": 514956510,
+      "peak_rss_kib": 61088
+    },
+    {
+      "variant": "previous",
+      "workers": 8,
+      "go_threads": 8,
+      "repeat": 1,
+      "wall_ns": 713123358,
+      "peak_rss_kib": 60488
+    },
+    {
+      "variant": "previous",
+      "workers": 8,
+      "go_threads": 8,
+      "repeat": 2,
+      "wall_ns": 703406499,
+      "peak_rss_kib": 56908
+    },
+    {
+      "variant": "prepared",
+      "workers": 8,
+      "go_threads": 8,
+      "repeat": 2,
+      "wall_ns": 504358548,
+      "peak_rss_kib": 53364
+    },
+    {
+      "variant": "prepared",
+      "workers": 8,
+      "go_threads": 8,
+      "repeat": 3,
+      "wall_ns": 476139727,
+      "peak_rss_kib": 60924
+    },
+    {
+      "variant": "previous",
+      "workers": 8,
+      "go_threads": 8,
+      "repeat": 3,
+      "wall_ns": 759238077,
+      "peak_rss_kib": 63504
+    }
+  ],
+  "file_sha256": {
+    "passport.json": "5b6d3ae56b2991e84f9f986f2ffe84d8e930d7199e6752d46843361bb8d995e9",
+    "summary.json": "c8aeb0ca36a8d01cbf5fe36e7b1e85ef7064f4b91e5054b3dad133d2898e4215",
+    "events.csv": "41db794be75620fa84a05d0092d3b060a76289461ad936a99dde47e5b201841b",
+    "physical.json": "b5fd245f7d3b9d3f9dc5c973eca0a1a7f83559a63aa3071ded1144316f14cfa8"
+  }
+}

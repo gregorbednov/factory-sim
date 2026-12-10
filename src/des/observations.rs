@@ -31,6 +31,8 @@ pub struct ControllerMetadata {
     pub backend: String,
     pub backend_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_artifact_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
     pub period_ticks: u32,
     pub program_sha256: String,
@@ -167,7 +169,8 @@ impl ObservationFile {
                     && !c.backend.is_empty()
                     && c.period_ticks > 0
                     && valid_hash(&c.program_sha256)
-                    && valid_hash(&c.config_sha256),
+                    && valid_hash(&c.config_sha256)
+                    && c.backend_artifact_sha256.as_deref().is_none_or(valid_hash),
                 "invalid controller metadata for {}",
                 c.id
             );

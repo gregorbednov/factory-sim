@@ -1,0 +1,118 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "ticks": 24,
+  "replications": 100,
+  "seed": 42,
+  "controllers_per_replication": 100,
+  "series": [
+    {
+      "condition": "normal",
+      "wall_ns": 28773438396,
+      "peak_rss_kib": 48040,
+      "sum_physics_ns": 9243518174,
+      "sum_plc_ns": 3169835867,
+      "sum_elapsed_ns": 27169413927,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "normal",
+      "wall_ns": 24227748473,
+      "peak_rss_kib": 53424,
+      "sum_physics_ns": 13835336830,
+      "sum_plc_ns": 6391713672,
+      "sum_elapsed_ns": 45758211303,
+      "workers": 2,
+      "go_threads": 2,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "normal",
+      "wall_ns": 14340445669,
+      "peak_rss_kib": 68708,
+      "sum_physics_ns": 16639541358,
+      "sum_plc_ns": 8860165962,
+      "sum_elapsed_ns": 52397375922,
+      "workers": 4,
+      "go_threads": 4,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "normal",
+      "wall_ns": 8150212966,
+      "peak_rss_kib": 97564,
+      "sum_physics_ns": 15758643494,
+      "sum_plc_ns": 10004133828,
+      "sum_elapsed_ns": 52580130610,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "normal",
+      "wall_ns": 20420358431,
+      "peak_rss_kib": 79984,
+      "sum_physics_ns": 18206248554,
+      "sum_plc_ns": 53782294182,
+      "sum_elapsed_ns": 142395696258,
+      "workers": 8,
+      "go_threads": 1,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "normal",
+      "wall_ns": 130648119391,
+      "peak_rss_kib": 50784,
+      "sum_physics_ns": 40657084878,
+      "sum_plc_ns": 17339153536,
+      "sum_elapsed_ns": 129002461026,
+      "workers": 1,
+      "go_threads": 8,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "process-paused",
+      "wall_ns": 79561517148,
+      "peak_rss_kib": 48196,
+      "observed_pause_ns": 250051491,
+      "sum_physics_ns": 25070428192,
+      "sum_plc_ns": 10454601340,
+      "sum_elapsed_ns": 74253085705,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    },
+    {
+      "condition": "cpu-contention",
+      "wall_ns": 46648402867,
+      "peak_rss_kib": 48808,
+      "sum_physics_ns": 16095709562,
+      "sum_plc_ns": 5357314626,
+      "sum_elapsed_ns": 45118435886,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9",
+      "competing_cpu_ids": [
+        0,
+        1
+      ],
+      "competing_process_cpu_ticks": [
+        643,
+        564
+      ],
+      "cpu_ticks_per_second": 100
+    },
+    {
+      "condition": "reverse-replication-order",
+      "wall_ns": 8119680234,
+      "peak_rss_kib": 49468,
+      "sum_physics_ns": 2490641982,
+      "sum_plc_ns": 1003461149,
+      "sum_elapsed_ns": 7731661964,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "20734f7e342f4fe5c5cd90da879b624439cf21cdd72a9c45c2d5473e066fc6d9"
+    }
+  ]
+}

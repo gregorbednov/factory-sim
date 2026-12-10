@@ -30,7 +30,7 @@ fn from_register(entry: &Mapped, word: u16) -> Value {
     match entry.tag.value_type {
         ValueType::Int => Value::Int(signed.into()),
         ValueType::Float => Value::Float(f32::from(signed) / entry.scale),
-        ValueType::Bool => unreachable!("validated register binding"),
+        _ => unreachable!("validated register binding"),
     }
 }
 
@@ -38,7 +38,7 @@ fn to_register(entry: &Mapped, value: Value) -> u16 {
     match value {
         Value::Float(value) => ((value * entry.scale) as i16) as u16,
         Value::Int(value) => (value.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16) as u16,
-        Value::Bool(_) => unreachable!("validated register binding"),
+        _ => unreachable!("validated register binding"),
     }
 }
 

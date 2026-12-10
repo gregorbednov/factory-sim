@@ -1,3 +1,7 @@
+[workspace]
+members = ["crates/factory-controller"]
+resolver = "3"
+
 [package]
 name = "factory-sim"
 version = "0.6.1"
@@ -19,6 +23,8 @@ mcp = ["dep:rmcp", "dep:schemars"]
 web = ["dep:eframe", "dep:wgpu", "dep:glam", "dep:bytemuck", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys", "dep:web-sys", "dep:tobj", "dep:stl_io", "dep:truck-stepio", "dep:truck-meshalgo"]
 
 [dependencies]
+factory-controller = { path = "crates/factory-controller" }
+indexmap = "2"
 k = "=0.32.0"
 urdf-rs = "0.9"
 semver = "1"

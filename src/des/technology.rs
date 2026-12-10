@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     MAX_TIME, Scenario,
     engine::{Event, Remaining, Summary},
-    identifier,
+    identifier, plc,
 };
 
 mod availability;
@@ -818,8 +818,19 @@ struct Flow<'a> {
 }
 
 pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, Vec<Event>)> {
+    run_with_control(graph, scenario, None)
+}
+
+pub(super) fn run_with_control(
+    graph: &Technology,
+    scenario: &Scenario,
+    mut control: Option<&mut plc::Control>,
+) -> Result<(Summary, Vec<Event>)> {
     if let Some(system) = &graph.system {
-        return network::run(system, graph, scenario);
+        return match control {
+            Some(plc) => network::run_controlled(system, graph, scenario, plc),
+            None => network::run(system, graph, scenario),
+        };
     }
     let nodes: BTreeMap<_, _> = graph
         .nodes
@@ -866,15 +877,20 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
             .map(|(i, _)| Reverse((0, i, 0)))
             .collect(),
     };
-    while let Some(Reverse((now, node, action))) = flow.queue.peek().copied() {
+    loop {
+        let scan_at = control.as_ref().and_then(|plc| plc.next_tick(flow.now));
+        let Some(now) = flow.queue.peek().map(|event| event.0.0).into_iter().chain(scan_at).min() else {
+            break;
+        };
         if scenario.horizon_ms.is_some_and(|limit| now > limit) {
             flow.now = scenario.horizon_ms.unwrap();
             break;
         }
         ensure!(now <= MAX_TIME, "technology time exceeds supported range");
-        flow.queue.pop();
+        if let Some(plc) = &mut control {
+            plc.advance_physics(now)?;
+        }
         flow.now = now;
-        flow.complete(node, action)?;
         while let Some(Reverse((stamp, node, action))) = flow.queue.peek().copied() {
             if stamp != now {
                 break;
@@ -882,7 +898,20 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
             flow.queue.pop();
             flow.complete(node, action)?;
         }
-        flow.settle(&links)?;
+        if scan_at == Some(now) && let Some(plc) = &mut control {
+            flow.settle(&links, false, None)?;
+            let pending = graph.nodes.iter().enumerate().map(|(i, node)| {
+                matches!(node.kind, Kind::Machine | Kind::Assembly)
+                    && !flow.state[i].busy
+                    && node.recipes.iter().any(|recipe| flow.recipe_ready(i, &recipe.id))
+            });
+            plc.scan(now, pending)?;
+        }
+        flow.settle(&links, true, control.as_deref())?;
+    }
+    if let Some(plc) = &mut control {
+        flow.now = scenario.horizon_ms.unwrap_or(flow.now);
+        plc.advance_physics(flow.now)?;
     }
     flow.summary.end_ms = flow.now;
     for (index, node) in graph.nodes.iter().enumerate() {
@@ -987,7 +1016,13 @@ impl Flow<'_> {
         Ok(())
     }
 
-    fn settle(&mut self, links: &[Transfer]) -> Result<()> {
+    fn recipe_ready(&self, index: usize, recipe: &str) -> bool {
+        self.graph.nodes[index].ports.iter().enumerate()
+            .filter(|(_, port)| port.direction == Direction::Input && port.recipe == recipe)
+            .all(|(i, port)| self.state[index].counts[i] >= u64::from(port.quantity))
+    }
+
+    fn settle(&mut self, links: &[Transfer], start: bool, control: Option<&plc::Control>) -> Result<()> {
         loop {
             let mut moved = false;
             for &((from, output), (to, input)) in links {
@@ -1087,7 +1122,7 @@ impl Flow<'_> {
                         .blocked_ms += self.now - start;
                     moved = true;
                 }
-                if self.state[index].busy {
+                if !start || self.state[index].busy || control.is_some_and(|plc| !plc.permits(index)) {
                     continue;
                 }
                 for (recipe_index, recipe) in node.recipes.iter().enumerate() {
@@ -1096,9 +1131,7 @@ impl Flow<'_> {
                             port.direction == Direction::Input && port.recipe == recipe.id
                         })
                     };
-                    if !inputs()
-                        .all(|(i, port)| self.state[index].counts[i] >= u64::from(port.quantity))
-                    {
+                    if !self.recipe_ready(index, &recipe.id) {
                         continue;
                     }
                     if self.availability.wait(&node.id, self.now, |end| {
