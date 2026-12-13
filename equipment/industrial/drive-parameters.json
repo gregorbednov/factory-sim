@@ -1,0 +1,362 @@
+{
+  "ee753a35e10856f0e8353989262e94423e579e1c33ea1bf31412489b32ae4253": {
+    "schema_version": 1,
+    "sources": {
+      "ladisk-2024": {
+        "origin": "ThirdPartyModel",
+        "reference": "https://repozitorij.uni-lj.si/Dokument.php?id=188632&lang=slv#page=67",
+        "revision": "Matic Mlinarič, 2024, table 3.4, page 41",
+        "method": "Reducer assignment and three nominal torsional stiffnesses reported for the GP7 studied. Table attributes stiffness to supplier documentation.",
+        "applicability": "Reducer assignments reported for the GP7 studied by Mlinarič. Assembly variants and applicability to other serial numbers require confirmation."
+      },
+      "ladisk-modal-fit-2024": {
+        "origin": "ExperimentalIdentification",
+        "reference": "https://repozitorij.uni-lj.si/Dokument.php?id=188632&lang=slv#page=75",
+        "revision": "Matic Mlinarič, 2024, tables 4.4–4.5, pages 49–50",
+        "method": "Iterative fit of the six torsional joint stiffnesses to modal test results. The fitted first-axis stiffness partly compensates for omitted transverse flexibility at joint 2.",
+        "applicability": "Effective stiffness of the thesis's six-degree-of-freedom basic model for the tested GP7 and mounting. Physical reducer stiffness and transfer to another installation remain unverified."
+      },
+      "shg-32-50-2uh-lw": {
+        "origin": "ManufacturerSpecification",
+        "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh-lw/shg-32-50-2uh-lw",
+        "revision": "Harmonic Drive online product table reviewed 2026-12-04",
+        "method": "T1 and T2 read from the supplier's torsional stiffness table.",
+        "applicability": "SHG-32-50-2UH-LW catalog characteristic, the variant cited for this axis in the GP7 thesis. Installation in a particular robot requires confirmation."
+      },
+      "shg-25-100-2uh": {
+        "origin": "ManufacturerSpecification",
+        "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-25-100-2uh",
+        "revision": "Harmonic Drive online product table reviewed 2026-12-04",
+        "method": "T1 and T2 read from the supplier's torsional stiffness table.",
+        "applicability": "SHG-25-100-2UH catalog characteristic, the variant cited for this axis in the GP7 thesis. Installation in a particular robot requires confirmation."
+      },
+      "shg-20-100-2uh": {
+        "origin": "ManufacturerSpecification",
+        "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-20-100-2uh",
+        "revision": "Harmonic Drive online product table reviewed 2026-12-04",
+        "method": "T1 and T2 read from the supplier's torsional stiffness table.",
+        "applicability": "SHG-20-100-2UH catalog characteristic, the variant cited for this axis in the GP7 thesis. Installation in a particular robot requires confirmation."
+      }
+    },
+    "joints": {
+      "joint_1_s": {
+        "reducer_model": {
+          "value": "SHG-32-50",
+          "source": "ladisk-2024",
+          "unit": "identifier"
+        },
+        "torsional_stiffness_K1": {
+          "value": 54000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh-lw/shg-32-50-2uh-lw",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K2": {
+          "value": 78000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh-lw/shg-32-50-2uh-lw",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K3": {
+          "value": 98000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh-lw/shg-32-50-2uh-lw",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "stiffness": {
+          "value": 68000,
+          "source": "ladisk-modal-fit-2024",
+          "unit": "N m/rad"
+        },
+        "torsional_breakpoint_T1": {
+          "value": 29,
+          "source": "shg-32-50-2uh-lw",
+          "unit": "N m"
+        },
+        "torsional_breakpoint_T2": {
+          "value": 108,
+          "source": "shg-32-50-2uh-lw",
+          "unit": "N m"
+        }
+      },
+      "joint_2_l": {
+        "reducer_model": {
+          "value": "SHG-25-100",
+          "source": "ladisk-2024",
+          "unit": "identifier"
+        },
+        "torsional_stiffness_K1": {
+          "value": 31000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-25-100-2uh",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K2": {
+          "value": 50000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-25-100-2uh",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K3": {
+          "value": 57000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-25-100-2uh",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "stiffness": {
+          "value": 77000,
+          "source": "ladisk-modal-fit-2024",
+          "unit": "N m/rad"
+        },
+        "torsional_breakpoint_T1": {
+          "value": 14,
+          "source": "shg-25-100-2uh",
+          "unit": "N m"
+        },
+        "torsional_breakpoint_T2": {
+          "value": 48,
+          "source": "shg-25-100-2uh",
+          "unit": "N m"
+        }
+      },
+      "joint_3_u": {
+        "reducer_model": {
+          "value": "SHG-20-100",
+          "source": "ladisk-2024",
+          "unit": "identifier"
+        },
+        "torsional_stiffness_K1": {
+          "value": 16000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-20-100-2uh",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K2": {
+          "value": 25000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-20-100-2uh",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K3": {
+          "value": 29000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/hollow-shaft-gear-units/shg-2uh/shg-20-100-2uh",
+              "result": "Catalog stiffness agrees for the cited reducer."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "stiffness": {
+          "value": 50000,
+          "source": "ladisk-modal-fit-2024",
+          "unit": "N m/rad"
+        },
+        "torsional_breakpoint_T1": {
+          "value": 7,
+          "source": "shg-20-100-2uh",
+          "unit": "N m"
+        },
+        "torsional_breakpoint_T2": {
+          "value": 25,
+          "source": "shg-20-100-2uh",
+          "unit": "N m"
+        }
+      },
+      "joint_4_r": {
+        "reducer_model": {
+          "value": "SHF-20-50-2SH-SP",
+          "source": "ladisk-2024",
+          "unit": "identifier"
+        },
+        "torsional_stiffness_K1": {
+          "value": 13000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/simplicity-gear-units/shf-2sh/shf-20-50-2sh",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K2": {
+          "value": 18000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/simplicity-gear-units/shf-2sh/shf-20-50-2sh",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K3": {
+          "value": 23000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/gear-units/simplicity-gear-units/shf-2sh/shf-20-50-2sh",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "stiffness": {
+          "value": 18000,
+          "source": "ladisk-modal-fit-2024",
+          "unit": "N m/rad"
+        }
+      },
+      "joint_5_b": {
+        "reducer_model": {
+          "value": "CSD-17-80-2A-R-SP",
+          "source": "ladisk-2024",
+          "unit": "identifier"
+        },
+        "torsional_stiffness_K1": {
+          "value": 8400,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/component-sets/cup-type/csd-2a/csd-17-80-2a-r",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K2": {
+          "value": 9400,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/component-sets/cup-type/csd-2a/csd-17-80-2a-r",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K3": {
+          "value": 13000,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/component-sets/cup-type/csd-2a/csd-17-80-2a-r",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "stiffness": {
+          "value": 9400,
+          "source": "ladisk-modal-fit-2024",
+          "unit": "N m/rad"
+        }
+      },
+      "joint_6_t": {
+        "reducer_model": {
+          "value": "CSG-14-50-2A-R-SP",
+          "source": "ladisk-2024",
+          "unit": "identifier"
+        },
+        "torsional_stiffness_K1": {
+          "value": 3400,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/component-sets/cup-type/csg-2a/csg-14-50-2a-r",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K2": {
+          "value": 4700,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/component-sets/cup-type/csg-2a/csg-14-50-2a-r",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "torsional_stiffness_K3": {
+          "value": 5700,
+          "source": "ladisk-2024",
+          "checks": [
+            {
+              "method": "Cross-check the thesis value in SI units against the cited Harmonic Drive product table.",
+              "reference": "https://www.harmonicdrive.net/products/component-sets/cup-type/csg-2a/csg-14-50-2a-r",
+              "result": "Standard catalog stiffness agrees numerically. Applicability of the standard curve to the SP variant is unverified."
+            }
+          ],
+          "unit": "N m/rad"
+        },
+        "stiffness": {
+          "value": 4700,
+          "source": "ladisk-modal-fit-2024",
+          "unit": "N m/rad"
+        }
+      }
+    }
+  }
+}

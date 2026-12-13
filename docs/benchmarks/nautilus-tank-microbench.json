@@ -1,0 +1,174 @@
+{
+  "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+  "platform": "linux/amd64",
+  "cpu": "Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz",
+  "go_version": "go1.27.4",
+  "GOMAXPROCS": 1,
+  "go": {
+    "BenchmarkTankCompileST": [
+      {
+        "iterations": 37800,
+        "ns/op": 31794.0,
+        "B/op": 19524.0,
+        "allocs/op": 141.0
+      },
+      {
+        "iterations": 37848,
+        "ns/op": 32015.0,
+        "B/op": 19523.0,
+        "allocs/op": 141.0
+      },
+      {
+        "iterations": 37539,
+        "ns/op": 32122.0,
+        "B/op": 19523.0,
+        "allocs/op": 141.0
+      },
+      {
+        "iterations": 36163,
+        "ns/op": 32544.0,
+        "B/op": 19523.0,
+        "allocs/op": 141.0
+      },
+      {
+        "iterations": 37519,
+        "ns/op": 32148.0,
+        "B/op": 19523.0,
+        "allocs/op": 141.0
+      }
+    ],
+    "BenchmarkTankCreateBridge": [
+      {
+        "iterations": 14602,
+        "ns/op": 82391.0,
+        "gc-pause-ns/op": 372.9,
+        "B/op": 65883.0,
+        "allocs/op": 342.0
+      },
+      {
+        "iterations": 14599,
+        "ns/op": 82075.0,
+        "gc-pause-ns/op": 370.8,
+        "B/op": 65882.0,
+        "allocs/op": 342.0
+      },
+      {
+        "iterations": 14695,
+        "ns/op": 81935.0,
+        "gc-pause-ns/op": 366.6,
+        "B/op": 65883.0,
+        "allocs/op": 342.0
+      },
+      {
+        "iterations": 13891,
+        "ns/op": 85769.0,
+        "gc-pause-ns/op": 652.2,
+        "B/op": 65883.0,
+        "allocs/op": 342.0
+      },
+      {
+        "iterations": 13711,
+        "ns/op": 86476.0,
+        "gc-pause-ns/op": 424.0,
+        "B/op": 65883.0,
+        "allocs/op": 342.0
+      }
+    ],
+    "BenchmarkTankScanRuntime": [
+      {
+        "iterations": 475297,
+        "ns/op": 2750.0,
+        "B/op": 3479.0,
+        "allocs/op": 6.0
+      },
+      {
+        "iterations": 473078,
+        "ns/op": 2586.0,
+        "B/op": 3479.0,
+        "allocs/op": 6.0
+      },
+      {
+        "iterations": 475650,
+        "ns/op": 2608.0,
+        "B/op": 3479.0,
+        "allocs/op": 6.0
+      },
+      {
+        "iterations": 471889,
+        "ns/op": 2563.0,
+        "B/op": 3479.0,
+        "allocs/op": 6.0
+      },
+      {
+        "iterations": 479727,
+        "ns/op": 2571.0,
+        "B/op": 3479.0,
+        "allocs/op": 6.0
+      }
+    ],
+    "BenchmarkTankScanBridge": [
+      {
+        "iterations": 440764,
+        "ns/op": 2808.0,
+        "B/op": 3495.0,
+        "allocs/op": 8.0
+      },
+      {
+        "iterations": 435351,
+        "ns/op": 2799.0,
+        "B/op": 3495.0,
+        "allocs/op": 8.0
+      },
+      {
+        "iterations": 441219,
+        "ns/op": 2792.0,
+        "B/op": 3495.0,
+        "allocs/op": 8.0
+      },
+      {
+        "iterations": 438896,
+        "ns/op": 2794.0,
+        "B/op": 3495.0,
+        "allocs/op": 8.0
+      },
+      {
+        "iterations": 452048,
+        "ns/op": 2763.0,
+        "B/op": 3495.0,
+        "allocs/op": 8.0
+      }
+    ]
+  },
+  "c_abi": [
+    {
+      "scans": 300000,
+      "scan_ns": 898936114,
+      "lifecycles": 2000,
+      "lifecycle_ns": 178235372
+    },
+    {
+      "scans": 300000,
+      "scan_ns": 887883422,
+      "lifecycles": 2000,
+      "lifecycle_ns": 174520413
+    },
+    {
+      "scans": 300000,
+      "scan_ns": 907736171,
+      "lifecycles": 2000,
+      "lifecycle_ns": 173803586
+    },
+    {
+      "scans": 300000,
+      "scan_ns": 895576701,
+      "lifecycles": 2000,
+      "lifecycle_ns": 177515559
+    },
+    {
+      "scans": 300000,
+      "scan_ns": 872275022,
+      "lifecycles": 2000,
+      "lifecycle_ns": 177220781
+    }
+  ]
+}

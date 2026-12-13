@@ -16,7 +16,8 @@ ChangesAssociations=yes
 [Files]
 Source: "{#BinaryPath}"; DestDir: "{app}"; Flags: ignoreversion
 
-Source: "..\equipment\industrial\*"; DestDir: "{app}\industrial"; Flags: recursesubdirs
+Source: "..\equipment\industrial\*"; DestDir: "{app}\industrial"; Excludes: "kuka-kr6r900sixx-1.0.0.equipment.factory"; Flags: recursesubdirs
+Source: "..\equipment\experimental\*"; DestDir: "{app}\experimental"; Flags: recursesubdirs
 Source: "..\examples\robotics\*"; DestDir: "{app}\robotics"; Flags: recursesubdirs
 
 #ifdef AdapterDir

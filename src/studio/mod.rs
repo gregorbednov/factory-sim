@@ -150,7 +150,7 @@ pub fn open(
             let p:Project=serde_json::from_value(file.content()?)?;p.validate()?;(p,Some(path),None)
         } else {(Project::empty("Новая линия"),None,Some(path))}
     } else {(Project::demo(),None,None)};
-    let session = Session::new(project.clone(), true)?;
+    let session = Session::new(project.clone(), false)?;
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = backend.flags();
     let options = eframe::NativeOptions {
@@ -493,6 +493,14 @@ fn ribbon_group(ui: &mut Ui, label: &str, controls: impl FnOnce(&mut Ui)) {
     ui.separator();
 }
 
+fn ribbon_hint(ui: &mut Ui, text: &str) {
+    let width = ui.available_width().clamp(240.0, 520.0);
+    ui.allocate_ui(egui::vec2(width, 32.0), |ui| {
+        ui.set_width(width);
+        ui.add(egui::Label::new(egui::RichText::new(text).color(MUTE)).wrap());
+    });
+}
+
 fn draw_card_text(ui: &Ui, rect: egui::Rect, inset: f32, title: &str, description: &str) {
     let painter = ui.painter().with_clip_rect(rect.shrink(3.0));
     let pos = rect.min + egui::vec2(inset, 8.0);
@@ -718,7 +726,7 @@ impl Studio {
 
     fn apply_edits(&mut self) -> Result<()> {
         if self.dirty {
-            let session = Session::new(self.project.clone(), true)?;
+            let session = Session::new(self.project.clone(), false)?;
             session
                 .runtime
                 .handle
@@ -955,8 +963,13 @@ impl Studio {
                         if self.model.equipment_graph_visible() {
                             self.edit_tools(ui, snapshot.running);
                         }
-                        self.model
-                            .ribbon_tools(ui, language, &self.project, !snapshot.running);
+                        self.model.ribbon_tools(
+                            ui,
+                            language,
+                            &self.project,
+                            !snapshot.running,
+                            frame,
+                        );
                     });
                 });
             }
@@ -984,10 +997,15 @@ impl Studio {
         if self.diagram_view {
             ribbon_group(ui, language.text("View"), |ui| {
                 let enabled = View::has_nodes(&self.project);
-                if ui
-                    .add_enabled(enabled, egui::Button::new("−"))
-                    .on_hover_text(language.text("Zoom out"))
-                    .clicked()
+                if command_icons::icon_button(
+                    ui,
+                    Icon::ZoomOut,
+                    language.text("Zoom out"),
+                    language.text("Zoom out"),
+                    enabled,
+                    false,
+                )
+                .clicked()
                 {
                     self.process.command(Tool::ZoomOut);
                 }
@@ -1003,10 +1021,15 @@ impl Studio {
                 {
                     self.process.command(Tool::Fit);
                 }
-                if ui
-                    .add_enabled(enabled, egui::Button::new("+"))
-                    .on_hover_text(language.text("Zoom in"))
-                    .clicked()
+                if command_icons::icon_button(
+                    ui,
+                    Icon::ZoomIn,
+                    language.text("Zoom in"),
+                    language.text("Zoom in"),
+                    enabled,
+                    false,
+                )
+                .clicked()
                 {
                     self.process.command(Tool::ZoomIn);
                 }
@@ -1138,7 +1161,23 @@ impl Studio {
                 });
                 self.edit_tools(ui, snapshot.running);
             }
-            StandRibbon::Experiment => {if ui.button(language.text("Simulation")).clicked(){self.stand_ribbon=StandRibbon::Simulation;}},
+            StandRibbon::Experiment => {
+                ribbon_group(ui, language.text("Results"), |ui| {
+                    if ui
+                        .button(language.text("Open in planning"))
+                        .on_hover_text(language.text(
+                            "Review the recorded measurements and transfer them to the plan",
+                        ))
+                        .clicked()
+                    {
+                        self.model.review_measurements();
+                    }
+                });
+                ribbon_hint(
+                    ui,
+                    language.text("Choose what to record and press Run testbed experiment. To edit the scene, return to the Simulation tab."),
+                );
+            }
             StandRibbon::View => {
                 self.panel_tools(ui);
                 ribbon_group(ui, language.text("View"), |ui| {
@@ -1238,10 +1277,9 @@ impl Studio {
                 });
                 if apply {
                     let result = (|| {
-                        let mut project = self.project.clone();
-                        project.drivers = editor.drivers()?;
-                        project.controllers = editor.controllers.clone();
-                        let session = Session::new(project.clone(), true)?;
+                        let simulation = editor.prepare(&self.project)?;
+                        let project = simulation.project.clone();
+                        let session = Session::from_simulation(simulation, false)?;
                         session
                             .runtime
                             .handle
@@ -1254,7 +1292,9 @@ impl Studio {
                             self.session = session;
                             self.dirty = false;
                             editor.error = None;
-                            editor.section = plc_ui::Section::Status;
+                            if !matches!(editor.section, plc_ui::Section::Embedded | plc_ui::Section::ProjectSignals) {
+                                editor.section = plc_ui::Section::Status;
+                            }
                             self.note_scene_change();
                         }
                         Err(error) => editor.error = Some(format!("{error:#}")),
@@ -1924,7 +1964,7 @@ impl Studio {
         project.instructor_view = self.project.instructor_view;
         project.library_allowlist.clone_from(&self.project.library_allowlist);
         project.validate()?;
-        let session = Session::new(project.clone(), true)?;
+        let session = Session::new(project.clone(), false)?;
         self.history_base = project.clone();
         self.project = project;
         self.session = session;
@@ -2062,8 +2102,11 @@ impl Studio {
                     .show(ui.ctx(), |ui| {
                         egui::Frame::popup(ui.style()).show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let color = if *error { WARN } else { TEXT };
-                                ui.colored_label(color, message);
+                                if *error {
+                                    ui.colored_label(WARN, language.error(message));
+                                } else {
+                                    ui.colored_label(TEXT, message);
+                                }
                                 dismiss = ui.button("×").clicked();
                             });
                         });
@@ -2083,7 +2126,14 @@ impl Studio {
                     let editor = self
                         .plc
                         .get_or_insert_with(|| plc_ui::Editor::new(&self.project));
-                    editor.show(ui, &self.project, &snapshot, self.settings.language);
+                    editor.show(
+                        ui,
+                        &self.project,
+                        &snapshot,
+                        &mut self.session,
+                        self.dirty,
+                        self.settings.language,
+                    );
                 });
             });
             self.dialogs(ui.ctx(), &snapshot);

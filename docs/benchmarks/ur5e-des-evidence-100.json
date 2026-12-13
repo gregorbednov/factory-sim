@@ -1,0 +1,111 @@
+{
+  "completed": 100,
+  "elapsed_ns": 61376627753,
+  "errors": 0,
+  "jobs": 8,
+  "runs": 100,
+  "scheduling": {
+    "available_parallelism": 8,
+    "requested_workers": 100
+  },
+  "status_counts": {
+    "completed": 100,
+    "controller_error": 0,
+    "error": 0,
+    "horizon": 0
+  },
+  "jobs_requested": 100,
+  "first_seed": 3000,
+  "last_seed": 3099,
+  "verified_replays": [
+    0,
+    50,
+    99
+  ],
+  "verified_des_operations": 1,
+  "cell_sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+  "commands_sha256": "c370680a3b1b490af5f1c1f66c040a7036fc71cef6503f5e3fbaa1f616dc889f",
+  "controllers": [
+    {
+      "active": true,
+      "backend": "nautilus",
+      "backend_version": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+      "config_sha256": "354fbf31f501ad5676e4145bc6e430aa97ce25ffc48f8ea94dc9ee029eac2a53",
+      "id": "cell",
+      "period_ticks": 10,
+      "program_sha256": "e0e025b520941c8ec5e33f3282ccf1ced4b1811c025e42e955c583b712cca599"
+    }
+  ],
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "robot_evidence": {
+    "model_sha256": "6868fa63b976dc2ac7ce7acfdebc74ecb2ae094137de3363bfe10dd52ab03399",
+    "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+    "gazebo_worker_sha256": "783950734b9bd04a2d202368b76b7ae54bc5a347c07703dc514e7cdad4014d5a",
+    "gazebo_workcell_sha256": "e79c8498b246d6e3b6a0e9a7b407900fa9a9bb10f843a8c572945e69e3fa9edb",
+    "equipment_id": "universal-robots-ur5e",
+    "equipment_version": "1.0.0",
+    "source_revision": "3852128295499b52f38f82171f5ff3f21ecdfa22",
+    "backend": "gazebo",
+    "drive_mode": "ideal_joint_velocity",
+    "controller": "factory-sim",
+    "controller_version": "0.5.0",
+    "integration_step_ns": 1000000,
+    "controller_period_ticks": 5,
+    "model_passport": {
+      "category": "Experimental",
+      "detail": "L4",
+      "reviewed": "2026-12-04",
+      "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+      "validation_sources": {
+        "Manufacturer specifications": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/prod-usr-man/complianceUR5e/H_g5_sections/appendix_g5/tech_spec_sheet.htm",
+        "UR5e transfer measurements": "https://zenodo.org/records/5849300"
+      },
+      "controller": "Factory Sim joint controller and Nautilus PLC",
+      "validation": {
+        "Contacts": "V0",
+        "Controller": "V0",
+        "Cycle time": "V0",
+        "Drives": "V0",
+        "Energy consumption": "V0",
+        "Geometry": "V0",
+        "Kinematics": "V2",
+        "Payload": "V0",
+        "Rigid-body dynamics": "V0"
+      },
+      "scenarios": {
+        "Attached tool and part": "V2 · Three fixed load assemblies, initial acceleration and position at 40 ms",
+        "Collision prediction": "Nonadjacent mesh surfaces intersect in 94 of 257 sampled poses. Both Coal and CGAL found intersections at all 64 combinations of joint limits. Hardware collision prediction is unverified.",
+        "Contact experiments": "Experimental",
+        "Controlled motion convergence": "1 to 0.5 ms: settling time changed 6.46% (limit 1%), peak torque at most 0.165% (limit 5%)",
+        "Controller torque targets": "Bare arm versus RTDE targets in one transfer: shoulder and elbow RMS errors of 5.54 and 4.88 Nm",
+        "Controller-reported TCP pose": "Held-out UR5e RTDE trace, 2250 samples: RMS 1.472 mm nominal, 0.358 mm after fixed tool alignment",
+        "Controller-reported TCP velocity": "Held-out transfer, 2250 samples. RMS difference from controller TCP velocity: 0.288 mm/s linear with fixed tool alignment and 0.001194 rad/s angular.",
+        "Energy consumption": "Unavailable",
+        "Hardware cycle time": "Unverified",
+        "Joint torques and accelerations": "V2 · 65 unloaded states, joint speeds up to 1 rad/s and accelerations up to 1 rad/s²",
+        "PLC programming": "Supported",
+        "Passive mechanical energy": "Step convergence checked from 2 to 0.25 ms at 20, 40 and 80 ms",
+        "Position-only inverse kinematics": "V2 · 12/12 reachable positions solved from home, 12/12 from nearby seeds (0.1 mm tolerance)",
+        "Reachability": "V2 · Nominal link and TCP poses in 1031 configurations",
+        "Recorded arm supply power": "Held-out transfer: 917.79 J measured, 926.36 J estimated from controller torque, current and speed targets",
+        "Reference cell gripper": "Spring-damper grip with free part rotation. The 0.1 kg blank completed the cycle at a 20 N limit; capture failed at 0.5 N and retention failed at 1.01 N.",
+        "Reference cell trajectory": "At a 6 ms robot scan, refining the physics step from 0.5 to 0.25 ms shifted release by 30 ms. Peak sampled part-position difference was 10.40 mm at 3.18 s (60 ms samples).",
+        "Tool forces and moments": "V2 · Six unit loads at tool0 in 65 configurations",
+        "UR5e reference cell cycle": "Simulated transfer with ideal joint velocities: 4.190 s at 1, 0.5 and 0.25 ms with a 5 ms robot scan",
+        "Unloaded joint motion": "V2 · Compared with Pinocchio at 0–80 ms",
+        "Unloaded round-trip cycle": "1 to 0.5 ms: simulated cycle changed from 1.052 to 1.000 s (4.94%, limit 1%). Largest peak torque change: 0.160% (limit 5%)."
+      },
+      "unloaded_round_trip_convergence": {
+        "coarse_step_us": 1000,
+        "fine_step_us": 500,
+        "coarse_cycle_us": 1052000,
+        "fine_cycle_us": 1000000,
+        "cycle_limit_fraction": 0.01,
+        "cycle_pass": false
+      },
+      "limitation": "The base mass is uncertain. Its inertia is calculated as a solid cylinder. The reference cell gripper and its force limit have no hardware calibration.",
+      "dynamics_scope": "Unloaded arm from rest in the nominal pose, constant effort, 0–80 ms"
+    },
+    "hardware_cycle_time": "unverified"
+  }
+}

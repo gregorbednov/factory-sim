@@ -1,0 +1,84 @@
+{
+  "archive_sha256": "8f4397d21970b25ff74b1e24ffd20dc854bfcad27f0f0233bc8b36dfb2fdc220",
+  "legacy_revision": "0248202cfec1c63f9886f26982726b6240bd133b",
+  "original_workcell_sha256": "b3d2fe1717ae503fc690bdfbe22a40521031fa5c1c22b3d6b151a7abf62bf4cc",
+  "binary_sha256": "b2baeba2f8945410d9f5803135457e799eff72725bbbdefbe376824c933e3915",
+  "nautilus_library_sha256": "2bfb0e4e47b4ca44572821a4952eef8d6eba24a1e44f5892c8067ca3c19e7de1",
+  "results": [
+    {
+      "index": 0,
+      "current": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 0 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      },
+      "historical_workcell": {
+        "matches_archive": true,
+        "completed": true,
+        "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39"
+      },
+      "current_damping_only": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 0 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      },
+      "current_torque_arm_only": {
+        "matches_archive": true,
+        "completed": true,
+        "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39"
+      },
+      "both_grip_changes": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 0 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      }
+    },
+    {
+      "index": 49,
+      "current": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 49 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      },
+      "historical_workcell": {
+        "matches_archive": true,
+        "completed": true,
+        "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39"
+      },
+      "current_damping_only": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 49 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      },
+      "current_torque_arm_only": {
+        "matches_archive": true,
+        "completed": true,
+        "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39"
+      },
+      "both_grip_changes": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 49 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      }
+    },
+    {
+      "index": 99,
+      "current": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 99 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      },
+      "historical_workcell": {
+        "matches_archive": true,
+        "completed": true,
+        "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39"
+      },
+      "current_damping_only": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 99 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      },
+      "current_torque_arm_only": {
+        "matches_archive": true,
+        "completed": true,
+        "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39"
+      },
+      "both_grip_changes": {
+        "matches_archive": false,
+        "first_difference": "Error: replication 99 diverged at /grasp_events/1/positions/blank/0: archived 0.6664138668714196, replayed 0.666409441034045"
+      }
+    }
+  ]
+}

@@ -1,0 +1,275 @@
+{
+  "pinocchio": "4.1.0",
+  "gravity_m_s2": [
+    0,
+    0,
+    -10
+  ],
+  "sample_times_us": [
+    20000,
+    40000,
+    80000
+  ],
+  "initial_state": "all joint angles and rates zero, fixed base, no payload",
+  "models": [
+    {
+      "package": "equipment/experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+      "sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+      "engine": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+      "initial_potential_J": 94.3478513126,
+      "joint_names": [
+        "J1",
+        "J2",
+        "J3",
+        "J4",
+        "J5",
+        "J6"
+      ],
+      "runs": [
+        {
+          "step_us": 2000,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.05165713780691422,
+              "potential_change_J": -0.056816980225391944,
+              "mechanical_energy_change_J": -0.005159842418478888,
+              "drift_fraction_of_released_potential": 0.09081514712696602
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.20706636587155058,
+              "potential_change_J": -0.21737689094403834,
+              "mechanical_energy_change_J": -0.010310525072483756,
+              "drift_fraction_of_released_potential": 0.04743156012447572
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 0.8334638427165333,
+              "potential_change_J": -0.8540688988993566,
+              "mechanical_energy_change_J": -0.020605056182816384,
+              "drift_fraction_of_released_potential": 0.02412575403386101
+            }
+          ],
+          "max_abs_drift_J": 0.020605056182816384
+        },
+        {
+          "step_us": 1000,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.051651935245273416,
+              "potential_change_J": -0.0542316686775024,
+              "mechanical_energy_change_J": -0.0025797334322277266,
+              "drift_fraction_of_released_potential": 0.04756876369725112
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.20702638918588936,
+              "potential_change_J": -0.21218103959718349,
+              "mechanical_energy_change_J": -0.005154650411299144,
+              "drift_fraction_of_released_potential": 0.024293642924386762
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 0.8332310036065339,
+              "potential_change_J": -0.8435332884064053,
+              "mechanical_energy_change_J": -0.01030228479987727,
+              "drift_fraction_of_released_potential": 0.01221325221123193
+            }
+          ],
+          "max_abs_drift_J": 0.01030228479987727
+        },
+        {
+          "step_us": 500,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.051649273286486656,
+              "potential_change_J": -0.05293909262704233,
+              "mechanical_energy_change_J": -0.0012898193405561642,
+              "drift_fraction_of_released_potential": 0.02436421322222095
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.20700623053612935,
+              "potential_change_J": -0.20958340161674016,
+              "mechanical_energy_change_J": -0.0025771710806168358,
+              "drift_fraction_of_released_potential": 0.012296637332614931
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 0.8331149681569839,
+              "potential_change_J": -0.8382660447171872,
+              "mechanical_energy_change_J": -0.005151076560210299,
+              "drift_fraction_of_released_potential": 0.006144918540686162
+            }
+          ],
+          "max_abs_drift_J": 0.005151076560210299
+        },
+        {
+          "step_us": 250,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.0516479271226398,
+              "potential_change_J": -0.052292824894834666,
+              "mechanical_energy_change_J": -0.0006448977721902338,
+              "drift_fraction_of_released_potential": 0.012332433244659822
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.20699610848085687,
+              "potential_change_J": -0.2082846553519886,
+              "mechanical_energy_change_J": -0.0012885468711374415,
+              "drift_fraction_of_released_potential": 0.0061864704769531605
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 0.8330570444677075,
+              "potential_change_J": -0.8356325656554873,
+              "mechanical_energy_change_J": -0.0025755211877793727,
+              "drift_fraction_of_released_potential": 0.003082121608986219
+            }
+          ],
+          "max_abs_drift_J": 0.0025755211877793727
+        }
+      ],
+      "successive_drift_ratios": [
+        2.000047230597027,
+        2.000025563482727,
+        2.00001327290636
+      ]
+    },
+    {
+      "package": "examples/robotics/ur5e-cell.factory",
+      "sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+      "engine": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+      "initial_potential_J": 25.938844896986232,
+      "joint_names": [
+        "shoulder_pan_joint",
+        "shoulder_lift_joint",
+        "elbow_joint",
+        "wrist_1_joint",
+        "wrist_2_joint",
+        "wrist_3_joint"
+      ],
+      "runs": [
+        {
+          "step_us": 2000,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.20180197271603434,
+              "potential_change_J": -0.2219822298698766,
+              "mechanical_energy_change_J": -0.020180257153842973,
+              "drift_fraction_of_released_potential": 0.09090933614673753
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.807152163365571,
+              "potential_change_J": -0.847512987564663,
+              "mechanical_energy_change_J": -0.04036082419909093,
+              "drift_fraction_of_released_potential": 0.04762266158901961
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 3.225220676338983,
+              "potential_change_J": -3.3060440387528978,
+              "mechanical_energy_change_J": -0.0808233624139163,
+              "drift_fraction_of_released_potential": 0.02444715238711835
+            }
+          ],
+          "max_abs_drift_J": 0.0808233624139163
+        },
+        {
+          "step_us": 1000,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.20180208406384934,
+              "potential_change_J": -0.21189222918313178,
+              "mechanical_energy_change_J": -0.010090145119281857,
+              "drift_fraction_of_released_potential": 0.047619231522460705
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.8071564741916013,
+              "potential_change_J": -0.8273371638852787,
+              "mechanical_energy_change_J": -0.020180689693678033,
+              "drift_fraction_of_released_potential": 0.024392340359650946
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 3.2254067128732977,
+              "potential_change_J": -3.265823855987936,
+              "mechanical_energy_change_J": -0.040417143114638066,
+              "drift_fraction_of_released_potential": 0.012375787824726873
+            }
+          ],
+          "max_abs_drift_J": 0.040417143114638066
+        },
+        {
+          "step_us": 500,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.20180214686363884,
+              "potential_change_J": -0.20684722349853146,
+              "mechanical_energy_change_J": -0.005045076634893064,
+              "drift_fraction_of_released_potential": 0.024390352210499372
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.8071587537576219,
+              "potential_change_J": -0.8172491675846558,
+              "mechanical_energy_change_J": -0.010090413827033018,
+              "drift_fraction_of_released_potential": 0.012346802208260175
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 3.2255024633852645,
+              "potential_change_J": -3.2457123996912323,
+              "mechanical_energy_change_J": -0.020209936305967346,
+              "drift_fraction_of_released_potential": 0.006226656529361609
+            }
+          ],
+          "max_abs_drift_J": 0.020209936305967346
+        },
+        {
+          "step_us": 250,
+          "samples": [
+            {
+              "time_us": 20000,
+              "kinetic_J": 0.2018021800147943,
+              "potential_change_J": -0.20432471934309504,
+              "mechanical_energy_change_J": -0.002522539328300155,
+              "drift_fraction_of_released_potential": 0.01234573739491791
+            },
+            {
+              "time_us": 40000,
+              "kinetic_J": 0.8071599243893827,
+              "potential_change_J": -0.812205148493927,
+              "mechanical_energy_change_J": -0.005045224104545554,
+              "drift_fraction_of_released_potential": 0.006211760801936455
+            },
+            {
+              "time_us": 80000,
+              "kinetic_J": 3.225551022209942,
+              "potential_change_J": -3.235656331452205,
+              "mechanical_energy_change_J": -0.01010530924226316,
+              "drift_fraction_of_released_potential": 0.003123109566375909
+            }
+          ],
+          "max_abs_drift_J": 0.01010530924226316
+        }
+      ],
+      "successive_drift_ratios": [
+        1.9997297232184659,
+        1.999864942805593,
+        1.999932493054629
+      ]
+    }
+  ],
+  "actuation": "passive: no joint velocity or effort commands"
+}

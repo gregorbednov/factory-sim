@@ -1,0 +1,39 @@
+{
+  "pinocchio": "4.1.0",
+  "seed": 20261204,
+  "difference_step_rad": 1e-05,
+  "velocity_difference_step_s": 0.0002,
+  "rate_range_rad_s": [
+    -1,
+    1
+  ],
+  "acceleration_range_rad_s2": [
+    -1,
+    1
+  ],
+  "gravity_m_s2": [
+    0,
+    0,
+    -10
+  ],
+  "models": [
+    {
+      "package": "equipment/experimental/fanuc-lrmate200id7l-1.0.0.equipment.factory",
+      "urdf_sha256": "9d7c27672e0d84b6998d6fe3cb20d3a3df18c4553cab92b6a32bd8ca0a06b034",
+      "configurations": 65,
+      "max_mass_matrix_entry_error_kg_m2": 1.908651015014584e-10,
+      "max_gravity_error_Nm": 1.906968805087672e-09,
+      "max_velocity_torque_error_Nm": 3.5316457286382885e-08,
+      "max_inverse_dynamics_error_Nm": 3.481860488818711e-08,
+      "max_forward_error_rad_s2": 2.932277169964692e-07,
+      "max_torque_error_Nm_per_unit_tool_wrench": [
+        2.40668041051606e-11,
+        2.3573587526470874e-11,
+        2.532063447802102e-11,
+        6.178746403406876e-11,
+        4.684086452044767e-11,
+        4.008504639330113e-11
+      ]
+    }
+  ]
+}

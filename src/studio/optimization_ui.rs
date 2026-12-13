@@ -31,7 +31,6 @@ impl Drop for Job {
 #[derive(Default)]
 pub(super) struct Panel {
     config: Config,
-    pub(super) open_on_load: bool,
     job: Option<Job>,
     source: String,
     submitted: Option<(Config,(String,String))>,
@@ -52,6 +51,10 @@ fn number<T: egui::emath::Numeric>(
         ui.label(label);
         ui.add(egui::DragValue::new(value).range(limits));
     });
+}
+
+fn grid(ui: &mut Ui, id: &str, rows: impl FnOnce(&mut Ui)) {
+    egui::Grid::new(id).num_columns(2).spacing([12.0, 8.0]).show(ui, rows);
 }
 
 fn portfolio_orders(
@@ -147,7 +150,6 @@ impl Panel {
     pub fn from_preset(config: Config) -> Self {
         Self {
             config,
-            open_on_load: true,
             ..Default::default()
         }
     }
@@ -212,7 +214,20 @@ impl Panel {
             cfg.route = first.0.clone();
         }
         ui.add_enabled_ui(self.job.is_none(), |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.strong(lang.text("Goal"));
+            for (objective, label) in [
+                (Objective::Portfolio, "Joint reserve and scheduling"),
+                (Objective::MinimumReserve, "Find minimum reserve"),
+                (Objective::Material, "Minimum blanks at required reliability"),
+                (Objective::Reliability, "Maximum chance of meeting the plan"),
+            ] {
+                ui.radio_value(&mut cfg.objective, objective, lang.text(label));
+            }
+            ui.add_space(6.0);
+            let joint = cfg.objective == Objective::Portfolio;
+            let automatic = joint || cfg.objective == Objective::MinimumReserve;
+            ui.strong(lang.text("Plan"));
+            grid(ui, "optimization-plan", |ui| {
                 ui.label(lang.text("Planned route"));
                 egui::ComboBox::from_id_salt("optimization-route")
                     .selected_text(
@@ -226,70 +241,38 @@ impl Panel {
                             ui.selectable_value(&mut cfg.route, id.clone(), name);
                         }
                     });
+                ui.end_row();
+                ui.label(lang.text("Good output target"));
+                ui.add(egui::DragValue::new(&mut cfg.target).range(1..=u32::MAX));
+                ui.end_row();
+                ui.label(lang.text("Deadline"));
+                super::technology_ui::calendar_field(ui, &mut cfg.horizon_ms, epoch, 1);
+                ui.end_row();
             });
-            number(
-                ui,
-                lang.text("Good output target"),
-                &mut cfg.target,
-                1..=u32::MAX,
-            );
-            ui.horizontal_wrapped(|ui|{ui.label(lang.text("Deadline"));super::technology_ui::calendar_field(ui,&mut cfg.horizon_ms,epoch,1);});
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(
-                    &mut cfg.objective,
-                    Objective::Portfolio,
-                    lang.text("Joint reserve and scheduling"),
-                );
-                ui.selectable_value(
-                    &mut cfg.objective,
-                    Objective::MinimumReserve,
-                    lang.text("Find minimum reserve"),
-                );
-                ui.selectable_value(
-                    &mut cfg.objective,
-                    Objective::Material,
-                    lang.text("Minimum blanks at required reliability"),
-                );
-                ui.selectable_value(
-                    &mut cfg.objective,
-                    Objective::Reliability,
-                    lang.text("Maximum chance of meeting the plan"),
-                );
-            });
-            let joint = cfg.objective == Objective::Portfolio;
-            let automatic = joint || cfg.objective == Objective::MinimumReserve;
             let draft = if joint {
                 portfolio_orders(ui, lang, cfg, routes, &self.outlets, &mut self.selected_outlet,epoch)
             } else {
                 None
             };
-            if !automatic {
-            number(
-                ui,
-                lang.text("Cycle limit"),
-                &mut cfg.max_cycles,
-                1..=10_000,
-            );
-            }
-            ui.small(lang.text("One cycle requests a full set of blanks for the route."));
-            number(
-                ui,
-                lang.text("Required probability, %"),
-                &mut cfg.reliability_pct,
-                0.0..=100.0,
-            );
-            number(
-                ui,
-                lang.text("Trials per candidate"),
-                &mut cfg.training,
-                1..=des::MAX_TRIALS,
-            );
-            number(
-                ui,
-                lang.text("Independent verification trials"),
-                &mut cfg.validation,
-                1..=des::MAX_TRIALS,
-            );
+            ui.add_space(6.0);
+            ui.strong(lang.text("Search"));
+            grid(ui, "optimization-search", |ui| {
+                if !automatic {
+                    ui.label(lang.text("Cycle limit"))
+                        .on_hover_text(lang.text("One cycle requests a full set of blanks for the route."));
+                    ui.add(egui::DragValue::new(&mut cfg.max_cycles).range(1..=10_000));
+                    ui.end_row();
+                }
+                ui.label(lang.text("Required probability, %"));
+                ui.add(egui::DragValue::new(&mut cfg.reliability_pct).range(0.0..=100.0));
+                ui.end_row();
+                ui.label(lang.text("Trials per candidate"));
+                ui.add(egui::DragValue::new(&mut cfg.training).range(1..=des::MAX_TRIALS));
+                ui.end_row();
+                ui.label(lang.text("Independent verification trials"));
+                ui.add(egui::DragValue::new(&mut cfg.validation).range(1..=des::MAX_TRIALS));
+                ui.end_row();
+            });
             if !automatic { ui.checkbox(&mut cfg.exhaustive, lang.text("Test every batch size")); }
             let units = routes.iter().find(|r| r.0 == cfg.route).map_or(0, |r| r.2);
             let min = (units > 0).then(|| u64::from(cfg.target).div_ceil(units) as u32);

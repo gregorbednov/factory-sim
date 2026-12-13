@@ -1,0 +1,279 @@
+{
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "moving_mass_kg": 2.0,
+  "duration_s": 0.5,
+  "initial_position_m": 0,
+  "initial_velocity_m_s": 0,
+  "cases": [
+    {
+      "damping_Ns_m": 0.0,
+      "dry_friction_N": 0,
+      "force_N": 4.0,
+      "source_sha256": "e263fee000d267d6155daa02f356af5c00f229f57124024b81632e13af317975",
+      "analytical_position_m": 0.25,
+      "analytical_velocity_m_s": 1.0,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": 1.0000000000000007,
+          "position_m": 0.25100000000000017
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": 1.0000000000000007,
+          "position_m": 0.2505000000000001
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": 1.0000000000000007,
+          "position_m": 0.25025000000000025
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": 0.9999999999999453,
+          "position_m": 0.25012499999999316
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 0,
+      "force_N": 4.0,
+      "source_sha256": "b7e245a47f295f541234ebe5c1c2bc36da26a2ac418e358006decfe1fff433c9",
+      "analytical_position_m": 0.18393972058572117,
+      "analytical_velocity_m_s": 0.6321205588285577,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": 0.6313860237639856,
+          "position_m": 0.18430698811800728
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": 0.6317529856473644,
+          "position_m": 0.18412350717631737
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": 0.6319366957112235,
+          "position_m": 0.18403165214438866
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": 0.6320286081238633,
+          "position_m": 0.18398569593806807
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 0,
+      "force_N": -4.0,
+      "source_sha256": "b7e245a47f295f541234ebe5c1c2bc36da26a2ac418e358006decfe1fff433c9",
+      "analytical_position_m": -0.18393972058572117,
+      "analytical_velocity_m_s": -0.6321205588285577,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": -0.6313860237639856,
+          "position_m": -0.18430698811800728
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": -0.6317529856473644,
+          "position_m": -0.18412350717631737
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": -0.6319366957112235,
+          "position_m": -0.18403165214438866
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": -0.6320286081238633,
+          "position_m": -0.18398569593806807
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 1,
+      "force_N": -4.0,
+      "source_sha256": "7d1508e444a351dc59d982326ef89f1129e416330c9be5fd2e9aaf1643bad243",
+      "analytical_position_m": -0.13795479043929088,
+      "analytical_velocity_m_s": -0.47409041912141825,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": -0.47290813179922486,
+          "position_m": -0.13804593410038715
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": -0.4734988627426997,
+          "position_m": -0.1380005686286498
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": -0.4737945376095017,
+          "position_m": -0.1379777311952574
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": -0.47394245251689837,
+          "position_m": -0.13796627374156262
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 1,
+      "force_N": -1.0,
+      "source_sha256": "7d1508e444a351dc59d982326ef89f1129e416330c9be5fd2e9aaf1643bad243",
+      "analytical_position_m": 0.0,
+      "analytical_velocity_m_s": -0.0,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": -9.96015986701182e-13,
+          "position_m": -4.980079933505906e-13
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": -4.990019899023257e-13,
+          "position_m": -2.4950099495116194e-13
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": -2.4975025303061726e-13,
+          "position_m": -1.248751265153069e-13
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": -1.2493754945538948e-13,
+          "position_m": -6.246877472769583e-14
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 1,
+      "force_N": -0.5,
+      "source_sha256": "7d1508e444a351dc59d982326ef89f1129e416330c9be5fd2e9aaf1643bad243",
+      "analytical_position_m": 0.0,
+      "analytical_velocity_m_s": -0.0,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": -4.98007993350591e-13,
+          "position_m": -2.490039966752953e-13
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": -2.4950099495116285e-13,
+          "position_m": -1.2475049747558097e-13
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": -1.2487512651530863e-13,
+          "position_m": -6.243756325765345e-14
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": -6.246877472769474e-14,
+          "position_m": -3.1234387363847914e-14
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 1,
+      "force_N": 0.5,
+      "source_sha256": "7d1508e444a351dc59d982326ef89f1129e416330c9be5fd2e9aaf1643bad243",
+      "analytical_position_m": 0.0,
+      "analytical_velocity_m_s": 0.0,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": 4.98007993350591e-13,
+          "position_m": 2.490039966752953e-13
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": 2.4950099495116285e-13,
+          "position_m": 1.2475049747558097e-13
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": 1.2487512651530863e-13,
+          "position_m": 6.243756325765345e-14
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": 6.246877472769474e-14,
+          "position_m": 3.1234387363847914e-14
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 1,
+      "force_N": 1.0,
+      "source_sha256": "7d1508e444a351dc59d982326ef89f1129e416330c9be5fd2e9aaf1643bad243",
+      "analytical_position_m": 0.0,
+      "analytical_velocity_m_s": 0.0,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": 9.96015986701182e-13,
+          "position_m": 4.980079933505906e-13
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": 4.990019899023257e-13,
+          "position_m": 2.4950099495116194e-13
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": 2.4975025303061726e-13,
+          "position_m": 1.248751265153069e-13
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": 1.2493754945538948e-13,
+          "position_m": 6.246877472769583e-14
+        }
+      ]
+    },
+    {
+      "damping_Ns_m": 4.0,
+      "dry_friction_N": 1,
+      "force_N": 4.0,
+      "source_sha256": "7d1508e444a351dc59d982326ef89f1129e416330c9be5fd2e9aaf1643bad243",
+      "analytical_position_m": 0.13795479043929088,
+      "analytical_velocity_m_s": 0.47409041912141825,
+      "samples": [
+        {
+          "step_us": 2000,
+          "velocity_m_s": 0.47290813179922486,
+          "position_m": 0.13804593410038715
+        },
+        {
+          "step_us": 1000,
+          "velocity_m_s": 0.4734988627426997,
+          "position_m": 0.1380005686286498
+        },
+        {
+          "step_us": 500,
+          "velocity_m_s": 0.4737945376095017,
+          "position_m": 0.1379777311952574
+        },
+        {
+          "step_us": 250,
+          "velocity_m_s": 0.47394245251689837,
+          "position_m": 0.13796627374156262
+        }
+      ]
+    }
+  ]
+}

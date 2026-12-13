@@ -378,6 +378,7 @@ mod tests {
             kind: PartKind::Conveyor {
                 size: [2.0, 0.22, 1.0],
                 speed: 1.0,
+                surface: Default::default(),
             },
         }
     }
@@ -487,6 +488,7 @@ mod tests {
             kind: PartKind::Conveyor {
                 size: [6.0, 0.22, 1.0],
                 speed: 1.0,
+                surface: Default::default(),
             },
             ..belt("long", [0.0; 3], 0.0)
         };

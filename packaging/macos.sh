@@ -10,7 +10,14 @@ app="$work/image/Factory Sim.app"
 mkdir -p "$app/Contents/MacOS"
 install -m 755 "$binary" "$app/Contents/MacOS/factory-sim"
 mkdir -p "$app/Contents/Resources"
-cp -R equipment/industrial examples/robotics "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/industrial"
+# The upstream license for the KR 6 R900 sixx meshes is unresolved.
+for asset in equipment/industrial/*; do
+    [[ ${asset##*/} == kuka-kr6r900sixx-1.0.0.equipment.factory ]] && continue
+    cp -R "$asset" "$app/Contents/Resources/industrial/"
+done
+cp -R equipment/experimental examples/robotics "$app/Contents/Resources/"
+python3 scripts/audit-robot-license-materials.py --verify-shipped docs/benchmarks/robot-license-materials.json --installed-root "$app/Contents/Resources"
 # Optional embedded-controller distribution. The adapter build produces the license tree beside the library.
 if [[ -n "${4:-}" ]]; then
     library="$4"
@@ -43,3 +50,6 @@ hdiutil verify "$output"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$output"
 trap 'hdiutil detach "$work/mounted"; rm -rf -- "$work"' EXIT
 "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim" examples > /dev/null
+if [[ -n "${4:-}" ]]; then
+    python3 packaging/test-nautilus.py "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim"       "$work/mounted/Factory Sim.app/Contents/Resources"
+fi

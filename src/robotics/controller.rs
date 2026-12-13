@@ -88,6 +88,7 @@ impl External {
     pub fn open(
         selection: &Selection,
         period: u32,
+        step_ns: u64,
         axes: &Commands,
         mode: Mode,
         seed: u64,
@@ -135,7 +136,7 @@ impl External {
             .transpose()?;
         let mut worker = Worker::start(&selection.id, &mut command)?;
         let info = worker.request(
-            serde_json::json!({"op":"initialize","abi":1,"seed":seed,"step_ns":STEP_NS,"period_ticks":period,
+            serde_json::json!({"op":"initialize","abi":1,"seed":seed,"step_ns":step_ns,"period_ticks":period,
             "axes":axes.keys().collect::<Vec<_>>(),"model_urdf":planning_urdf,"options":selection.options}),
         )?;
         let timing = serde_json::from_value(info["capabilities"].clone())

@@ -114,7 +114,7 @@ export function mountMeasurementReview({ byId, loadEngine, scenario, observation
             m.unfinished +
             (m.completed
               ? " · среднее " + ms(m.mean_ms) + " · диапазон " + ms(m.min_ms) + " – " + ms(m.max_ms)
-              : " · увеличьте горизонт и повторите прогон")
+              : " · для переноса длительности нужен завершённый замер")
         )
       );
       if (m.completed && review.targets.length) {

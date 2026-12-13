@@ -2,6 +2,7 @@
 use super::*;
 use crate::production::Formula;
 use rand::Rng;
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,7 +45,7 @@ struct Instance {
     entered: u64,
     previous: u64,
     variables: BTreeMap<String, f64>,
-    states: BTreeMap<String, Compiled>,
+    states: Arc<BTreeMap<String, Compiled>>,
     rng: rand_chacha::ChaCha8Rng,
 }
 fn identifier(s: &str) -> bool {
@@ -70,13 +71,29 @@ impl Backend for StateMachine {
     fn starter_program(&self) -> &'static str {
         r#"{"initial_state":"idle","states":{"idle":{"outputs":{}}}}"#
     }
-    fn create(&self, cfg: &Config) -> Result<Box<dyn SoftPlc>> {
-        self.create_at_hz(cfg, crate::sim::HZ)
-    }
     fn create_at_hz(&self, cfg: &Config, hz: u32) -> Result<Box<dyn SoftPlc>> {
         self.create_seeded(cfg, hz, 0)
     }
     fn create_seeded(&self, cfg: &Config, hz: u32, seed: u64) -> Result<Box<dyn SoftPlc>> {
+        Prepared::new(cfg, hz)?.instantiate(seed)
+    }
+    fn prepare(&self, cfg: &Config, hz: u32) -> Result<Option<Box<dyn ControllerProgram>>> {
+        Ok(Some(Box::new(Prepared::new(cfg, hz)?)))
+    }
+}
+
+struct Prepared {
+    ports: Vec<Binding>,
+    id: String,
+    hz: f64,
+    initial_state: String,
+    initial_variables: BTreeMap<String, f64>,
+    states: Arc<BTreeMap<String, Compiled>>,
+    seed: u64,
+}
+
+impl Prepared {
+    fn new(cfg: &Config, hz: u32) -> Result<Self> {
         ensure!(
             hz > 0
                 && cfg.program.len() <= 256 * 1024
@@ -165,25 +182,40 @@ impl Backend for StateMachine {
                 },
             );
         }
-        Ok(Box::new(Instance {
+        Ok(Self {
             ports: cfg.bindings.clone(),
+            id: cfg.id.clone(),
             hz: f64::from(hz),
-            state: def.initial_state,
+            initial_state: def.initial_state,
+            initial_variables: def.variables,
+            states: Arc::new(states),
+            seed: def.seed,
+        })
+    }
+}
+
+impl ControllerProgram for Prepared {
+    fn instantiate(&self, seed: u64) -> Result<Box<dyn SoftPlc>> {
+        Ok(Box::new(Instance {
+            ports: self.ports.clone(),
+            hz: self.hz,
+            state: self.initial_state.clone(),
             entered: 0,
             previous: 0,
-            variables: def.variables,
-            states,
-            rng: crate::production::stream(def.seed ^ seed, &cfg.id, 81),
+            variables: self.initial_variables.clone(),
+            states: Arc::clone(&self.states),
+            rng: crate::production::stream(self.seed ^ seed, &self.id, 81),
         }))
     }
 }
 
-pub(super) fn numeric(v: Value) -> f64 {
-    match v {
+pub(super) fn numeric(v: Value) -> Result<f64> {
+    Ok(match v {
         Value::Float(v) => v.into(),
         Value::Int(v) => v.into(),
         Value::Bool(v) => u8::from(v).into(),
-    }
+        Value::Extended(_) => anyhow::bail!("this backend only accepts BOOL, DINT and REAL bindings"),
+    })
 }
 pub(super) fn typed(v: f64, ty: ValueType) -> Result<Value> {
     ensure!(v.is_finite(), "non-finite behavior output");
@@ -203,13 +235,19 @@ pub(super) fn typed(v: f64, ty: ValueType) -> Result<Value> {
             ensure!(v.abs() <= f64::from(f32::MAX), "output outside float range");
             Value::Float(v as f32)
         }
+        _ => anyhow::bail!("this backend only accepts BOOL, DINT and REAL bindings"),
     })
 }
 impl SoftPlc for Instance {
     fn ports(&self) -> &[Binding] {
         &self.ports
     }
-    fn scan(&mut self, tick: u64, inputs: &[(usize, Value)]) -> Result<Vec<(usize, Value)>> {
+    fn scan(
+        &mut self,
+        tick: u64,
+        inputs: &[(usize, Value)],
+        outputs: &mut Vec<(usize, Value)>,
+    ) -> Result<()> {
         ensure!(tick > self.previous, "state machine clock did not advance");
         let mut values = self.variables.clone();
         let mut rng = self.rng.clone();
@@ -221,7 +259,7 @@ impl SoftPlc for Instance {
             ("random".into(), rng.gen_range(0.0..1.0)),
         ]);
         for &(i, v) in inputs {
-            values.insert(self.ports[i].signal.clone(), numeric(v));
+            values.insert(self.ports[i].signal.clone(), numeric(v)?);
         }
         let state = &self.states[&self.state];
         let updates = state
@@ -243,16 +281,14 @@ impl SoftPlc for Instance {
         } else {
             self.entered
         };
-        let outputs = self.states[&next]
-            .outputs
-            .iter()
-            .map(|(i, ty, f)| Ok((*i, typed(f.eval_values(&mut values)?, *ty)?)))
-            .collect::<Result<_>>()?;
+        for (i, ty, formula) in &self.states[&next].outputs {
+            outputs.push((*i, typed(formula.eval_values(&mut values)?, *ty)?));
+        }
         self.entered = entered;
         self.state = next;
         self.variables.extend(updates);
         self.rng = rng;
         self.previous = tick;
-        Ok(outputs)
+        Ok(())
     }
 }

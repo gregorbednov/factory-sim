@@ -1,0 +1,1345 @@
+{
+  "scipy": "1.18.1",
+  "tolerance_m": 1e-07,
+  "models": [
+    {
+      "asset": "industrial/abb-irb120-3-58-1.0.0.equipment.factory",
+      "archive_sha256": "aa323bfc293b97cb992c789e968deeec3c189af2b1f388c6d97bae150d84cf76",
+      "links": {
+        "base_link": {
+          "center_in_link_m": [
+            -0.04204,
+            8.01e-05,
+            0.07964
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            2.038402719689602e-15,
+            1.1577554387452752e-08,
+            -1.0
+          ],
+          "vertex_support_m": -1.499999851883888e-09,
+          "center_minus_support_m": -0.07963999849907288,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0247272,
+              0.0491285,
+              0.0472376
+            ],
+            "upper_bounds_kg_m2": [
+              0.09985141009260592,
+              0.20728972129850942,
+              0.19792492882453125
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_1": {
+          "center_in_link_m": [
+            9.77e-05,
+            -0.00012,
+            0.23841
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.05377212747674939,
+            0.02577193877644289,
+            -0.9982205996062832
+          ],
+          "vertex_support_m": -0.15562857167612545,
+          "center_minus_support_m": -0.08236554764551618,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0142175,
+              0.0144041,
+              0.0104533
+            ],
+            "upper_bounds_kg_m2": [
+              0.05624822550764425,
+              0.05750072025523275,
+              0.041986640824269485
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_2": {
+          "center_in_link_m": [
+            0.00078,
+            -0.00212,
+            0.10124
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.9960128267854911,
+            0.0,
+            0.08921013887880354
+          ],
+          "vertex_support_m": 0.07677724156169256,
+          "center_minus_support_m": -0.06696871709670982,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0603111,
+              0.041569,
+              0.0259548
+            ],
+            "upper_bounds_kg_m2": [
+              0.24146158992265226,
+              0.20952705499944083,
+              0.06904165603617245
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_3": {
+          "center_in_link_m": [
+            0.02281,
+            0.00106,
+            0.05791
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.020401355440632055,
+            -0.9991768220626811,
+            0.03506369844877316
+          ],
+          "vertex_support_m": 0.05879442764383251,
+          "center_minus_support_m": -0.05735766138044968,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00835606,
+              0.016713,
+              0.0126984
+            ],
+            "upper_bounds_kg_m2": [
+              0.04616317299279536,
+              0.06420299764458809,
+              0.06310148673402116
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_4": {
+          "center_in_link_m": [
+            0.2247,
+            0.00015,
+            0.00041
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0030108209367483217,
+            -0.03637383922264637,
+            -0.9993337174225094
+          ],
+          "vertex_support_m": 0.04908811621448986,
+          "center_minus_support_m": -0.048826767650029135,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00284661,
+              0.00401346,
+              0.0052535
+            ],
+            "upper_bounds_kg_m2": [
+              0.007324671881013092,
+              0.019797994297466377,
+              0.024219447836736015
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_5": {
+          "center_in_link_m": [
+            -0.00109,
+            3.68e-05,
+            6.22e-05
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.047959132534969834,
+            0.9988492987465593,
+            -0.0
+          ],
+          "vertex_support_m": 0.03497748748261724,
+          "center_minus_support_m": -0.03488845437396025,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.000404891,
+              0.000892825,
+              0.000815468
+            ],
+            "upper_bounds_kg_m2": [
+              0.0016558116813830566,
+              0.0034958779915142536,
+              0.003501034206036368
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_6": {
+          "center_in_link_m": [
+            -0.00706,
+            -0.00017,
+            -1.32e-06
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.9999999999142194,
+            -1.1187021788150292e-05,
+            6.812629732254536e-06
+          ],
+          "vertex_support_m": 0.013324759877207206,
+          "center_minus_support_m": -0.006264757985011784,
+          "inertia": {
+            "status": "exceeds_mesh_bound",
+            "inertia_diagonal_kg_m2": [
+              0.001,
+              0.001,
+              0.001
+            ],
+            "upper_bounds_kg_m2": [
+              6.169683486993099e-05,
+              6.838949802823187e-05,
+              6.761418028773943e-05
+            ],
+            "exceeded_axes": [
+              "x",
+              "y",
+              "z"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "asset": "industrial/fanuc-lrmate200id-1.0.0.equipment.factory",
+      "archive_sha256": "0f0f56c2a6c4cf00c9435a9d09134b97b4ec0682475673a613b07d881a58a528",
+      "links": {
+        "base_link": {
+          "status": "missing_center_of_mass"
+        },
+        "link_1": {
+          "status": "missing_center_of_mass"
+        },
+        "link_2": {
+          "status": "missing_center_of_mass"
+        },
+        "link_3": {
+          "status": "missing_center_of_mass"
+        },
+        "link_4": {
+          "status": "missing_center_of_mass"
+        },
+        "link_5": {
+          "status": "missing_center_of_mass"
+        },
+        "link_6": {
+          "status": "missing_center_of_mass"
+        }
+      }
+    },
+    {
+      "asset": "experimental/fanuc-lrmate200id-2.0.0.equipment.factory",
+      "archive_sha256": "eeb3dc06ea0ea26a78a967ee6d2b164f66c104752eb7d23cd86ce8d8fffef84c",
+      "links": {
+        "J1_link": {
+          "center_in_link_m": [
+            0.0287,
+            0.000102,
+            -0.0547
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.9122328474560163,
+            -4.2491101238877227e-07,
+            0.40967210305573426
+          ],
+          "vertex_support_m": 0.018387978752045342,
+          "center_minus_support_m": -0.0669781255545226,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0417,
+              0.0303,
+              0.0322
+            ],
+            "upper_bounds_kg_m2": [
+              0.1330564548671876,
+              0.1349686424228214,
+              0.1006889028369921
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J2_link": {
+          "center_in_link_m": [
+            -0.00271,
+            -0.000976,
+            0.159
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.998972557152949,
+            0.002156270857756386,
+            0.04526787548898528
+          ],
+          "vertex_support_m": 0.06581680453279164,
+          "center_minus_support_m": -0.06132853248028464,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.159,
+              0.136,
+              0.0429
+            ],
+            "upper_bounds_kg_m2": [
+              0.5254405336570107,
+              0.4581481035047524,
+              0.13878431847289027
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J3_link": {
+          "center_in_link_m": [
+            0.00887,
+            -6.26e-05,
+            0.0171
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0,
+            1.0,
+            -0.0
+          ],
+          "vertex_support_m": 0.06699997186660767,
+          "center_minus_support_m": -0.06706257186660766,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00585,
+              0.00665,
+              0.00669
+            ],
+            "upper_bounds_kg_m2": [
+              0.019494360137841543,
+              0.023212160555252364,
+              0.02016328149862854
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J4_link": {
+          "center_in_link_m": [
+            0.223,
+            0.00356,
+            0.00215
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.008710968925307514,
+            0.9999608260889233,
+            0.00157012991193591
+          ],
+          "vertex_support_m": 0.056663147827902244,
+          "center_minus_support_m": -0.05115736543737144,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00395,
+              0.0171,
+              0.0171
+            ],
+            "upper_bounds_kg_m2": [
+              0.01184272622490293,
+              0.05796429466435234,
+              0.0627320697482323
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J5_link": {
+          "center_in_link_m": [
+            0.0177,
+            0.0025,
+            -4.19e-06
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.0,
+            1.0,
+            0.0
+          ],
+          "vertex_support_m": 0.03574996814131737,
+          "center_minus_support_m": -0.033249968141317365,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.000339,
+              0.000601,
+              0.000563
+            ],
+            "upper_bounds_kg_m2": [
+              0.0011492947466600419,
+              0.001788875679155609,
+              0.0019204079774929317
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J6_link": {
+          "center_in_link_m": [
+            0.074,
+            3.35e-18,
+            -4.88e-19
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "vertex_support_m": 0.07999998331069946,
+          "center_minus_support_m": -0.0059999833106994666,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              2.75e-06,
+              1.53e-06,
+              1.53e-06
+            ],
+            "upper_bounds_kg_m2": [
+              5.5765398922068244e-06,
+              6.058940992826917e-06,
+              6.058940992826919e-06
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "base_link": {
+          "center_in_link_m": [
+            -0.0146,
+            -0.000342,
+            0.0796
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.0,
+            -0.0,
+            -1.0
+          ],
+          "vertex_support_m": 0.0,
+          "center_minus_support_m": -0.0796,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.025,
+              0.0305,
+              0.0322
+            ],
+            "upper_bounds_kg_m2": [
+              0.0811710913869357,
+              0.09632489279814721,
+              0.10606980619454329
+            ],
+            "exceeded_axes": []
+          }
+        }
+      }
+    },
+    {
+      "asset": "industrial/kuka-kr6r900sixx-1.0.0.equipment.factory",
+      "archive_sha256": "5fd259322bea51c9bfd33b0dba5a9e92594a4bb8bcbacb7de6b16fdc1c5c6302",
+      "links": {
+        "base_link": {
+          "status": "missing_center_of_mass"
+        },
+        "link_1": {
+          "status": "missing_center_of_mass"
+        },
+        "link_2": {
+          "status": "missing_center_of_mass"
+        },
+        "link_3": {
+          "status": "missing_center_of_mass"
+        },
+        "link_4": {
+          "status": "missing_center_of_mass"
+        },
+        "link_5": {
+          "status": "missing_center_of_mass"
+        },
+        "link_6": {
+          "status": "missing_center_of_mass"
+        }
+      }
+    },
+    {
+      "asset": "robotics/ur5e-cell.factory",
+      "archive_sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+      "links": {
+        "base_link_inertia": {
+          "center_in_link_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            7.46534928118613e-08,
+            -6.188557164484643e-07,
+            -0.9999999999998058
+          ],
+          "vertex_support_m": 4.8624418981101124e-08,
+          "center_minus_support_m": -4.8624418981101124e-08,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00443333156,
+              0.00443333156,
+              0.0072
+            ],
+            "upper_bounds_kg_m2": [
+              0.05273462834208292,
+              0.05273462661377892,
+              0.02284229728629855
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "forearm_link": {
+          "center_in_link_m": [
+            -0.2422,
+            0.0,
+            0.0265
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0005872758726873465,
+            -7.859694290665269e-05,
+            0.9999998244647695
+          ],
+          "vertex_support_m": 0.06024113198375416,
+          "center_minus_support_m": -0.03388337485180264,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00399632,
+              0.07879254,
+              0.0784851
+            ],
+            "upper_bounds_kg_m2": [
+              0.018610185356302694,
+              0.26031467839439293,
+              0.2570978534769541
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "shoulder_link": {
+          "center_in_link_m": [
+            0.0,
+            -0.00193,
+            -0.02561
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "vertex_support_m": 0.06390128284692764,
+          "center_minus_support_m": -0.03829128284692764,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0070021,
+              0.00648091,
+              0.00657286
+            ],
+            "upper_bounds_kg_m2": [
+              0.04572804273316007,
+              0.032400502544158306,
+              0.04028127432710153
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "upper_arm_link": {
+          "center_in_link_m": [
+            -0.2125,
+            0.0,
+            0.11336
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.03335507795307015,
+            0.0010108225199458752,
+            -0.9994430534115377
+          ],
+          "vertex_support_m": -0.07240630429054569,
+          "center_minus_support_m": -0.04797851430921364,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.01505885,
+              0.33388086,
+              0.33247207
+            ],
+            "upper_bounds_kg_m2": [
+              0.08534798248230287,
+              0.6227746026935784,
+              0.6010005068089715
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "wrist_1_link": {
+          "center_in_link_m": [
+            0.0,
+            -0.01634,
+            -0.0018
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            3.246240858009365e-09,
+            -0.9999999999999953,
+            9.709447941942573e-08
+          ],
+          "vertex_support_m": 0.053586643000609266,
+          "center_minus_support_m": -0.0372466431753794,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00165491,
+              0.00135962,
+              0.00126279
+            ],
+            "upper_bounds_kg_m2": [
+              0.011063035126319487,
+              0.008289507710236725,
+              0.008977366786496977
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "wrist_2_link": {
+          "center_in_link_m": [
+            0.0,
+            0.01634,
+            -0.0018
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -3.933445822418425e-07,
+            0.9999999999999217,
+            -4.353531724294885e-08
+          ],
+          "vertex_support_m": 0.053147627557195994,
+          "center_minus_support_m": -0.036807627478833704,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00135617,
+              0.00127827,
+              0.00096614
+            ],
+            "upper_bounds_kg_m2": [
+              0.00804638245258019,
+              0.007946088577335654,
+              0.0043812350698145585
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "wrist_3_link": {
+          "center_in_link_m": [
+            0.0,
+            0.0,
+            -0.001159
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0026981488420970176,
+            0.005108367250854686,
+            0.999983312149186
+          ],
+          "vertex_support_m": 2.028011723538987e-05,
+          "center_minus_support_m": -0.0011792607760162967,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00018694,
+              0.00018908,
+              0.00025756
+            ],
+            "upper_bounds_kg_m2": [
+              0.0012401269060741248,
+              0.0012425918831643495,
+              0.0007080863170403083
+            ],
+            "exceeded_axes": []
+          }
+        }
+      }
+    },
+    {
+      "asset": "industrial/yaskawa-motoman-gp7-1.0.0.equipment.factory",
+      "archive_sha256": "829ee30dfbc48ca501956302f48187d4c4d472f5ca2b6ed994a6d6123e71d472",
+      "links": {
+        "base_link": {
+          "status": "missing_center_of_mass"
+        },
+        "link_1_s": {
+          "status": "missing_center_of_mass"
+        },
+        "link_2_l": {
+          "status": "missing_center_of_mass"
+        },
+        "link_3_u": {
+          "status": "missing_center_of_mass"
+        },
+        "link_4_r": {
+          "status": "missing_center_of_mass"
+        },
+        "link_5_b": {
+          "status": "missing_center_of_mass"
+        },
+        "link_6_t": {
+          "status": "missing_center_of_mass"
+        }
+      }
+    },
+    {
+      "asset": "experimental/kuka-kr6-r900-2-1.0.0.equipment.factory",
+      "archive_sha256": "9db3937a542dedeafa78b639df4f8036a758f3dd8019471dad6bb4275faa992c",
+      "links": {
+        "base_link": {
+          "center_in_link_m": [
+            -0.03713348309292976,
+            2.6602033577676952e-05,
+            0.10863850792149446
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.04071203659535833,
+            0.9988523993489732,
+            -0.02522725492513235
+          ],
+          "vertex_support_m": 0.10682748389462285,
+          "center_minus_support_m": -0.1080297840009853,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.16209200415615,
+              0.10881181598555635,
+              0.18461591505869543
+            ],
+            "upper_bounds_kg_m2": [
+              2.1331455777919723,
+              0.5408961142091485,
+              2.1379336636531834
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_1": {
+          "center_in_link_m": [
+            0.006410408745247152,
+            -0.01626805370722434,
+            -0.10658893773764262
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.0,
+            0.0,
+            1.0
+          ],
+          "vertex_support_m": -0.010237057328224164,
+          "center_minus_support_m": -0.09635188040941846,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.07406183855390855,
+              0.0890478351825312,
+              0.11039570662759429
+            ],
+            "upper_bounds_kg_m2": [
+              0.2893756910495086,
+              0.3778605626646608,
+              0.3724220012786628
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_2": {
+          "center_in_link_m": [
+            0.14741713998177805,
+            -0.004477319760136727,
+            -0.07370278248545517
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.053757053679966645,
+            -0.9985084406389351,
+            -0.009543225474207209
+          ],
+          "vertex_support_m": 0.09395971016909264,
+          "center_minus_support_m": -0.08086099521847388,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.548306118225302,
+              0.0872309454394033,
+              0.5885170960694246
+            ],
+            "upper_bounds_kg_m2": [
+              2.4160742936054467,
+              0.3490073983542031,
+              2.6135574493220255
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_3": {
+          "center_in_link_m": [
+            0.04165063460253841,
+            -0.012325484301937206,
+            -0.06798628924515698
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0015137972098724678,
+            -0.00047837899174383875,
+            0.9999987397849799
+          ],
+          "vertex_support_m": -0.018335043897449055,
+          "center_minus_support_m": -0.049582212803161205,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.04261164351414989,
+              0.01892041629125804,
+              0.04780021844065417
+            ],
+            "upper_bounds_kg_m2": [
+              0.2051788153599286,
+              0.08871157893098662,
+              0.2078934763759446
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_4": {
+          "center_in_link_m": [
+            0.0014479693417065146,
+            0.009426192930537397,
+            -0.08164304521000952
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.9985342559684484,
+            0.027681561458929495,
+            -0.046508825105917424
+          ],
+          "vertex_support_m": 0.06066807585833693,
+          "center_minus_support_m": -0.055164175019333656,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.010489707545547112,
+              0.04423898136862264,
+              0.04721253436329341
+            ],
+            "upper_bounds_kg_m2": [
+              0.03768743884577501,
+              0.17054389249245083,
+              0.18329541092844778
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_5": {
+          "center_in_link_m": [
+            0.009320696924603175,
+            0.000783482142857143,
+            -0.026462549603174602
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.0005964984920691673,
+            -0.0006397311010318347,
+            0.9999996174667606
+          ],
+          "vertex_support_m": -0.0018608727732388987,
+          "center_minus_support_m": -0.024607727706685328,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0017317756133102904,
+              0.002219500805440681,
+              0.002467090055442975
+            ],
+            "upper_bounds_kg_m2": [
+              0.011553694790917233,
+              0.01294304126317775,
+              0.012948632618783889
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "link_6": {
+          "center_in_link_m": [
+            0.0,
+            0.0,
+            -0.011764604904632152
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "vertex_support_m": -0.0050815401077268785,
+          "center_minus_support_m": -0.006683064796905273,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.000183698267603013,
+              0.00018213621766783165,
+              0.00029589000000000004
+            ],
+            "upper_bounds_kg_m2": [
+              0.0013056185043907114,
+              0.0013059788231775317,
+              0.0012906076947807425
+            ],
+            "exceeded_axes": []
+          }
+        }
+      }
+    },
+    {
+      "asset": "experimental/fanuc-lrmate200id7l-1.0.0.equipment.factory",
+      "archive_sha256": "0aa54c50d3c5623cae0760ec2caec2a8471e28e290f1ce55875b204eafee647a",
+      "links": {
+        "J1_link": {
+          "center_in_link_m": [
+            0.0287,
+            0.000102,
+            -0.0547
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.9122328474560163,
+            -4.2491101238877227e-07,
+            0.40967210305573426
+          ],
+          "vertex_support_m": 0.018387978752045342,
+          "center_minus_support_m": -0.0669781255545226,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0401,
+              0.0291,
+              0.031
+            ],
+            "upper_bounds_kg_m2": [
+              0.12808459445400086,
+              0.1299253301614704,
+              0.09692650611176641
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J2_link": {
+          "center_in_link_m": [
+            -0.00311,
+            -0.00124,
+            0.217
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.9994209838218955,
+            0.0022174029684311103,
+            0.03395261728571332
+          ],
+          "vertex_support_m": 0.06583801940409521,
+          "center_minus_support_m": -0.06158125029246237,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.28,
+              0.255,
+              0.0511
+            ],
+            "upper_bounds_kg_m2": [
+              0.9274024643484287,
+              0.8729624979027205,
+              0.16737048541074118
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J3_link": {
+          "center_in_link_m": [
+            0.00887,
+            -6.26e-05,
+            0.0171
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0,
+            1.0,
+            -0.0
+          ],
+          "vertex_support_m": 0.06699997186660767,
+          "center_minus_support_m": -0.06706257186660766,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00562,
+              0.0064,
+              0.00643
+            ],
+            "upper_bounds_kg_m2": [
+              0.018768988597828835,
+              0.022348452255522042,
+              0.019413019861470267
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J4_link": {
+          "center_in_link_m": [
+            0.266,
+            0.00354,
+            0.00226
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.008684406522045624,
+            0.9999587504704083,
+            0.0026605339726934627
+          ],
+          "vertex_support_m": 0.05739877436036333,
+          "center_minus_support_m": -0.05154285544205566,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00511,
+              0.0347,
+              0.0346
+            ],
+            "upper_bounds_kg_m2": [
+              0.01562889288498272,
+              0.11885709251796145,
+              0.12482796069726314
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J5_link": {
+          "center_in_link_m": [
+            0.0177,
+            0.0025,
+            -4.19e-06
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.0,
+            1.0,
+            0.0
+          ],
+          "vertex_support_m": 0.03574996814131737,
+          "center_minus_support_m": -0.033249968141317365,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.000326,
+              0.000578,
+              0.000542
+            ],
+            "upper_bounds_kg_m2": [
+              0.001102910653745511,
+              0.0017166789028668177,
+              0.0018429027227959073
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "J6_link": {
+          "center_in_link_m": [
+            0.074,
+            3.35e-18,
+            -4.88e-19
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "vertex_support_m": 0.07999998331069946,
+          "center_minus_support_m": -0.0059999833106994666,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              2.64e-06,
+              1.48e-06,
+              1.48e-06
+            ],
+            "upper_bounds_kg_m2": [
+              5.368460045482689e-06,
+              5.832861105034868e-06,
+              5.832861105034869e-06
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "base_link": {
+          "center_in_link_m": [
+            -0.0146,
+            -0.000342,
+            0.0796
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.0,
+            -0.0,
+            -1.0
+          ],
+          "vertex_support_m": 0.0,
+          "center_minus_support_m": -0.0796,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0241,
+              0.0294,
+              0.0309
+            ],
+            "upper_bounds_kg_m2": [
+              0.07795487833198166,
+              0.09250824610237157,
+              0.10186704028872176
+            ],
+            "exceeded_axes": []
+          }
+        }
+      }
+    },
+    {
+      "asset": "experimental/universal-robots-ur16e-1.0.0.equipment.factory",
+      "archive_sha256": "36c738da50580dd117cfacc44a2cb0812e5c337bcba661cd4295b3a544ee65e9",
+      "links": {
+        "base_link_inertia": {
+          "center_in_link_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            8.442488205283523e-08,
+            1.2067564580581354e-07,
+            -0.9999999999999892
+          ],
+          "vertex_support_m": 1.0541106525122383e-08,
+          "center_minus_support_m": -1.0541106525122383e-08,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.0061063308908,
+              0.0061063308908,
+              0.01125
+            ],
+            "upper_bounds_kg_m2": [
+              0.061935121443188024,
+              0.06185907903864085,
+              0.03617642224360654
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "forearm_link": {
+          "center_in_link_m": [
+            -0.166,
+            0.0,
+            0.065
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.01968912931609424,
+            0.0005494958582535783,
+            0.9998059993024027
+          ],
+          "vertex_support_m": 0.1005250428131919,
+          "center_minus_support_m": -0.038806048325007364,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.01091,
+              0.1206,
+              0.11714
+            ],
+            "upper_bounds_kg_m2": [
+              0.03313824976685803,
+              0.26023766123514097,
+              0.24899795226644567
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "shoulder_link": {
+          "center_in_link_m": [
+            0.0,
+            -0.03,
+            -0.016
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            3.921590399875888e-07,
+            -0.9999999999999223,
+            -4.1783495036744276e-08
+          ],
+          "vertex_support_m": 0.09459878850254166,
+          "center_minus_support_m": -0.06459878783400808,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.03351,
+              0.03374,
+              0.021
+            ],
+            "upper_bounds_kg_m2": [
+              0.13200170979993903,
+              0.0834165784332819,
+              0.1116759524499095
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "upper_arm_link": {
+          "center_in_link_m": [
+            -0.1764,
+            0.0,
+            0.16
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            -0.00824312679385578,
+            0.0003829546707061395,
+            -0.999965951523541
+          ],
+          "vertex_support_m": -0.09397987533573934,
+          "center_minus_support_m": -0.06456058934159103,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.02796,
+              0.47558,
+              0.47635
+            ],
+            "upper_bounds_kg_m2": [
+              0.15671571456786804,
+              1.38846658115633,
+              1.367079595276332
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "wrist_1_link": {
+          "center_in_link_m": [
+            0.0,
+            -0.011,
+            -0.009
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.9995966617004934,
+            -0.021057008868994306,
+            -0.019055610583775816
+          ],
+          "vertex_support_m": 0.046322592167006856,
+          "center_minus_support_m": -0.045919464574193936,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00609,
+              0.00245,
+              0.00579
+            ],
+            "upper_bounds_kg_m2": [
+              0.014592914406460197,
+              0.012408813467584458,
+              0.012075834699774884
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "wrist_2_link": {
+          "center_in_link_m": [
+            0.0,
+            0.012,
+            -0.018
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            2.3452222686039798e-07,
+            -1.6843179688629074e-07,
+            -0.9999999999999584
+          ],
+          "vertex_support_m": 0.0534340125003187,
+          "center_minus_support_m": -0.03543401452150101,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00389,
+              0.00219,
+              0.00363
+            ],
+            "upper_bounds_kg_m2": [
+              0.01409154915774822,
+              0.011692034924804027,
+              0.008451458958886575
+            ],
+            "exceeded_axes": []
+          }
+        },
+        "wrist_3_link": {
+          "center_in_link_m": [
+            0.0,
+            0.0,
+            -0.044
+          ],
+          "status": "within_collision_hull_tolerance",
+          "outward_unit_normal_in_link": [
+            0.0001520892750636129,
+            0.00027945034795954306,
+            -0.9999999493881765
+          ],
+          "vertex_support_m": 0.048867238865889326,
+          "center_minus_support_m": -0.00486724109280956,
+          "inertia": {
+            "status": "within_mesh_bounds",
+            "inertia_diagonal_kg_m2": [
+              0.00117,
+              0.00118,
+              0.00084
+            ],
+            "upper_bounds_kg_m2": [
+              0.0029735578663893517,
+              0.0029047998180518563,
+              0.0024609617267418496
+            ],
+            "exceeded_axes": []
+          }
+        }
+      }
+    }
+  ]
+}

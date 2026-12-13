@@ -1,0 +1,52 @@
+name: Robot model audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'equipment/**'
+      - 'examples/**/*.factory'
+      - 'scripts/audit-robot-inertias.py'
+      - 'scripts/test-robot-inertia-audit.py'
+      - 'scripts/test-robot-drive-parameters.py'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'docs/benchmarks/robot-inertia-audit.json'
+      - '.github/workflows/robot-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'equipment/**'
+      - 'examples/**/*.factory'
+      - 'scripts/audit-robot-inertias.py'
+      - 'scripts/test-robot-inertia-audit.py'
+      - 'scripts/test-robot-drive-parameters.py'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'docs/benchmarks/robot-inertia-audit.json'
+      - '.github/workflows/robot-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test URDF diagnostics
+        run: python3 scripts/test-robot-inertia-audit.py
+      - name: Reproduce catalog audit
+        run: |
+          python3 scripts/audit-robot-inertias.py > "$RUNNER_TEMP/robot-inertia-audit.json"
+          diff -u docs/benchmarks/robot-inertia-audit.json "$RUNNER_TEMP/robot-inertia-audit.json"
+      - name: Build the robot model CLI
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable build --locked --no-default-features --bin factory-sim
+      - name: Verify drive parameters and portable imports
+        run: python3 scripts/test-robot-drive-parameters.py target/debug/factory-sim

@@ -1,0 +1,305 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "ticks": 24,
+  "replications": 100,
+  "seed": 42,
+  "controllers_per_replication": 100,
+  "repetitions_per_configuration": 3,
+  "binary_sha256": "e673b8451888bf4dc1ed0f0df09ff12c6517c0309476021e33ef01ddf88a0f6f",
+  "library_sha256": {
+    "legacy": "a01d8b8ad50cf7328fc522ebd427a710f212d526f59ab28e551b15b358e19873",
+    "prepared": "e2d6fb6299485c419577a075c29c2d4b8620bf2b583a7cdba5028522e7bd01d8"
+  },
+  "series": [
+    {
+      "mode": "legacy",
+      "repeat": 1,
+      "wall_ns": 4601918131,
+      "peak_rss_kib": 49804,
+      "sum_physics_ns": 1735649361,
+      "sum_plc_ns": 385509088,
+      "sum_elapsed_ns": 4001945288,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 1,
+      "wall_ns": 4991213815,
+      "peak_rss_kib": 49364,
+      "sum_physics_ns": 1868575953,
+      "sum_plc_ns": 371760637,
+      "sum_elapsed_ns": 4301687060,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 2,
+      "wall_ns": 3679706387,
+      "peak_rss_kib": 49288,
+      "sum_physics_ns": 1400892274,
+      "sum_plc_ns": 274159518,
+      "sum_elapsed_ns": 3254309716,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 2,
+      "wall_ns": 3812650706,
+      "peak_rss_kib": 49292,
+      "sum_physics_ns": 1476450223,
+      "sum_plc_ns": 327790092,
+      "sum_elapsed_ns": 3425019686,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 3,
+      "wall_ns": 3838423023,
+      "peak_rss_kib": 49600,
+      "sum_physics_ns": 1424319741,
+      "sum_plc_ns": 307781569,
+      "sum_elapsed_ns": 3278421121,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 3,
+      "wall_ns": 4375853396,
+      "peak_rss_kib": 50580,
+      "sum_physics_ns": 1717996463,
+      "sum_plc_ns": 345809698,
+      "sum_elapsed_ns": 3960780450,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 1,
+      "wall_ns": 1181598844,
+      "peak_rss_kib": 83052,
+      "sum_physics_ns": 2281349266,
+      "sum_plc_ns": 778163271,
+      "sum_elapsed_ns": 6081437247,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 1,
+      "wall_ns": 1200014276,
+      "peak_rss_kib": 83764,
+      "sum_physics_ns": 2352813103,
+      "sum_plc_ns": 806874478,
+      "sum_elapsed_ns": 6051225147,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 2,
+      "wall_ns": 1072507113,
+      "peak_rss_kib": 87412,
+      "sum_physics_ns": 2014801706,
+      "sum_plc_ns": 797619856,
+      "sum_elapsed_ns": 5288944493,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 2,
+      "wall_ns": 1096985051,
+      "peak_rss_kib": 87900,
+      "sum_physics_ns": 2259323618,
+      "sum_plc_ns": 723329247,
+      "sum_elapsed_ns": 5776161243,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 3,
+      "wall_ns": 1184282867,
+      "peak_rss_kib": 84276,
+      "sum_physics_ns": 2144703522,
+      "sum_plc_ns": 700962414,
+      "sum_elapsed_ns": 6018950082,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 3,
+      "wall_ns": 1131243288,
+      "peak_rss_kib": 86868,
+      "sum_physics_ns": 1947350658,
+      "sum_plc_ns": 848173121,
+      "sum_elapsed_ns": 5486482054,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    }
+  ],
+  "c_abi": {
+    "go_threads": 1,
+    "repetitions": 5,
+    "series": [
+      {
+        "library": "old",
+        "repeat": 1,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1348371762,
+        "lifecycles": 2000,
+        "lifecycle_ns": 294757849
+      },
+      {
+        "library": "new",
+        "repeat": 1,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1650925504,
+        "lifecycles": 2000,
+        "lifecycle_ns": 176469058
+      },
+      {
+        "library": "new",
+        "repeat": 2,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1016382636,
+        "lifecycles": 2000,
+        "lifecycle_ns": 736344576
+      },
+      {
+        "library": "old",
+        "repeat": 2,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1698659694,
+        "lifecycles": 2000,
+        "lifecycle_ns": 176505221
+      },
+      {
+        "library": "old",
+        "repeat": 3,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1607544342,
+        "lifecycles": 2000,
+        "lifecycle_ns": 178462132
+      },
+      {
+        "library": "new",
+        "repeat": 3,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 2031696738,
+        "lifecycles": 2000,
+        "lifecycle_ns": 177522551
+      },
+      {
+        "library": "new",
+        "repeat": 4,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1411461126,
+        "lifecycles": 2000,
+        "lifecycle_ns": 177838344
+      },
+      {
+        "library": "old",
+        "repeat": 4,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1055246542,
+        "lifecycles": 2000,
+        "lifecycle_ns": 569808920
+      },
+      {
+        "library": "old",
+        "repeat": 5,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1139988626,
+        "lifecycles": 2000,
+        "lifecycle_ns": 176542390
+      },
+      {
+        "library": "new",
+        "repeat": 5,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 915245161,
+        "lifecycles": 2000,
+        "lifecycle_ns": 192926694
+      }
+    ]
+  },
+  "heap_after_gc": [
+    {
+      "series": 1,
+      "replications": 100,
+      "controllers": 100,
+      "workers": 8,
+      "heap_alloc": 624568,
+      "heap_objects": 3078
+    },
+    {
+      "series": 2,
+      "replications": 100,
+      "controllers": 100,
+      "workers": 8,
+      "heap_alloc": 636256,
+      "heap_objects": 3111
+    },
+    {
+      "series": 3,
+      "replications": 100,
+      "controllers": 100,
+      "workers": 8,
+      "heap_alloc": 640480,
+      "heap_objects": 3129
+    },
+    {
+      "series": 4,
+      "replications": 100,
+      "controllers": 100,
+      "workers": 8,
+      "heap_alloc": 644192,
+      "heap_objects": 3149
+    },
+    {
+      "series": 5,
+      "replications": 100,
+      "controllers": 100,
+      "workers": 8,
+      "heap_alloc": 651280,
+      "heap_objects": 3186
+    },
+    {
+      "series": 6,
+      "replications": 100,
+      "controllers": 100,
+      "workers": 8,
+      "heap_alloc": 656432,
+      "heap_objects": 3209
+    }
+  ]
+}

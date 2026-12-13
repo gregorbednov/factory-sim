@@ -220,6 +220,8 @@ impl Kinematic {
             time_ns: self.tick * STEP_NS,
             bodies: self.body_poses(),
             joints: self.names.iter().cloned().zip(positions).collect(),
+            joint_velocities: Commands::new(),
+            applied_servo_efforts: Commands::new(),
             cell: None,
         }
     }
@@ -245,7 +247,7 @@ impl Kinematic {
         self.chain.set_joint_positions_unchecked(&q);
         Ok(self.body_poses())
     }
-    fn body_poses(&self) -> BTreeMap<String, BodyState> {
+    pub(super) fn body_poses(&self) -> BTreeMap<String, BodyState> {
         let transforms = self.chain.update_transforms();
         let mut bodies = BTreeMap::new();
         for (node, pose) in self.chain.iter().zip(transforms) {

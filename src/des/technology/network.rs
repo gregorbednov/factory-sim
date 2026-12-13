@@ -10,6 +10,7 @@ use crate::des::{MAX_TIME, identifier};
 mod simulation;
 pub(crate) const MAX_ROUTE_RELEASES: usize = 10_000;
 pub(super) use self::simulation::run;
+pub(super) use self::simulation::run_controlled;
 #[cfg(any(feature = "studio", feature = "web", test))]
 pub(crate) use self::simulation::run_prepared;
 

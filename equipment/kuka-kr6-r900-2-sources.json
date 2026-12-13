@@ -1,0 +1,19 @@
+{
+  "LICENSE": "b246743db2810348d271c24bbfb2824bb37543bc97ddbe52216e40a30c9e9f05",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/base_link.stl": "7f3f6ce53f33f859ee352b0792f9d92fe2497d9c2ba1b75b119226d2ab8180cf",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/link_1.stl": "da54e2cc500560200526e8c3ed2bdaa71d308b8beb3228f4451cf2d11c6645b3",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/link_2.stl": "cae3829faf89212ef4a7763e53cc58fa3b9fe868776c81b9ce34c945de72488b",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/link_3.stl": "f39f472ae36fd8fb756bee60c09e988216b8c117be61c9162486395c9071a78f",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/link_4.stl": "638e5bced0584949b3d51950e9c9ff405ec1136b52fa890485b9e976f9265488",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/link_5.stl": "c293a78d832c5137bfe32a1f9157bb964b4cb7a3c9caf6501f96bd3bbf3b7753",
+  "kuka_agilus_support/meshes/kr6_r900_2/collision/link_6.stl": "f6931261c21cbd4a0a6a8f3d9d2017f03f6018ed997ead7b8398a15110f335c3",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/base_link.dae": "466b370a6a4a6ed9b24d4b6c628fb4b14fb1665a4bb3066fb0a3739f42361d97",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/link_1.dae": "6db7d93b6f5ee9fd07e68414ad59ba6ce52a25dc12169438e311184c095b5235",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/link_2.dae": "515d8e1b73bde57e71408d1c7bbf23503aa1a7f5eda7ace28bb086e74089fa09",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/link_3.dae": "a64aff48c7754e88c9b2f4850de2d15131e69d1f832210200b3430c5cfa70016",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/link_4.dae": "d9665694f2db61539b092381466eee422f2d32e30611e0938d29bea5d1e927b2",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/link_5.dae": "6483a0f2faf479be58e714cfe9ae3888b1f4c874de609a044f99ff22b9df0c2c",
+  "kuka_agilus_support/meshes/kr6_r900_2/visual/link_6.dae": "6965936733e3aa5de5dcd68bf26b655510ebade28774dd888d962f965f49e345",
+  "kuka_agilus_support/package.xml": "74802dd2abe94e26a84e4b7521b70bca62acdaf67434e987483e40e939fe55ae",
+  "kuka_agilus_support/urdf/kr6_r900_2_macro.xacro": "dde077703f020d3784066959cc7ded27c0ed98ac4ddbc75266317f2785de3b74"
+}

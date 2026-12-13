@@ -79,9 +79,6 @@ impl Backend for Wasm {
             ..Default::default()
         }
     }
-    fn create(&self, c: &Config) -> Result<Box<dyn SoftPlc>> {
-        self.create_at_hz(c, crate::sim::HZ)
-    }
     fn create_at_hz(&self, c: &Config, hz: u32) -> Result<Box<dyn SoftPlc>> {
         let bytes = module_bytes(&c.program)?;
         let digest = format!("{:x}", Sha256::digest(&bytes));
@@ -99,25 +96,26 @@ impl SoftPlc for Instance {
     fn ports(&self) -> &[Binding] {
         &self.ports
     }
-    fn scan(&mut self, tick: u64, inputs: &[(usize, Value)]) -> Result<Vec<(usize, Value)>> {
+    fn scan(
+        &mut self,
+        tick: u64,
+        inputs: &[(usize, Value)],
+        outputs: &mut Vec<(usize, Value)>,
+    ) -> Result<()> {
         self.store.set_fuel(FUEL)?;
         for &(i, value) in inputs {
             self.set_input
-                .call(&mut self.store, (i.try_into()?, numeric(value)))?;
+                .call(&mut self.store, (i.try_into()?, numeric(value)?))?;
         }
         let status = self
             .scan
             .call(&mut self.store, (tick.try_into()?, self.hz))?;
         ensure!(status == 0, "WebAssembly scan returned {status}");
-        self.ports
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.direction == Direction::Actuator)
-            .map(|(i, p)| {
-                let value = self.get_output.call(&mut self.store, i.try_into()?)?;
-                Ok((i, typed(value, p.value_type)?))
-            })
-            .collect()
+        for (i, port) in self.ports.iter().enumerate().filter(|(_, p)| p.direction == Direction::Actuator) {
+            let value = self.get_output.call(&mut self.store, i.try_into()?)?;
+            outputs.push((i, typed(value, port.value_type)?));
+        }
+        Ok(())
     }
 }
 
@@ -136,17 +134,15 @@ mod tests {
         (func (export "get_output") (param i32) (result f64) global.get $n f64.convert_i32_s))"#;
         let mut left = instantiate(&c, wat, 1000)?;
         let mut right = instantiate(&c, wat, 1000)?;
-        assert_eq!(left.scan(2, &[])?, vec![(0, Value::Int(1))]);
-        assert_eq!(left.scan(4, &[])?, vec![(0, Value::Int(2))]);
-        assert_eq!(right.scan(2, &[])?, vec![(0, Value::Int(1))]);
+        assert_eq!(scan_for_test(&mut left, 2)?, vec![(0, Value::Int(1))]);
+        assert_eq!(scan_for_test(&mut left, 4)?, vec![(0, Value::Int(2))]);
+        assert_eq!(scan_for_test(&mut right, 2)?, vec![(0, Value::Int(1))]);
         let slow = std::str::from_utf8(wat)?.replace(
             "global.get $n i32.const 1 i32.add global.set $n",
             "(loop $work (br $work))",
         );
         assert!(
-            instantiate(&c, slow.as_bytes(), 1000)?
-                .scan(2, &[])
-                .is_err()
+            scan_for_test(&mut instantiate(&c, slow.as_bytes(), 1000)?, 2).is_err()
         );
         Ok(())
     }

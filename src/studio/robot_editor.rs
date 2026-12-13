@@ -27,6 +27,7 @@ pub(super) struct RobotEditor {
     backend: Kind,
     compatibility: std::collections::BTreeMap<&'static str, Value>,
     identity: Option<crate::model_io::Identity>,
+    passport: Option<crate::project::robot_evidence::ModelPassport>,
     axes: Vec<String>,
     playback: Option<Playback>,
     snapshot: Value,
@@ -60,6 +61,7 @@ impl RobotEditor {
             .into_keys()
             .collect();
         let identity = cell.model.identity()?;
+        let passport = crate::project::equipment_repository::model_passport(&cell.model.fingerprint()?)?;
         let backend = cell.backend.unwrap_or_else(|| {
             if compatibility["native"]["model_compatible"] == true
                 && cell.program.get("cell").is_none()
@@ -95,6 +97,7 @@ impl RobotEditor {
             backend,
             compatibility,
             identity,
+            passport,
             axes,
             playback: None,
             snapshot: Value::Null,
@@ -250,7 +253,7 @@ impl RobotEditor {
             }
             ui.label(format!(
                 "{} ms",
-                self.snapshot["tick"].as_u64().unwrap_or(0)
+                self.snapshot["state"]["time_ns"].as_u64().unwrap_or(0) as f64 / 1e6
             ));
             if self.snapshot["completed"] == true {
                 ui.label(lang.text("Completed"));
@@ -270,7 +273,27 @@ impl RobotEditor {
                     ui.horizontal_wrapped(|ui|{ui.add_enabled_ui(enabled,|ui|{ui.radio_value(&mut self.backend,kind,name);});
                         if let Some(why)=info["limitation"].as_str(){ui.label(why);}});
                 }
-                if let Some(i)=&self.identity{for (feature,level) in &i.fidelity {ui.label(format!("{feature} · {level}"));}}
+                if let Some(identity) = &self.identity {
+                    ui.collapsing(label("Package source", "Источник пакета"), |ui| {
+                        if identity.source.starts_with("https://") || identity.source.starts_with("http://") {
+                            ui.hyperlink_to(&identity.source, &identity.source);
+                        } else {
+                            ui.label(&identity.source);
+                        }
+                        ui.label(format!("{} · {}", label("Source revision", "Ревизия источника"), identity.revision));
+                        ui.label(format!("{} · {}", label("Declared license", "Заявленная лицензия"), identity.license));
+                    });
+                }
+                if let Some(passport) = &self.passport {
+                    super::library::model_passport(ui, lang, passport);
+                } else {
+                    ui.label(lang.text("Validation unknown"));
+                    if let Some(identity) = &self.identity {
+                        for (feature, level) in &identity.fidelity {
+                            ui.label(format!("{feature} · {level}"));
+                        }
+                    }
+                }
             });
             if old!=self.backend{self.edit();Arc::make_mut(&mut self.cell).backend=Some(self.backend);changed=true;}
             ui.separator();

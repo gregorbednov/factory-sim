@@ -1,0 +1,51 @@
+{
+  "package_sha256": "aa323bfc293b97cb992c789e968deeec3c189af2b1f388c6d97bae150d84cf76",
+  "method_source": "https://github.com/ros-industrial/abb_experimental/pull/18",
+  "link_masses_kg": {
+    "base_link": 6.215,
+    "link_1": 3.067,
+    "link_2": 3.909,
+    "link_3": 2.944,
+    "link_4": 1.328,
+    "link_5": 0.546,
+    "link_6": 0.137
+  },
+  "mass_sum_kg": 18.146,
+  "manufacturer": {
+    "mass_kg": 25,
+    "source": "https://library.e.abb.com/public/b11cfa9db47643579c66187c2c755952/3HAC035960%20PS%20IRB%20120-en.pdf#page=13",
+    "document": "3HAC035960-001 revision V, section 1.1.2",
+    "applies_to": "IRB 120, 3 kg payload, 0.58 m reach"
+  },
+  "mass_shortfall_kg": 6.853999999999999,
+  "wrist_com_m": [
+    -0.00706,
+    -0.00017,
+    -1.32e-06
+  ],
+  "wrist_diagonal_kg_m2": [
+    0.001,
+    0.001,
+    0.001
+  ],
+  "wrist_geometry": {
+    "visual": {
+      "mesh_sha256": "c38e09e1e787164fbeacb52105d0d3016a34eaa495063a474a64718647a6ffbc",
+      "triangles": 898,
+      "max_inertia_if_mass_within_mesh_hull_kg_m2": [
+        5.5732977015257144e-05,
+        6.0869421061192473e-05,
+        6.143541044246087e-05
+      ]
+    },
+    "collision": {
+      "mesh_sha256": "ec4bf3ab06ba058537e3b75846499b0a8d0cf56cd03cfcfdacbd32ae414c19c8",
+      "triangles": 100,
+      "max_inertia_if_mass_within_mesh_hull_kg_m2": [
+        6.169683486993099e-05,
+        6.838949802823187e-05,
+        6.761418028773943e-05
+      ]
+    }
+  }
+}

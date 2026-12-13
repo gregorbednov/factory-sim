@@ -1,0 +1,153 @@
+{
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "gravity_m_s2": -10,
+  "piece_mass_kg": 0.1,
+  "carriage_mass_kg": 0.1,
+  "sample_time_s": 0.2,
+  "cases": [
+    {
+      "mu": 0.0,
+      "applied_force_N": 0.8,
+      "expected_acceleration_m_s2": 4.0,
+      "fixture_sha256": "681ceb40fbd74a3bb983374297c2163e1ed864862d9e91aacc5dd659c3712f42",
+      "samples": [
+        {
+          "step_us": 2000,
+          "displacement_m": 0.08080000000000005,
+          "velocity_m_s": 0.8000000000000006,
+          "vertical_gap_m": -1.4795525559812422e-05,
+          "mean_contact_force_N": 6.661338147750939e-16
+        },
+        {
+          "step_us": 1000,
+          "displacement_m": 0.08040000000000005,
+          "velocity_m_s": 0.8000000000000006,
+          "vertical_gap_m": -1.355495099891399e-06,
+          "mean_contact_force_N": 6.661338147750939e-16
+        },
+        {
+          "step_us": 500,
+          "displacement_m": 0.08020000000000002,
+          "velocity_m_s": 0.8000000000000006,
+          "vertical_gap_m": -4.594345858095761e-08,
+          "mean_contact_force_N": 6.661338147750939e-16
+        },
+        {
+          "step_us": 250,
+          "displacement_m": 0.08010000000000007,
+          "velocity_m_s": 0.8000000000000006,
+          "vertical_gap_m": -3.596228297791937e-10,
+          "mean_contact_force_N": 6.661338147750939e-16
+        }
+      ]
+    },
+    {
+      "mu": 0.5,
+      "applied_force_N": 0.25,
+      "expected_acceleration_m_s2": 0.0,
+      "fixture_sha256": "6440f1a9ea5603ffcabbfde8b5ebd361ba5f1a340a752067deb6ac80d1e7496a",
+      "samples": [
+        {
+          "step_us": 2000,
+          "displacement_m": 5e-06,
+          "velocity_m_s": 0.0,
+          "vertical_gap_m": -1.5241884724181975e-05,
+          "mean_contact_force_N": -0.25
+        },
+        {
+          "step_us": 1000,
+          "displacement_m": 1.25e-06,
+          "velocity_m_s": 0.0,
+          "vertical_gap_m": -1.8295651830913667e-06,
+          "mean_contact_force_N": -0.25
+        },
+        {
+          "step_us": 500,
+          "displacement_m": 3.125e-07,
+          "velocity_m_s": 0.0,
+          "vertical_gap_m": -4.956856414720795e-07,
+          "mean_contact_force_N": -0.25
+        },
+        {
+          "step_us": 250,
+          "displacement_m": 7.8125e-08,
+          "velocity_m_s": 0.0,
+          "vertical_gap_m": -6.250000000006251e-07,
+          "mean_contact_force_N": -0.25
+        }
+      ]
+    },
+    {
+      "mu": 0.5,
+      "applied_force_N": 0.8,
+      "expected_acceleration_m_s2": 1.5000000000000002,
+      "fixture_sha256": "6440f1a9ea5603ffcabbfde8b5ebd361ba5f1a340a752067deb6ac80d1e7496a",
+      "samples": [
+        {
+          "step_us": 2000,
+          "displacement_m": 0.030303697296376504,
+          "velocity_m_s": 0.2999813267859775,
+          "vertical_gap_m": -1.478918550598847e-05,
+          "mean_contact_force_N": -0.5000186732140226
+        },
+        {
+          "step_us": 1000,
+          "displacement_m": 0.030150338332512294,
+          "velocity_m_s": 0.2999965824998766,
+          "vertical_gap_m": -1.3533300490704836e-06,
+          "mean_contact_force_N": -0.5000034175001234
+        },
+        {
+          "step_us": 500,
+          "displacement_m": 0.03007501133242008,
+          "velocity_m_s": 0.2999997710622232,
+          "vertical_gap_m": -4.532967998703563e-08,
+          "mean_contact_force_N": -0.5000002289377768
+        },
+        {
+          "step_us": 250,
+          "displacement_m": 0.03003750005085602,
+          "velocity_m_s": 0.2999999979452229,
+          "vertical_gap_m": -2.0342320883326437e-10,
+          "mean_contact_force_N": -0.5000000020547771
+        }
+      ]
+    },
+    {
+      "mu": 0.5,
+      "applied_force_N": -0.8,
+      "expected_acceleration_m_s2": -1.5000000000000002,
+      "fixture_sha256": "6440f1a9ea5603ffcabbfde8b5ebd361ba5f1a340a752067deb6ac80d1e7496a",
+      "samples": [
+        {
+          "step_us": 2000,
+          "displacement_m": -0.030303697296376504,
+          "velocity_m_s": -0.2999813267859775,
+          "vertical_gap_m": -1.478918550598847e-05,
+          "mean_contact_force_N": 0.5000186732140226
+        },
+        {
+          "step_us": 1000,
+          "displacement_m": -0.030150338332512294,
+          "velocity_m_s": -0.2999965824998766,
+          "vertical_gap_m": -1.3533300490704836e-06,
+          "mean_contact_force_N": 0.5000034175001234
+        },
+        {
+          "step_us": 500,
+          "displacement_m": -0.03007501133242008,
+          "velocity_m_s": -0.2999997710622232,
+          "vertical_gap_m": -4.532967998703563e-08,
+          "mean_contact_force_N": 0.5000002289377768
+        },
+        {
+          "step_us": 250,
+          "displacement_m": -0.03003750005085602,
+          "velocity_m_s": -0.2999999979452229,
+          "vertical_gap_m": -2.0342320883326437e-10,
+          "mean_contact_force_N": 0.5000000020547771
+        }
+      ]
+    }
+  ]
+}

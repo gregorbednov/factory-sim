@@ -1,0 +1,145 @@
+{
+  "coal": "3.0.3",
+  "pinocchio": "4.1.0",
+  "dataset_doi": "10.5281/zenodo.5849300",
+  "sampling": "actual_q from both recorded UR5e transfers",
+  "models": [
+    {
+      "package": "ur5e-cell.factory",
+      "archive_sha256": "dc513f91b862f254cf2717e2480ae5ef4d7cbc5eb736a58bfd1245b2b62af2a2",
+      "pairs_per_sample": 15,
+      "traces": [
+        {
+          "speed_limited_mesh_clearance": {
+            "assumption": "absolute joint rates bounded by the URDF limits throughout each interval",
+            "limits_rad_s": {
+              "shoulder_pan_joint": 3.141592653589793,
+              "shoulder_lift_joint": 3.141592653589793,
+              "elbow_joint": 3.141592653589793,
+              "wrist_1_joint": 3.141592653589793,
+              "wrist_2_joint": 3.141592653589793,
+              "wrist_3_joint": 3.141592653589793
+            },
+            "max_sampled_rate_fraction": 0.3350000984941385,
+            "max_secant_rate_fraction": 0.339779143594457,
+            "intervals": 2259,
+            "intervals_with_positive_bound": 2259,
+            "minimum_lower_bound_m": 0.0009658628533529295,
+            "interval_index": 116,
+            "interval_s": 0.00999999999476131,
+            "links": [
+              "base_link_inertia",
+              "upper_arm_link"
+            ],
+            "endpoint_distances_m": [
+              0.01712807640853428,
+              0.017123972290052317
+            ],
+            "relative_speed_bound_m_s": 3.2320303008812346,
+            "numerical_allowance_m": 1e-08
+          },
+          "interpolated_mesh_clearance": {
+            "interpolation": "linear in recorded joint coordinates",
+            "intervals": 2259,
+            "intervals_with_positive_bound": 2259,
+            "minimum_lower_bound_m": 0.013651015632465699,
+            "interval_index": 870,
+            "links": [
+              "base_link_inertia",
+              "upper_arm_link"
+            ],
+            "numerical_allowance_m": 1e-08,
+            "limiting_pair_midpoint_distance_m": 0.01713796470076255
+          },
+          "member": "data/stochastic_PnP/normal/normal_r0.csv",
+          "sha256": "ff7bfcd6e4cf1d965d4eb8ce37d7a11cb2156201c88077b884011c68a7e0e027",
+          "samples": 2260,
+          "intersections": [],
+          "closest_nonintersecting_sample": {
+            "index": 337,
+            "elapsed_s": 3.3699999999953434,
+            "distance_m": 0.017123517966719955,
+            "links": [
+              "base_link_inertia",
+              "upper_arm_link"
+            ],
+            "joints_rad": {
+              "shoulder_pan_joint": -1.6902220884906214,
+              "shoulder_lift_joint": -1.5697317767520254,
+              "elbow_joint": -1.662111759185791,
+              "wrist_1_joint": -1.3646305215409775,
+              "wrist_2_joint": 1.561632752418518,
+              "wrist_3_joint": -1.5323174635516565
+            },
+            "cgal_surface_intersection_check": "6.2.1"
+          }
+        },
+        {
+          "speed_limited_mesh_clearance": {
+            "assumption": "absolute joint rates bounded by the URDF limits throughout each interval",
+            "limits_rad_s": {
+              "shoulder_pan_joint": 3.141592653589793,
+              "shoulder_lift_joint": 3.141592653589793,
+              "elbow_joint": 3.141592653589793,
+              "wrist_1_joint": 3.141592653589793,
+              "wrist_2_joint": 3.141592653589793,
+              "wrist_3_joint": 3.141592653589793
+            },
+            "max_sampled_rate_fraction": 0.3349164286768058,
+            "max_secant_rate_fraction": 0.33979432179259844,
+            "intervals": 2249,
+            "intervals_with_positive_bound": 2249,
+            "minimum_lower_bound_m": 0.0009628341920874371,
+            "interval_index": 1515,
+            "interval_s": 0.010000000009313226,
+            "links": [
+              "base_link_inertia",
+              "upper_arm_link"
+            ],
+            "endpoint_distances_m": [
+              0.017122998134260284,
+              0.017122993288827562
+            ],
+            "relative_speed_bound_m_s": 3.2320303008812346,
+            "numerical_allowance_m": 1e-08
+          },
+          "interpolated_mesh_clearance": {
+            "interpolation": "linear in recorded joint coordinates",
+            "intervals": 2249,
+            "intervals_with_positive_bound": 2249,
+            "minimum_lower_bound_m": 0.01364369197935268,
+            "interval_index": 1983,
+            "links": [
+              "base_link_inertia",
+              "upper_arm_link"
+            ],
+            "numerical_allowance_m": 1e-08,
+            "limiting_pair_midpoint_distance_m": 0.017133725442939476
+          },
+          "member": "data/stochastic_PnP/normal/normal_r1.csv",
+          "sha256": "9864b1daef15e2189133ae3f17c1b53de1c610062ce4e0f8355e0b16bbbd26a4",
+          "samples": 2250,
+          "intersections": [],
+          "closest_nonintersecting_sample": {
+            "index": 116,
+            "elapsed_s": 1.1600000000034925,
+            "distance_m": 0.017122957616256727,
+            "links": [
+              "base_link_inertia",
+              "upper_arm_link"
+            ],
+            "joints_rad": {
+              "shoulder_pan_joint": -1.6924484411822718,
+              "shoulder_lift_joint": -1.5709215603270472,
+              "elbow_joint": -1.662755012512207,
+              "wrist_1_joint": -1.3631585997394104,
+              "wrist_2_joint": 1.5614879131317139,
+              "wrist_3_joint": -1.5319445768939417
+            },
+            "cgal_surface_intersection_check": "6.2.1"
+          }
+        }
+      ]
+    }
+  ]
+}

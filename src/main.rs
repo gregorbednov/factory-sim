@@ -86,6 +86,9 @@ enum Commands {
         replications: usize,
         #[arg(long, default_value_t = 1)]
         workers: usize,
+        /// Set the process-wide CPU budget for the embedded Go runtime.
+        #[arg(long)]
+        go_max_procs: Option<std::num::NonZeroU32>,
         #[arg(long)]
         seed: Option<u64>,
         #[arg(long)]
@@ -165,7 +168,7 @@ enum Commands {
         /// Run a deterministic number of ticks without a network connection.
         #[arg(long, conflicts_with = "seconds")]
         ticks: Option<u64>,
-        /// Run with the wall clock and enabled I/O drivers. Omit to wait for Ctrl-C.
+        /// Run with the wall clock. Omit to wait for Ctrl-C.
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
         seconds: Option<u64>,
         /// Read an ordered JSON array of actuator changes at specified ticks.
@@ -174,8 +177,10 @@ enum Commands {
         /// Output periodic snapshots as JSON Lines.
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
         trace_every: Option<u64>,
-        /// Disable the configured I/O drivers in a real-time run.
-        #[arg(long)]
+        /// Allow the project's enabled external PLC profiles for this real-time run.
+        #[arg(long, conflicts_with_all = ["ticks", "no_io"])]
+        enable_io: bool,
+        #[arg(long, hide = true)]
         no_io: bool,
     },
     /// Validate or run a discrete-event production model.
@@ -203,7 +208,10 @@ enum Commands {
     #[cfg(feature = "mcp")]
     Mcp {
         project: Option<PathBuf>,
-        #[arg(long)]
+        /// Allow the project's enabled external PLC profiles for this session.
+        #[arg(long, requires = "project", conflicts_with = "no_io")]
+        enable_io: bool,
+        #[arg(long, hide = true)]
         no_io: bool,
     },
 }
@@ -347,8 +355,7 @@ fn main() -> Result<()> {
                 println!("{kind:?} · {}", project.display());
                 return Ok(());
             }
-            let project: Project = serde_json::from_value(value)?;
-            project.validate()?;
+            let project = validate_project_document(value)?;
             println!(
                 "{}: {} parts, {} tags, {} enabled drivers",
                 project.name,
@@ -445,6 +452,7 @@ fn main() -> Result<()> {
             ticks,
             replications,
             workers,
+            go_max_procs,
             seed,
             scenario,
             script,
@@ -459,6 +467,12 @@ fn main() -> Result<()> {
             verify_memory_scope()?;
             let mut scene = Project::load(&project)?;
             let seed = seed.unwrap_or(scene.production.seed);
+            let comparison = compare.as_deref().map(Project::load).transpose()?.map(|p| p.controllers);
+            softplc::configure_batch_workers(
+                scene.controllers.iter().chain(comparison.iter().flatten()),
+                workers.min(replications),
+                go_max_procs,
+            )?;
             let scenario = scenario
                 .map(fs::read)
                 .transpose()?
@@ -497,8 +511,8 @@ fn main() -> Result<()> {
                 )
             };
             let mut variants = vec![run(&scene)?];
-            if let Some(path) = compare {
-                scene.controllers = Project::load(&path)?.controllers;
+            if let Some(controllers) = comparison {
+                scene.controllers = controllers;
                 variants.push(run(&scene)?);
             }
             let failed = variants
@@ -534,13 +548,14 @@ fn main() -> Result<()> {
             seconds,
             script,
             trace_every,
-            no_io,
+            enable_io,
+            ..
         } => {
             let project = Project::load(&project)?;
             if let Some(ticks) = ticks {
                 run_offline(project, ticks, script, trace_every)
             } else {
-                run_realtime(project, seconds, trace_every, !no_io)
+                run_realtime(project, seconds, trace_every, enable_io)
             }
         }
         Commands::Des { command } => des_cli::execute(command),
@@ -568,9 +583,93 @@ fn main() -> Result<()> {
             &run.output,
         ),
         #[cfg(feature = "mcp")]
-        Commands::Mcp { project, no_io } => {
-            mcp::run(project.as_deref().map(Project::load).transpose()?, !no_io)
+        Commands::Mcp {
+            project, enable_io, ..
+        } => mcp::run(
+            project.as_deref().map(Project::load).transpose()?,
+            enable_io,
+        ),
+    }
+}
+
+fn validate_project_document(value: serde_json::Value) -> Result<Project> {
+    let project: Project = serde_json::from_value(value)?;
+    project.validate()?;
+    // Check the plan here, rather than on load, so Studio can still open a draft
+    // for editing and the physical stand can run without a finished plan.
+    if let Some(plan) = &project.production_model {
+        plan.validate().context("invalid embedded DES plan")?;
+    }
+    Ok(project)
+}
+
+#[cfg(test)]
+mod cli_safety_tests {
+    use super::*;
+
+    #[test]
+    fn validate_checks_the_des_plan_inside_a_project() -> Result<()> {
+        let example = include_bytes!("../examples/handoff-des.factory");
+        let mut document = factory::Reader::new(example)?.content()?;
+        validate_project_document(document.clone())?;
+        document["production_model"]["products"]["machined-base"]["route"][1]["stage"] =
+            "unknown-stage".into();
+        let bytes = factory::encode(factory::Kind::Project, document)?;
+        let document = factory::Reader::new(&bytes)?.content()?;
+        let error = validate_project_document(document).unwrap_err();
+        assert!(format!("{error:#}").contains("unknown stage unknown-stage"));
+        Ok(())
+    }
+
+    #[test]
+    fn realtime_cli_requires_explicit_external_io_opt_in() {
+        let parse = |flags: &[&str]| {
+            Cli::try_parse_from(
+                ["factory-sim", "run", "project.factory"]
+                    .into_iter()
+                    .chain(flags.iter().copied()),
+            )
+        };
+        for (flags, expected) in [
+            (&[][..], false),
+            (&["--no-io"][..], false),
+            (&["--enable-io"][..], true),
+        ] {
+            assert!(matches!(
+                parse(flags).unwrap().command,
+                Commands::Run { enable_io, .. } if enable_io == expected
+            ));
         }
+        assert!(parse(&["--enable-io", "--ticks", "1"]).is_err());
+        assert!(parse(&["--enable-io", "--no-io"]).is_err());
+    }
+
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn mcp_cli_requires_explicit_external_io_opt_in() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["factory-sim", "mcp"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(matches!(
+            parse(&["project.factory"]).unwrap().command,
+            Commands::Mcp {
+                enable_io: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            parse(&["project.factory", "--enable-io"]).unwrap().command,
+            Commands::Mcp {
+                enable_io: true,
+                ..
+            }
+        ));
+        assert!(parse(&["--enable-io"]).is_err());
+        assert!(parse(&["project.factory", "--enable-io", "--no-io"]).is_err());
     }
 }
 

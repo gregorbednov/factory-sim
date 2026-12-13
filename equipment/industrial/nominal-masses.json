@@ -1,0 +1,50 @@
+{
+  "abb-irb120-3-58": {
+    "mass_kg": 25,
+    "source": "https://library.e.abb.com/public/b11cfa9db47643579c66187c2c755952/3HAC035960%20PS%20IRB%20120-en.pdf#page=13",
+    "document": "3HAC035960-001 revision V, section 1.1.2",
+    "applies_to": "IRB 120, 3 kg payload, 0.58 m reach"
+  },
+  "fanuc-lrmate200id": {
+    "mass_kg": 25,
+    "source": "https://www.fanucamerica.com/cmsmedia/datasheets/LR%20Mate%20200iD%20Series_187.pdf#page=1",
+    "document": "LR Mate 200iD specifications, mechanical weight",
+    "applies_to": "Standard LR Mate 200iD, 717 mm reach"
+  },
+  "yaskawa-motoman-gp7": {
+    "mass_kg": 37,
+    "source": "https://www.yaskawa.eu.com/Global%20Assets/Downloads/Brochures_Catalogues/Robotics/MOTOMAN_Robots/GP-Series/Flyer_Robot_GP7_E_10.2021.pdf#page=2",
+    "document": "MOTOMAN GP7, E-03-2024, A-No. 206020, page 2",
+    "applies_to": "GP7 YR-1-06VX7-A00, 7 kg payload, 927 mm reach"
+  },
+  "kuka-kr6-r900-2": {
+    "mass_kg": 55,
+    "source": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000290001_en.pdf",
+    "document": "0000-290-001 / V15.1, approximate weight",
+    "applies_to": "Standard KR 6 R900-2, 901 mm reach"
+  },
+  "universal-robots-ur5e-cell": {
+    "mass_kg": 20.7,
+    "source": "https://www.universal-robots.com/manuals/EN/HTML/SW5_19/Content/prod-usr-man/complianceUR5e/H_g5_sections/appendix_g5/tech_spec_sheet.htm",
+    "document": "UR5e User Manual SW5.19, Technical Specifications",
+    "applies_to": "UR5e robot arm"
+  },
+  "kuka-kr6r900sixx": {
+    "mass_kg": 52,
+    "source": "https://www.kuka.com/-/media/kuka-downloads/imported/8350ff3ca11642998dbdc81dcc2ed44c/0000205456_en.pdf#page=1",
+    "document": "0000-205-456 / V6.1 / 23.09.2022, technical data, approximate weight",
+    "applies_to": "Standard floor-mounted KR 6 R900 sixx, 901.5 mm reach"
+  },
+  "fanuc-lrmate200id7l": {
+    "mass_kg": 27,
+    "source": "https://www.fanucamerica.com/docs/default-source/robotics-files/lr-mate/lr-mate-200id-7l-data-sheet.pdf#page=1",
+    "document": "LR Mate 200iD/7L data sheet, page 1",
+    "applies_to": "LR Mate 200iD/7L, 911 mm reach"
+  },
+  "universal-robots-ur16e": {
+    "mass_kg": 33.1,
+    "source": "https://www.universal-robots.com/manuals/EN/TechSheets/UR16e_techsheet_pdf_online/UR16e_techsheet_en.pdf",
+    "document": "UR16e Technical specification, weight including cable",
+    "applies_to": "UR16e with cable"
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "fixture_sha256": "5c94e6e244e75567f76eaf7e581907ba644f6e7878964995d10fbef23cbe4ff9",
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "mass_kg": 0.1,
+  "initial_gap_m": 0.2,
+  "gravity_m_s2": -10,
+  "analytic_impact_time_s": 0.2,
+  "runs": [
+    {
+      "step_us": 2000,
+      "penetration_at_analytic_impact_m": 0.002000000000000099,
+      "samples": [
+        {
+          "time_us": 100000,
+          "bottom_gap_m": 0.14899999999999997,
+          "vertical_velocity_m_s": -1.0000000000000004
+        },
+        {
+          "time_us": 200000,
+          "bottom_gap_m": -0.002000000000000099,
+          "vertical_velocity_m_s": -2.0000000000000013
+        },
+        {
+          "time_us": 202000,
+          "bottom_gap_m": -0.0019980101049748428,
+          "vertical_velocity_m_s": 0.0009949475126305174
+        },
+        {
+          "time_us": 220000,
+          "bottom_gap_m": -0.001980011004999907,
+          "vertical_velocity_m_s": 0.0009999499999999995
+        },
+        {
+          "time_us": 500000,
+          "bottom_gap_m": -0.0017000250050007853,
+          "vertical_velocity_m_s": 0.0009999499999999995
+        },
+        {
+          "time_us": 3000000,
+          "bottom_gap_m": -2.118485847010798e-06,
+          "vertical_velocity_m_s": 6.6398711522745735e-06
+        }
+      ]
+    },
+    {
+      "step_us": 1000,
+      "penetration_at_analytic_impact_m": 0.0010000000000001535,
+      "samples": [
+        {
+          "time_us": 100000,
+          "bottom_gap_m": 0.14949999999999997,
+          "vertical_velocity_m_s": -1.0000000000000007
+        },
+        {
+          "time_us": 200000,
+          "bottom_gap_m": -0.0010000000000001535,
+          "vertical_velocity_m_s": -2.0000000000000013
+        },
+        {
+          "time_us": 201000,
+          "bottom_gap_m": -0.0010000000000001535,
+          "vertical_velocity_m_s": 0.000994972512568637
+        },
+        {
+          "time_us": 220000,
+          "bottom_gap_m": -0.000980005502500117,
+          "vertical_velocity_m_s": 0.0009999750000000002
+        },
+        {
+          "time_us": 500000,
+          "bottom_gap_m": -0.0007000125025004161,
+          "vertical_velocity_m_s": 0.0009999750000000002
+        },
+        {
+          "time_us": 3000000,
+          "bottom_gap_m": -8.474425059051827e-07,
+          "vertical_velocity_m_s": 5.1444664500577275e-12
+        }
+      ]
+    },
+    {
+      "step_us": 500,
+      "penetration_at_analytic_impact_m": 0.0004999999999990706,
+      "samples": [
+        {
+          "time_us": 100000,
+          "bottom_gap_m": 0.14974999999999994,
+          "vertical_velocity_m_s": -1.0000000000000007
+        },
+        {
+          "time_us": 200000,
+          "bottom_gap_m": -0.0004999999999990706,
+          "vertical_velocity_m_s": -1.9999999999999793
+        },
+        {
+          "time_us": 200500,
+          "bottom_gap_m": -0.0004999999999990706,
+          "vertical_velocity_m_s": 0.0009949850125372528
+        },
+        {
+          "time_us": 220000,
+          "bottom_gap_m": -0.00048050274499854273,
+          "vertical_velocity_m_s": 0.0009999874999999997
+        },
+        {
+          "time_us": 500000,
+          "bottom_gap_m": -0.00020000625124076687,
+          "vertical_velocity_m_s": 0.0009999874999999997
+        },
+        {
+          "time_us": 3000000,
+          "bottom_gap_m": -1.0830615339296745e-07,
+          "vertical_velocity_m_s": 2.7367864918748097e-14
+        }
+      ]
+    },
+    {
+      "step_us": 250,
+      "penetration_at_analytic_impact_m": 0.00024999999999768263,
+      "samples": [
+        {
+          "time_us": 100000,
+          "bottom_gap_m": 0.1498750000000002,
+          "vertical_velocity_m_s": -0.9999999999999897
+        },
+        {
+          "time_us": 200000,
+          "bottom_gap_m": -0.00024999999999768263,
+          "vertical_velocity_m_s": -1.9999999999999685
+        },
+        {
+          "time_us": 200250,
+          "bottom_gap_m": -0.00024999999999768263,
+          "vertical_velocity_m_s": 0.0009949912625222268
+        },
+        {
+          "time_us": 220000,
+          "bottom_gap_m": -0.00023000137562213807,
+          "vertical_velocity_m_s": 0.0009999937499999998
+        },
+        {
+          "time_us": 500000,
+          "bottom_gap_m": -1.760815275989036e-06,
+          "vertical_velocity_m_s": 4.954126215011168e-05
+        },
+        {
+          "time_us": 3000000,
+          "bottom_gap_m": -7.570442056431537e-07,
+          "vertical_velocity_m_s": 5.540403205661626e-14
+        }
+      ]
+    }
+  ]
+}

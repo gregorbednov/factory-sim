@@ -1,0 +1,981 @@
+{
+  "industrial/abb-irb120-3-58-1.0.0.equipment.factory": {
+    "revision": "45f4769d826cf3ac62a65495f2db67b78b0c81df",
+    "source": "https://github.com/ros-industrial/abb/tree/45f4769d826cf3ac62a65495f2db67b78b0c81df/abb_irb120_support",
+    "declared_license": "Apache-2.0",
+    "manifest_licenses": [
+      "Apache-2.0"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+        "upstream_paths": [
+          "abb/LICENSE.Apache-2.0",
+          "abb_crb15000_support/LICENSE",
+          "abb_irb1200_support/LICENSE",
+          "abb_irb120_support/LICENSE",
+          "abb_irb1600_support/LICENSE",
+          "abb_irb2400_support/LICENSE",
+          "abb_irb2600_support/LICENSE",
+          "abb_irb4400_support/LICENSE",
+          "abb_irb4600_support/LICENSE",
+          "abb_irb52_support/LICENSE",
+          "abb_irb5400_support/LICENSE",
+          "abb_irb6600_support/LICENSE",
+          "abb_irb6640_support/LICENSE",
+          "abb_irb6650s_support/LICENSE",
+          "abb_irb6700_support/LICENSE",
+          "abb_irb7600_support/LICENSE",
+          "abb_resources/LICENSE",
+          "gazebo/abb_irb1200_gazebo/LICENSE",
+          "gazebo/abb_irb120_gazebo/LICENSE"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/base_link.stl": {
+        "sha256": "fe507189533016be02488dafe07f281b8603ddbd12b4b39e45a8b3d2f8ea4da6",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/base_link.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/link_1.stl": {
+        "sha256": "82280b5d7be33053dd257ebec3f771c45937b38ce74f93f5799d8ec190bc1dff",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/link_1.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/link_2.stl": {
+        "sha256": "0a9d86abfce39f9f47191713062e2437e8ece5e9f9e0be50f429760b245fed06",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/link_2.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/link_3.stl": {
+        "sha256": "5dbaf0a52bd79927f2128805a9accdb9987b15fa97177e1270f3c04bf0646fe5",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/link_3.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/link_4.stl": {
+        "sha256": "39e826eaf499b64fc7026703707023b466153055620bca7792b091f80f4fb1ab",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/link_4.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/link_5.stl": {
+        "sha256": "272ccfcd4466fb7091ed7c67e520c2b6acf3291f6520333cfc2b65043dc6a7db",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/link_5.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/collision/link_6.stl": {
+        "sha256": "ec4bf3ab06ba058537e3b75846499b0a8d0cf56cd03cfcfdacbd32ae414c19c8",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/collision/link_6.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/base_link.stl": {
+        "sha256": "49a02590535dbfad67698375ee47f000ed078b8bb8594f9d4b1b083ee61a5223",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/base_link.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/link_1.stl": {
+        "sha256": "402c5fc5107fbea74a23d519267c79b1e4800683065468d7f27e2933f7720a9a",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/link_1.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/link_2.stl": {
+        "sha256": "e90166c9e96ccfbab5dd4d0e9d93a8826a5666b86fd91948412be52b4affecaa",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/link_2.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/link_3.stl": {
+        "sha256": "e110970dba3b4f437afb08a908cebfb56e4d4ca4475f4a44050198d42bf22d03",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/link_3.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/link_4.stl": {
+        "sha256": "09665ea995035a5e68d203d343cac7b78e5437d2ac7aa8c528dd6662700839b2",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/link_4.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/link_5.stl": {
+        "sha256": "693fd935384f0cbbd0acfd52a8a54f7311a8461ba523d889d793d2a2e0525ee1",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/link_5.stl"
+        ]
+      },
+      "external/1/meshes/irb120_3_58/visual/link_6.stl": {
+        "sha256": "c38e09e1e787164fbeacb52105d0d3016a34eaa495063a474a64718647a6ffbc",
+        "upstream_paths": [
+          "abb_irb120_support/meshes/irb120_3_58/visual/link_6.stl"
+        ]
+      },
+      "package.xml": {
+        "sha256": "1d15e0dc351c46c8cb5e2b8d0cec7377fd7589b7a57ef52643c0e9426d7781bb",
+        "upstream_paths": [
+          "abb_irb120_support/package.xml"
+        ]
+      }
+    }
+  },
+  "industrial/fanuc-lrmate200id-1.0.0.equipment.factory": {
+    "revision": "d8f42bd73584b255df87098395512538882caea1",
+    "source": "https://github.com/ros-industrial/fanuc/tree/d8f42bd73584b255df87098395512538882caea1/fanuc_lrmate200id_support",
+    "declared_license": "BSD-3-Clause",
+    "manifest_licenses": [
+      "BSD"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "84fd5e7adf8b18c239ff05bc4ef9c1364392113f38542be79d0798f1ea952cdc",
+        "upstream_paths": [
+          "LICENSE"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/base_link.stl": {
+        "sha256": "e7d6f17f3012445ab8bacd18885db9437646b131253b92ac7f880dcc03267642",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/base_link.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/link_1.stl": {
+        "sha256": "353992336fd3daaca21d8adc28bcc5b4e64052df262f8e40738c1b147bc44db3",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/link_1.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/link_2.stl": {
+        "sha256": "ae7664e6c422d33f0bd2563f8e9f2a25281b1c992e102c1c4bffd0e469491b27",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/link_2.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/link_3.stl": {
+        "sha256": "dc1a5d033ea34ca5fdc1b1305eec3993fa63afb715e69e9ee934315de2fa07ed",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/link_3.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/link_4.stl": {
+        "sha256": "43b004eec473fd1c9e6bd92901004fd661bfa2b3bfb7f412206c51dc0f81c354",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/link_4.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/link_5.stl": {
+        "sha256": "4ece3a0851d58a1bbf50a917b80659ad6a3b90083f7def9db6fd230514b0dc5f",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/link_5.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/collision/link_6.stl": {
+        "sha256": "77b9b50f1c2edfd5384aa88b2371807640e638e5d2b597b5c7ecffe9a897a720",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/collision/link_6.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/base_link.stl": {
+        "sha256": "e7d6f17f3012445ab8bacd18885db9437646b131253b92ac7f880dcc03267642",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/base_link.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/link_1.stl": {
+        "sha256": "353992336fd3daaca21d8adc28bcc5b4e64052df262f8e40738c1b147bc44db3",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/link_1.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/link_2.stl": {
+        "sha256": "dee03cd4b0ad3a98f3d1afc06356f4cf03f087d86f987cba0dcf33ae4e59b725",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/link_2.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/link_3.stl": {
+        "sha256": "dc1a5d033ea34ca5fdc1b1305eec3993fa63afb715e69e9ee934315de2fa07ed",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/link_3.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/link_4.stl": {
+        "sha256": "43b004eec473fd1c9e6bd92901004fd661bfa2b3bfb7f412206c51dc0f81c354",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/link_4.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/link_5.stl": {
+        "sha256": "4ece3a0851d58a1bbf50a917b80659ad6a3b90083f7def9db6fd230514b0dc5f",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/link_5.stl"
+        ]
+      },
+      "external/1/meshes/lrmate200id/visual/link_6.stl": {
+        "sha256": "77b9b50f1c2edfd5384aa88b2371807640e638e5d2b597b5c7ecffe9a897a720",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/meshes/lrmate200id/visual/link_6.stl"
+        ]
+      },
+      "package.xml": {
+        "sha256": "e4cb2e28bb5afaad52ccc48e3272344dcea2c4cba2c395a13694cd06c8a1f348",
+        "upstream_paths": [
+          "fanuc_lrmate200id_support/package.xml"
+        ]
+      }
+    }
+  },
+  "experimental/fanuc-lrmate200id-2.0.0.equipment.factory": {
+    "revision": "fb40c9803a826ba68c7c8e28ba904a25efa7fcd2",
+    "source": "https://github.com/FANUC-CORPORATION/fanuc_description/tree/fb40c9803a826ba68c7c8e28ba904a25efa7fcd2/fanuc_lrmate_description",
+    "declared_license": "Apache-2.0",
+    "manifest_licenses": [
+      "Apache-2.0"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+        "upstream_paths": [
+          "LICENSES/Apache-2.0.txt"
+        ]
+      },
+      "NOTICE": {
+        "sha256": "fd8394516da20874fe6e1366053cbb4e367f4ce74e10ad4861155f962bc0b308",
+        "upstream_paths": []
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/base.stl": {
+        "sha256": "0e65041d92a859ae0ee849aaac382feb3d55c3b095b70714fb5366454d02d57b",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/base.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/j1.stl": {
+        "sha256": "c02656664fbfcd172f8aec34d30c572b8d8e8b05b14f9329f4f178f996787054",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/j1.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/j2.stl": {
+        "sha256": "382c06539390b02acd106378d65ef081a34e54e5eb5a9192a4753b9dbcbf02ce",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/j2.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/j3.stl": {
+        "sha256": "6d65561554aa345a42166d2bea6128a67a18ff115a8d2ade2012af16736324da",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/j3.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/j4.stl": {
+        "sha256": "40b689d0d398a44b0f402642db22d8018252ff0be7bcce01c6df0ee2a2d5ccc4",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/j4.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/j5.stl": {
+        "sha256": "de2325a6c330e296354b045e0e0a7f4d32967ea37012d7405889987f48799ec6",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/j5.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/collision/j6.stl": {
+        "sha256": "27f5a04efb37b7474fae67b0ea2b0e5bee977a237126af5b410f85df1efba10c",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/collision/j6.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/base.dae": {
+        "sha256": "9bffd5c11fc35412b2be52ea0c94550425c5c7a6a64cfa4358335c1dae575bd4",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/base.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/j1.dae": {
+        "sha256": "2265deb50fc786fb80200a38c8b00eb4ef3d560f868cf0705862d66aa6312b49",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/j1.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/j2.dae": {
+        "sha256": "898128d2e8b5ebd598a73d58447169f4f10f18ce465d9ce57449496db117ed3a",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/j2.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/j3.dae": {
+        "sha256": "f207fa6df6067eb9a4be559e49f435954bc50a6cfe35471334e3ecd1dd647415",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/j3.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/j4.dae": {
+        "sha256": "82228efad76ec7340f9383e8faf95587320a5f3ee3c1ca22f9cd4b390943d755",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/j4.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/j5.dae": {
+        "sha256": "0ad942699fec56a1d122169abdfe154299a817d3fceba3c4ce6ed91ffd1b26f5",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/j5.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id/visual/j6.dae": {
+        "sha256": "1f37ba1ecdb73588f10e890d85e816654203b4f211bebd34f52c9a2b9026b281",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id/visual/j6.dae"
+        ]
+      },
+      "package.xml": {
+        "sha256": "0ee92b0b5d24203aa3822f79c958ba5439ef529cbc72cfa72c3f9888d06a0e3a",
+        "upstream_paths": [
+          "fanuc_lrmate_description/package.xml"
+        ]
+      }
+    }
+  },
+  "industrial/kuka-kr6r900sixx-1.0.0.equipment.factory": {
+    "revision": "8d9292b04a22628b1b78d989e2ddd3abb913bf92",
+    "source": "https://github.com/ros-industrial/kuka_experimental/tree/8d9292b04a22628b1b78d989e2ddd3abb913bf92/kuka_kr6_support",
+    "declared_license": "BSD (package.xml), Apache-2.0 (repository LICENSE)",
+    "manifest_licenses": [
+      "BSD"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a",
+        "upstream_paths": [
+          "LICENSE"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/collision/base_link.stl": {
+        "sha256": "1c4d8f9eb143de88933c5751891ba6d60baa37ec92e336665cad638c3e45a33b",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/collision/base_link.stl"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/collision/link_1.stl": {
+        "sha256": "7c0ea2efc1b400e93ca88606abb0eab4152eebd35943b21de0898151fd430bf4",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/collision/link_1.stl"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/collision/link_3.stl": {
+        "sha256": "cf6c1f4ced3076868c51d67def23ebe0a3bb7cc0073ab31bfa46a4956c3c849c",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/collision/link_3.stl"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/collision/link_5.stl": {
+        "sha256": "f63adbfe520b1dc6b992e035ddef2dbc9b27146c4087d25a711bd4273f50ea3d",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/collision/link_5.stl"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/collision/link_6.stl": {
+        "sha256": "c63fc58b6cd036f988d96430b7653fe894bba6e6e506a16fbdf42a8b1ad3abc5",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/collision/link_6.stl"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/visual/base_link.dae": {
+        "sha256": "57af4826f772b6be2c66f2a2bce3de1df008fc11b38702cbb8b96821b1680fa5",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/visual/base_link.dae"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/visual/link_1.dae": {
+        "sha256": "b87622730f04e16f89a59abfeb0f5a8782823caa012957682ee8445e4346038f",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/visual/link_1.dae"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/visual/link_3.dae": {
+        "sha256": "b08cdda6734ff9c80f29739be821cc06e9d29afd74eacf9e53c6be0e1e9b9863",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/visual/link_3.dae"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/visual/link_5.dae": {
+        "sha256": "95e36a2b174070325bcae3d550ee5dceb8b6b7d46501ee8dd012942cdd58cf79",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/visual/link_5.dae"
+        ]
+      },
+      "external/1/meshes/kr6_agilus/visual/link_6.dae": {
+        "sha256": "bf2241a1872cd2e758ee84f967e3abcd228833ab61c65c9e90df39195cb94180",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6_agilus/visual/link_6.dae"
+        ]
+      },
+      "external/1/meshes/kr6r900sixx/collision/link_2.stl": {
+        "sha256": "c003f0ef654ff04486742be32bbcd5b8c863a473a64522672456e46966b8c1a8",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6r900sixx/collision/link_2.stl"
+        ]
+      },
+      "external/1/meshes/kr6r900sixx/collision/link_4.stl": {
+        "sha256": "7601db4fcf920187335ed4ea224ef26ed60a8ccfb743a98ae3243c4998d0bf84",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6r900sixx/collision/link_4.stl"
+        ]
+      },
+      "external/1/meshes/kr6r900sixx/visual/link_2.dae": {
+        "sha256": "fa18e20dd7b0d6b13c963c13496edbf7ae35f492eebc09da57f7f943dc3b39bc",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6r900sixx/visual/link_2.dae"
+        ]
+      },
+      "external/1/meshes/kr6r900sixx/visual/link_4.dae": {
+        "sha256": "9e935e774957d30ac475e43820f1e7c3a15750b98dc0150159b241821361a38b",
+        "upstream_paths": [
+          "kuka_kr6_support/meshes/kr6r900sixx/visual/link_4.dae"
+        ]
+      },
+      "package.xml": {
+        "sha256": "f17e4ab5d74123317eeddd505c6011653c146228b7ae3b68c74775967f7cf9cf",
+        "upstream_paths": [
+          "kuka_kr6_support/package.xml"
+        ]
+      }
+    }
+  },
+  "robotics/ur5e-cell.factory": {
+    "revision": "3852128295499b52f38f82171f5ff3f21ecdfa22",
+    "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+    "declared_license": "BSD-3-Clause",
+    "manifest_licenses": [],
+    "files": {
+      "LICENSE": {
+        "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+        "upstream_paths": [
+          "LICENSE"
+        ]
+      },
+      "meshes/ur5e/collision/base.stl": {
+        "sha256": "9a145e0d46f2130afdf2a2e8825a00a929870c4c3d6d8e4d1adc5f04db3aac1b",
+        "upstream_paths": [
+          "meshes/ur5e/collision/base.stl"
+        ]
+      },
+      "meshes/ur5e/collision/forearm.stl": {
+        "sha256": "2e7423cab807c34160ec4f770daee5e747d70e777eb01b7beeace2b8c5751816",
+        "upstream_paths": [
+          "meshes/ur5e/collision/forearm.stl"
+        ]
+      },
+      "meshes/ur5e/collision/shoulder.stl": {
+        "sha256": "ceb92532177daa77682f5fbd628e01c2137d168f949a7a706ce1dabe9f002387",
+        "upstream_paths": [
+          "meshes/ur5e/collision/shoulder.stl"
+        ]
+      },
+      "meshes/ur5e/collision/upperarm.stl": {
+        "sha256": "ee893044caf00075cb55b4cf666d1f1311c7979786212a501009f33bee945209",
+        "upstream_paths": [
+          "meshes/ur5e/collision/upperarm.stl"
+        ]
+      },
+      "meshes/ur5e/collision/wrist1.stl": {
+        "sha256": "f8c9f9337b6fd98c75f052e96de10e14a107ddb6874ba6b904e546f8a4e4f43a",
+        "upstream_paths": [
+          "meshes/ur5e/collision/wrist1.stl"
+        ]
+      },
+      "meshes/ur5e/collision/wrist2.stl": {
+        "sha256": "2964a63f60ce3e3cf3ad55bcf190d7876d50e373cb64b70a57cea5885eaf3c86",
+        "upstream_paths": [
+          "meshes/ur5e/collision/wrist2.stl"
+        ]
+      },
+      "meshes/ur5e/collision/wrist3.stl": {
+        "sha256": "83b3666b4ae2badd54af0d2c25a921682ecbc29e849eec646c3ed55fb74c78a3",
+        "upstream_paths": [
+          "meshes/ur5e/collision/wrist3.stl"
+        ]
+      },
+      "meshes/ur5e/visual/base.dae": {
+        "sha256": "c30e4d7228ef633dca2a02c26df2316741f6642cb6333e8289dba6e6d0b22819",
+        "upstream_paths": [
+          "meshes/ur5e/visual/base.dae"
+        ]
+      },
+      "meshes/ur5e/visual/forearm.dae": {
+        "sha256": "04694bf57dac46e9b8bc7c30f2eec75a1bc762e1f1a879ea30c944f24cacbad8",
+        "upstream_paths": [
+          "meshes/ur5e/visual/forearm.dae"
+        ]
+      },
+      "meshes/ur5e/visual/shoulder.dae": {
+        "sha256": "c581bfa55b86061d9b99d315ed53817b6b693e6a500643bbf9bbb783322d585d",
+        "upstream_paths": [
+          "meshes/ur5e/visual/shoulder.dae"
+        ]
+      },
+      "meshes/ur5e/visual/upperarm.dae": {
+        "sha256": "c040a05bb224f14cfab6aa6704d70cbb773ada940eca9a3e34e6ce486c4c4c29",
+        "upstream_paths": [
+          "meshes/ur5e/visual/upperarm.dae"
+        ]
+      },
+      "meshes/ur5e/visual/wrist1.dae": {
+        "sha256": "a07a3d96d2540f9be12e4a07bcb8577d9f1e36005920c396a407804343a3b588",
+        "upstream_paths": [
+          "meshes/ur5e/visual/wrist1.dae"
+        ]
+      },
+      "meshes/ur5e/visual/wrist2.dae": {
+        "sha256": "982fa42933c6f81629882ad7975e9ba5dac5d474a6b56694e233708376cf840e",
+        "upstream_paths": [
+          "meshes/ur5e/visual/wrist2.dae"
+        ]
+      },
+      "meshes/ur5e/visual/wrist3.dae": {
+        "sha256": "7a7664ac4adcd53b0870fe6a2b8b975693d846dd4d07a5f44194c7d16f4890ba",
+        "upstream_paths": [
+          "meshes/ur5e/visual/wrist3.dae"
+        ]
+      }
+    }
+  },
+  "industrial/yaskawa-motoman-gp7-1.0.0.equipment.factory": {
+    "revision": "846fbbc57c60223f12bf4795ea6404982d57709e",
+    "source": "https://github.com/ros-industrial/motoman/tree/846fbbc57c60223f12bf4795ea6404982d57709e/motoman_gp7_support",
+    "declared_license": "BSD-3-Clause",
+    "manifest_licenses": [
+      "BSD-3-Clause"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "3a9b7e57036aa9eff824cf2e7de6b45816f8899a835df4584d6f902a48eb41bf",
+        "upstream_paths": []
+      },
+      "external/1/meshes/collision/gp7_base_link.stl": {
+        "sha256": "693decc8d3acfe29d8e1017e2a637f1677af9b711a1a1098ee3d9a6aba0d1e13",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_base_link.stl"
+        ]
+      },
+      "external/1/meshes/collision/gp7_link_1_s.stl": {
+        "sha256": "f5a88439c0ed5c42b09186801143dd70e0cde99db101a13865aaa20131df447a",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_link_1_s.stl"
+        ]
+      },
+      "external/1/meshes/collision/gp7_link_2_l.stl": {
+        "sha256": "c8c4457f4781d72079074eeccff10d25bf0bab8a3238c501b484640609d4a5e3",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_link_2_l.stl"
+        ]
+      },
+      "external/1/meshes/collision/gp7_link_3_u.stl": {
+        "sha256": "a4de572514d04f47f35237144fc65c93a5e2aa2adc86d7887b01a7603cf4ff04",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_link_3_u.stl"
+        ]
+      },
+      "external/1/meshes/collision/gp7_link_4_r.stl": {
+        "sha256": "7c8dbf8648a18ecaa46e481c421799e8b224fd8ddc6e7b7c5d3681a6a9ffdc13",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_link_4_r.stl"
+        ]
+      },
+      "external/1/meshes/collision/gp7_link_5_b.stl": {
+        "sha256": "a41246c9d41064254e7c3138f112bf649abaa96816553acd68612033caf1fc2f",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_link_5_b.stl"
+        ]
+      },
+      "external/1/meshes/collision/gp7_link_6_t.stl": {
+        "sha256": "dce899e3d431157e9b117983009a14ae3522fb2aa3e95018e426455a0c5bc9ec",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/collision/gp7_link_6_t.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_base_link.stl": {
+        "sha256": "7a4a03ca7d25ccf3d18fe4cc202974a330516ebf38910cffa0e0e32b850270cc",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_base_link.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_link_1_s.stl": {
+        "sha256": "43673448234bedb04b582804839e69d6b7ad10c44f9be36ad69dc8833f2eb87c",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_link_1_s.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_link_2_l.stl": {
+        "sha256": "ae9b7a79720b37887b522bd650231e296f14e00eb4ec0e9282f06edb60b2cfbe",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_link_2_l.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_link_3_u.stl": {
+        "sha256": "91df6894811f949a6850c3aa10c793e978b3f9b049c20c0313b0e17a9144e6d0",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_link_3_u.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_link_4_r.stl": {
+        "sha256": "c8469700819c679147d37b2a364dd369bd91bd5541149d470087027a12d579fc",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_link_4_r.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_link_5_b.stl": {
+        "sha256": "a7b4da11fed68351b02f4e45eb4c914bd3307b0bf277af42606d76b836817eb1",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_link_5_b.stl"
+        ]
+      },
+      "external/1/meshes/visual/gp7_link_6_t.stl": {
+        "sha256": "ed6c6ecfe6c4204b7b0e8f08d19f861b64eafb6172563d61cacc169ec97855a3",
+        "upstream_paths": [
+          "motoman_gp7_support/meshes/visual/gp7_link_6_t.stl"
+        ]
+      },
+      "package.xml": {
+        "sha256": "4241ecc8927986456dc88c24eba9801db6751b0760cc4a7fb4572fc4c906f344",
+        "upstream_paths": [
+          "motoman_gp7_support/package.xml"
+        ]
+      }
+    }
+  },
+  "experimental/kuka-kr6-r900-2-1.0.0.equipment.factory": {
+    "revision": "5ddbc41ce8726fd680bcc19562d78bcabfbdf96d",
+    "source": "https://github.com/kuka-ros/kuka_robot_descriptions/tree/5ddbc41ce8726fd680bcc19562d78bcabfbdf96d/kuka_agilus_support",
+    "declared_license": "Apache-2.0",
+    "manifest_licenses": [
+      "Apache-2.0"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "b246743db2810348d271c24bbfb2824bb37543bc97ddbe52216e40a30c9e9f05",
+        "upstream_paths": [
+          "LICENSE"
+        ]
+      },
+      "NOTICE": {
+        "sha256": "29c4d99f21f6aec93f949100dc16725424a7c4e3d4dba5c69ccbb50f934d4d4e",
+        "upstream_paths": []
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/base_link.stl": {
+        "sha256": "7f3f6ce53f33f859ee352b0792f9d92fe2497d9c2ba1b75b119226d2ab8180cf",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/base_link.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/link_1.stl": {
+        "sha256": "da54e2cc500560200526e8c3ed2bdaa71d308b8beb3228f4451cf2d11c6645b3",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/link_1.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/link_2.stl": {
+        "sha256": "cae3829faf89212ef4a7763e53cc58fa3b9fe868776c81b9ce34c945de72488b",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/link_2.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/link_3.stl": {
+        "sha256": "f39f472ae36fd8fb756bee60c09e988216b8c117be61c9162486395c9071a78f",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/link_3.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/link_4.stl": {
+        "sha256": "638e5bced0584949b3d51950e9c9ff405ec1136b52fa890485b9e976f9265488",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/link_4.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/link_5.stl": {
+        "sha256": "c293a78d832c5137bfe32a1f9157bb964b4cb7a3c9caf6501f96bd3bbf3b7753",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/link_5.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/collision/link_6.stl": {
+        "sha256": "f6931261c21cbd4a0a6a8f3d9d2017f03f6018ed997ead7b8398a15110f335c3",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/collision/link_6.stl"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/base_link.dae": {
+        "sha256": "466b370a6a4a6ed9b24d4b6c628fb4b14fb1665a4bb3066fb0a3739f42361d97",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/base_link.dae"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/link_1.dae": {
+        "sha256": "6db7d93b6f5ee9fd07e68414ad59ba6ce52a25dc12169438e311184c095b5235",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/link_1.dae"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/link_2.dae": {
+        "sha256": "515d8e1b73bde57e71408d1c7bbf23503aa1a7f5eda7ace28bb086e74089fa09",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/link_2.dae"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/link_3.dae": {
+        "sha256": "a64aff48c7754e88c9b2f4850de2d15131e69d1f832210200b3430c5cfa70016",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/link_3.dae"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/link_4.dae": {
+        "sha256": "d9665694f2db61539b092381466eee422f2d32e30611e0938d29bea5d1e927b2",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/link_4.dae"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/link_5.dae": {
+        "sha256": "6483a0f2faf479be58e714cfe9ae3888b1f4c874de609a044f99ff22b9df0c2c",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/link_5.dae"
+        ]
+      },
+      "kuka_agilus_support/meshes/kr6_r900_2/visual/link_6.dae": {
+        "sha256": "6965936733e3aa5de5dcd68bf26b655510ebade28774dd888d962f965f49e345",
+        "upstream_paths": [
+          "kuka_agilus_support/meshes/kr6_r900_2/visual/link_6.dae"
+        ]
+      },
+      "package.xml": {
+        "sha256": "74802dd2abe94e26a84e4b7521b70bca62acdaf67434e987483e40e939fe55ae",
+        "upstream_paths": [
+          "kuka_agilus_support/package.xml"
+        ]
+      }
+    }
+  },
+  "experimental/fanuc-lrmate200id7l-1.0.0.equipment.factory": {
+    "revision": "fb40c9803a826ba68c7c8e28ba904a25efa7fcd2",
+    "source": "https://github.com/FANUC-CORPORATION/fanuc_description/tree/fb40c9803a826ba68c7c8e28ba904a25efa7fcd2/fanuc_lrmate_description",
+    "declared_license": "Apache-2.0",
+    "manifest_licenses": [
+      "Apache-2.0"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+        "upstream_paths": [
+          "LICENSES/Apache-2.0.txt"
+        ]
+      },
+      "NOTICE": {
+        "sha256": "5f8bfc2d3d60a8b1e8ad0c85278f009657a77758b9f8dcff7ec5f739e668e361",
+        "upstream_paths": []
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/base.stl": {
+        "sha256": "0e65041d92a859ae0ee849aaac382feb3d55c3b095b70714fb5366454d02d57b",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/base.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j1.stl": {
+        "sha256": "c02656664fbfcd172f8aec34d30c572b8d8e8b05b14f9329f4f178f996787054",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j1.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j2.stl": {
+        "sha256": "b06284887d3111ccd27c00937d6105d23885ba6d3bbdcd7b340eec832e6cef97",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j2.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j3.stl": {
+        "sha256": "6d65561554aa345a42166d2bea6128a67a18ff115a8d2ade2012af16736324da",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j3.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j4.stl": {
+        "sha256": "6648b1b70a8d23848222ac6270ebdd0b9c23a7fcbdf4f8c705e2aac5396c9a96",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j4.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j5.stl": {
+        "sha256": "de2325a6c330e296354b045e0e0a7f4d32967ea37012d7405889987f48799ec6",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j5.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j6.stl": {
+        "sha256": "27f5a04efb37b7474fae67b0ea2b0e5bee977a237126af5b410f85df1efba10c",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/collision/j6.stl"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/base.dae": {
+        "sha256": "9bffd5c11fc35412b2be52ea0c94550425c5c7a6a64cfa4358335c1dae575bd4",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/base.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j1.dae": {
+        "sha256": "2265deb50fc786fb80200a38c8b00eb4ef3d560f868cf0705862d66aa6312b49",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j1.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j2.dae": {
+        "sha256": "f14c0a0d2056c8da36681be40d5e3375bcd938056f4cf97935c0cf4257b4ea29",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j2.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j3.dae": {
+        "sha256": "f207fa6df6067eb9a4be559e49f435954bc50a6cfe35471334e3ecd1dd647415",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j3.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j4.dae": {
+        "sha256": "1b8916d3591d38c8f5da60844d46b1344528d43014a73666ce4af30c039da85a",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j4.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j5.dae": {
+        "sha256": "0ad942699fec56a1d122169abdfe154299a817d3fceba3c4ce6ed91ffd1b26f5",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j5.dae"
+        ]
+      },
+      "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j6.dae": {
+        "sha256": "1f37ba1ecdb73588f10e890d85e816654203b4f211bebd34f52c9a2b9026b281",
+        "upstream_paths": [
+          "fanuc_lrmate_description/meshes/lrmate200id7l/visual/j6.dae"
+        ]
+      },
+      "package.xml": {
+        "sha256": "0ee92b0b5d24203aa3822f79c958ba5439ef529cbc72cfa72c3f9888d06a0e3a",
+        "upstream_paths": [
+          "fanuc_lrmate_description/package.xml"
+        ]
+      }
+    }
+  },
+  "experimental/universal-robots-ur16e-1.0.0.equipment.factory": {
+    "revision": "3852128295499b52f38f82171f5ff3f21ecdfa22",
+    "source": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/3852128295499b52f38f82171f5ff3f21ecdfa22",
+    "declared_license": "BSD-3-Clause",
+    "manifest_licenses": [
+      "BSD-3-Clause",
+      "Universal Robots A/S\u2019 Terms and Conditions for Use of Graphical Documentation"
+    ],
+    "files": {
+      "LICENSE": {
+        "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8",
+        "upstream_paths": [
+          "LICENSE"
+        ]
+      },
+      "NOTICE": {
+        "sha256": "ecd11f1b654b8e4f218f04e28f80294c904977c8a3754ec6db4e73004e89dca5",
+        "upstream_paths": []
+      },
+      "meshes/ur10e/collision/base.stl": {
+        "sha256": "8a214f3f650e703fa081bd4bd8b1caeb0667598bec22d8b0e572efb97d06e957",
+        "upstream_paths": [
+          "meshes/ur10e/collision/base.stl"
+        ]
+      },
+      "meshes/ur10e/collision/shoulder.stl": {
+        "sha256": "3f7c5f7ee742cf2d57130829be9f20b25625b3513d676ac5e20ca46ae84fd528",
+        "upstream_paths": [
+          "meshes/ur10e/collision/shoulder.stl"
+        ]
+      },
+      "meshes/ur10e/collision/wrist1.stl": {
+        "sha256": "1408c3a0a29385fefe30ed44fceca56d2254f51ea93c75c404976816992324cc",
+        "upstream_paths": [
+          "meshes/ur10e/collision/wrist1.stl"
+        ]
+      },
+      "meshes/ur10e/collision/wrist2.stl": {
+        "sha256": "4b9e74eab991af3dc9d38c3dfaad2c5bc69591fadc855f7966627ba4d0956579",
+        "upstream_paths": [
+          "meshes/ur10e/collision/wrist2.stl"
+        ]
+      },
+      "meshes/ur10e/collision/wrist3.stl": {
+        "sha256": "7038904dd03dfea56212191ac61d26746b379dbddfd517b905e13c01e1c12e6a",
+        "upstream_paths": [
+          "meshes/ur10e/collision/wrist3.stl"
+        ]
+      },
+      "meshes/ur10e/visual/base.dae": {
+        "sha256": "28226d95af8c1579a49fe69b62a00d9133a2a05258dad550bb9b583c80dc938f",
+        "upstream_paths": [
+          "meshes/ur10e/visual/base.dae"
+        ]
+      },
+      "meshes/ur10e/visual/shoulder.dae": {
+        "sha256": "1c38a6afedfb8f064117da87b60c2dcb9ccd107f957e4c5e0a198f4c2bb63d36",
+        "upstream_paths": [
+          "meshes/ur10e/visual/shoulder.dae"
+        ]
+      },
+      "meshes/ur10e/visual/wrist1.dae": {
+        "sha256": "643717d042920313dd9daa81511bd9afa66a877625967e6dd8d359ec851b4237",
+        "upstream_paths": [
+          "meshes/ur10e/visual/wrist1.dae"
+        ]
+      },
+      "meshes/ur10e/visual/wrist2.dae": {
+        "sha256": "b820e8c8a4488563c7a21fe73bf2fa4038ec9f882dcf9db12e2d1df928253793",
+        "upstream_paths": [
+          "meshes/ur10e/visual/wrist2.dae"
+        ]
+      },
+      "meshes/ur10e/visual/wrist3.dae": {
+        "sha256": "52ace7588f131dc43b49ba88d1c83c1f871e6d00659ea84b1f437e2a7f1ab7fe",
+        "upstream_paths": [
+          "meshes/ur10e/visual/wrist3.dae"
+        ]
+      },
+      "meshes/ur16e/collision/forearm.stl": {
+        "sha256": "fc1c07390183b3874d66e3005795063980bc4f4a786504999f2e86250dcbfe0f",
+        "upstream_paths": [
+          "meshes/ur16e/collision/forearm.stl"
+        ]
+      },
+      "meshes/ur16e/collision/upperarm.stl": {
+        "sha256": "5c1eacd146739265039ccb0b75649b83719f67cb36cca42d1d11a8e4cd929175",
+        "upstream_paths": [
+          "meshes/ur16e/collision/upperarm.stl"
+        ]
+      },
+      "meshes/ur16e/visual/forearm.dae": {
+        "sha256": "1088ae0f09e0ada13db3f776130918ae54bf264e3a94abea8b83c3fbd3a0100d",
+        "upstream_paths": [
+          "meshes/ur16e/visual/forearm.dae"
+        ]
+      },
+      "meshes/ur16e/visual/upperarm.dae": {
+        "sha256": "9db55f568c57b3b10c424c133a14f66037b9060b4b3504d9d45e902747f6f961",
+        "upstream_paths": [
+          "meshes/ur16e/visual/upperarm.dae"
+        ]
+      },
+      "package.xml": {
+        "sha256": "809f9e5fd5551e9b11cd7bbe3de9fdec36cdcb22f87cf56fa24c32f69160ec1a",
+        "upstream_paths": [
+          "package.xml"
+        ]
+      }
+    }
+  }
+}

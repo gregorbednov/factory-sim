@@ -1,0 +1,14 @@
+--- a/runtime/runtime.go
++++ b/runtime/runtime.go
+@@ -527,0 +528,5 @@
++	return NewWithCompiler(o, CompileWith)
++}
++
++// NewWithCompiler builds independent runtime state using the supplied program factory.
++func NewWithCompiler(o Options, compile func(string, st.LowerOpts) (*Program, error)) (*Runtime, error) {
+@@ -543 +548 @@
+-	prog, err := CompileWith(o.Program, lopts)
++	prog, err := compile(o.Program, lopts)
+@@ -567 +572 @@
+-		tprog, err := CompileWith(src, lopts)
++		tprog, err := compile(src, lopts)

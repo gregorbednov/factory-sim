@@ -13,6 +13,8 @@ use super::{
 
 mod joint;
 mod reserve;
+mod trials;
+use trials::Trials;
 pub use super::optimization_config::{Config, Objective};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -127,11 +129,20 @@ fn grid(lo: u32, hi: u32, full: bool) -> Vec<u32> {
 
 pub fn run(
     model: &Scenario,
+    cfg: Config,
+    progress: impl FnMut(u64, u64) -> Result<()>,
+) -> Result<Experiment> {
+    run_with_workers(model, cfg, progress, trials::available_workers())
+}
+
+pub(super) fn run_with_workers(
+    model: &Scenario,
     mut cfg: Config,
     mut progress: impl FnMut(u64, u64) -> Result<()>,
+    workers: usize,
 ) -> Result<Experiment> {
     if cfg.objective == Objective::Portfolio {
-        return joint::optimize(model, cfg, progress);
+        return joint::optimize(model, cfg, progress, workers);
     }
     ensure!(
         cfg.target > 0 && (1..=MAX_TIME).contains(&cfg.horizon_ms),
@@ -201,6 +212,7 @@ pub fn run(
     let mut done = 0u64;
     let total = if automatic { 0 } else { cfg.max_runs(min) };
     progress(0, total)?;
+    let replications = Trials::new(system, graph, &maps, workers);
     let mut evaluate = |candidate: Candidate, checking: bool, seed: u64| -> Result<Evaluation> {
         let trials = if checking {
             cfg.validation
@@ -213,72 +225,75 @@ pub fn run(
             ..Default::default()
         };
         let mut target_times = Vec::new();
-        for i in 0..trials {
-            progress(done, total)?;
-            trial.seed = seed.wrapping_add(u64::from(i));
-            let (s, events) =
-                network::run_prepared(system, graph, &trial, &maps, || progress(done, total))?;
-            let output = s.planned_output.context("missing planned route totals")?;
-            stats.mean_good += output.good as f64;
-            stats.mean_cycles += (output.started_units / units) as f64;
-            stats.mean_end_ms += s.end_ms as f64;
-            stats.hits += u32::from(output.good >= u64::from(cfg.target));
-            let mut good = 0;
-            for e in events {
-                let amount = e.quantity.unwrap_or(0);
-                if e.stage.as_deref() == Some(&cfg.route) {
-                    match e.kind {
-                        "released" => {
-                            stats.mean_blanks += amount as f64;
-                            if checking {
-                                *stats.blanks_by_product.entry(e.product).or_default() += amount;
+        replications.run(
+            &mut trial,
+            seed,
+            trials,
+            |index| progress(done + u64::from(index), total),
+            |_, s, events| {
+                let output = s.planned_output.context("missing planned route totals")?;
+                stats.mean_good += output.good as f64;
+                stats.mean_cycles += (output.started_units / units) as f64;
+                stats.mean_end_ms += s.end_ms as f64;
+                stats.hits += u32::from(output.good >= u64::from(cfg.target));
+                let mut good = 0;
+                for e in events {
+                    let amount = e.quantity.unwrap_or(0);
+                    if e.stage.as_deref() == Some(&cfg.route) {
+                        match e.kind {
+                            "released" => {
+                                stats.mean_blanks += amount as f64;
+                                if checking {
+                                    *stats.blanks_by_product.entry(e.product).or_default() += amount;
+                                }
                             }
-                        }
-                        "scrapped" => stats.mean_scrap += amount as f64,
-                        "finished" if good < u64::from(cfg.target) => {
-                            good += amount;
-                            if good >= u64::from(cfg.target) {
-                                target_times.push(e.at_ms);
+                            "scrapped" => stats.mean_scrap += amount as f64,
+                            "finished" if good < u64::from(cfg.target) => {
+                                good += amount;
+                                if good >= u64::from(cfg.target) {
+                                    target_times.push(e.at_ms);
+                                }
                             }
+                            _ => {}
                         }
-                        _ => {}
+                    }
+                    if checking
+                        && let Some(id) = e.node
+                        && let Some(op) = e.operation
+                    {
+                        let m = stats.machines.entry(id).or_default();
+                        if e.kind == "scrapped" {
+                            m.scrap += amount;
+                        }
+                        if e.kind == "operation_started" {
+                            *m.operations.entry(op).or_default() += 1;
+                        }
                     }
                 }
-                if checking
-                    && let Some(id) = e.node
-                    && let Some(op) = e.operation
-                {
-                    let m = stats.machines.entry(id).or_default();
-                    if e.kind == "scrapped" {
-                        m.scrap += amount;
+                if checking {
+                    for (id, supply) in &s.supplies {
+                        *stats.final_stock_by_source.entry(id.clone()).or_default() += supply.stock;
                     }
-                    if e.kind == "operation_started" {
-                        *m.operations.entry(op).or_default() += 1;
-                    }
-                }
-            }
-            if checking {
-                for (id, supply) in &s.supplies {
-                    *stats.final_stock_by_source.entry(id.clone()).or_default() += supply.stock;
-                }
-                for n in graph
-                    .nodes
-                    .iter()
-                    .filter(|n| matches!(n.kind, Kind::Machine | Kind::Assembly))
-                {
-                    let m = stats.machines.entry(n.id.clone()).or_default();
-                    if let Some(node) = s.nodes.get(&n.id) {
-                        m.starts += node.starts as u64;
-                        m.completions += node.completions as u64;
-                        m.processing_ms += u128::from(node.processing_ms);
-                        m.maintenance_ms += u128::from(node.maintenance_ms);
-                        m.repair_ms += u128::from(node.repair_ms);
-                        m.failures += node.failures as u64;
+                    for n in graph
+                        .nodes
+                        .iter()
+                        .filter(|n| matches!(n.kind, Kind::Machine | Kind::Assembly))
+                    {
+                        let m = stats.machines.entry(n.id.clone()).or_default();
+                        if let Some(node) = s.nodes.get(&n.id) {
+                            m.starts += node.starts as u64;
+                            m.completions += node.completions as u64;
+                            m.processing_ms += u128::from(node.processing_ms);
+                            m.maintenance_ms += u128::from(node.maintenance_ms);
+                            m.repair_ms += u128::from(node.repair_ms);
+                            m.failures += node.failures as u64;
+                        }
                     }
                 }
-            }
-            done += 1;
-        }
+                Ok(())
+            },
+        )?;
+        done += u64::from(trials);
         let n = f64::from(trials);
         stats.lower_pct = lower_pct(stats.hits, trials);
         stats.mean_good /= n;

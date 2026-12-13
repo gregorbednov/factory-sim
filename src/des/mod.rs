@@ -2,6 +2,7 @@ mod editor;
 #[cfg(any(feature = "studio", feature = "web", test))]
 pub(crate) use editor::placement_radius;
 mod engine;
+mod plc;
 mod observations;
 pub(crate) mod conditions;
 #[cfg(any(feature = "studio", feature = "web", test))]
@@ -37,6 +38,8 @@ pub use engine::run_series;
 #[cfg(feature = "studio")]
 pub use engine::{PlannedOutput, TrialStats};
 pub use engine::{Report, run};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use engine::run_with_plc;
 pub use observations::{ControllerMetadata, FailureStatus, ObservationFile, Replication, ReplicationFailure, Sample, SampleMode, apply_observations};
 
 use std::collections::{BTreeMap, BTreeSet};

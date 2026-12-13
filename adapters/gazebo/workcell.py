@@ -27,7 +27,7 @@ def inertia(link, mass, diagonal):
 
 def box(world, name, config, static):
     model = element(world, "model", name=name)
-    element(model, "pose", vector(config["center_m"] + [0, 0, 0]))
+    element(model, "pose", vector(config["center_m"] + config.get("rpy_rad", [0, 0, 0])))
     element(model, "static", "true" if static else "false")
     link = element(model, "link", name="body")
     size = config["size_m"]
@@ -90,6 +90,15 @@ def prepare_cell(world_path, cell):
     model_tree.write(model_path, encoding="utf-8")
 
 
+def grip_wrench(target, center, tool_origin, tool_velocity, tool_spin, piece_velocity, stiffness, mass):
+    # The piece is free to rotate. Both forces act at its center; transport the
+    # reaction to the tool origin and evaluate damping at the same spatial point.
+    arm = center - tool_origin
+    relative_velocity = tool_velocity + tool_spin.cross(arm) - piece_velocity
+    force = (target - center) * stiffness + relative_velocity * (2 * math.sqrt(stiffness * mass))
+    return force, arm.cross(force * (-1))
+
+
 class Workcell:
     def __init__(self, config, gz, mathlib):
         self.cfg = config
@@ -98,15 +107,22 @@ class Workcell:
         self.pieces = {}
         self.held = None
         self.tool = None
-        self.previous_point = None
         self.last_closed = False
         self.names = {}
         self.contact_stream = None
+        self.grip_overloads = []
 
     def bind(self, world, model, ecm):
+        gravity = world.gravity(ecm)
+        if gravity is None:
+            raise ValueError("workcell world is missing gravity")
+        self.gravity_m_s2 = gravity.length()
+        # Station support planes face world +Z. Only downward gravity loads them.
+        self.support_gravity_m_s2 = max(0.0, -gravity.z())
         self.tool = self.gz.Link(model.link_by_name(ecm, "factory_tool"))
         if not self.tool.valid(ecm):
             raise ValueError("gripper link is missing")
+        self.tool.enable_velocity_checks(ecm)
         if self.cfg["record_contacts"]:
             for entity in model.links(ecm):
                 link = self.gz.Link(entity)
@@ -151,15 +167,9 @@ class Workcell:
         offset = self.vec(0, 0, tool["grasp_offset_m"] - tool["length_m"] / 2)
         return pose.pos() + pose.rot().rotate_vector(offset)
 
-    def advance(self, ecm, closed, dt):
+    def advance(self, ecm, closed, dt, tick):
         tool = self.cfg["tool"]
         point = self.tcp(ecm)
-        target_velocity = (
-            (point - self.previous_point) / dt
-            if self.previous_point is not None
-            else self.vec()
-        )
-        self.previous_point = point
         if not closed:
             self.held = None
         elif not self.last_closed and not tool["failed"]:
@@ -168,31 +178,32 @@ class Workcell:
                 for name, piece in self.pieces.items()
             ]
             distance, name = min(candidates)
-            if (
-                distance <= tool["capture_radius_m"]
-                and 10 * self.cfg["workpieces"][name]["mass_kg"] <= tool["max_force_n"]
-            ):
-                self.held = name
+            if distance <= tool["capture_radius_m"]:
+                weight = self.gravity_m_s2 * self.cfg["workpieces"][name]["mass_kg"]
+                if weight <= tool["max_force_n"]:
+                    self.held = name
+                else:
+                    self.record_overload(tick, name, "capture", weight)
         self.last_closed = closed
         for name, piece in self.pieces.items():
-            position = piece.world_pose(ecm).pos()
+            pose = piece.world_pose(ecm)
+            position = pose.pos()
             velocity = piece.world_linear_velocity(ecm) or self.vec()
             config = self.cfg["workpieces"][name]
             mass = config["mass_kg"]
             if self.held == name:
-                k = tool["stiffness_n_m"]
-                force = (point - position) * k + (target_velocity - velocity) * (
-                    2 * math.sqrt(k * mass)
+                force, reaction_torque = grip_wrench(
+                    point, position, self.tool.world_pose(ecm).pos(),
+                    self.tool.world_linear_velocity(ecm) or self.vec(),
+                    self.tool.world_angular_velocity(ecm) or self.vec(),
+                    velocity, tool["stiffness_n_m"], mass,
                 )
                 if force.length() > tool["max_force_n"]:
+                    self.record_overload(tick, name, "retention", force.length())
                     self.held = None
                 else:
                     piece.add_world_force(ecm, force)
-                    # The gripper receives the opposite wrench at the grasp point.
-                    arm = point - self.tool.world_pose(ecm).pos()
-                    self.tool.add_world_wrench(
-                        ecm, force * (-1), arm.cross(force * (-1))
-                    )
+                    self.tool.add_world_wrench(ecm, force * (-1), reaction_torque)
                 continue
             for station in self.cfg["stations"].values():
                 vx, vy = station["belt_velocity_m_s"]
@@ -200,7 +211,10 @@ class Workcell:
                     continue
                 cx, cy, cz = station["center_m"]
                 sx, sy, sz = station["size_m"]
-                bottom = position.z() - config["size_m"][2] / 2
+                up = pose.rot().rotate_vector_reverse(self.vec(0, 0, 1))
+                dx, dy, dz = config["size_m"]
+                half_height = (dx * abs(up.x()) + dy * abs(up.y()) + dz * abs(up.z())) / 2
+                bottom = position.z() - half_height
                 if (
                     abs(position.x() - cx) <= sx / 2
                     and abs(position.y() - cy) <= sy / 2
@@ -210,21 +224,30 @@ class Workcell:
                     force = self.vec(vx - velocity.x(), vy - velocity.y(), 0) * (
                         mass / dt
                     )
-                    limit = 2 * mass * 10
+                    limit = station.get("belt_traction_coefficient", 2.0) * mass * self.support_gravity_m_s2
                     if force.length() > limit:
                         force = force.normalized() * limit
                     piece.add_world_force(ecm, force)
                     break
 
+    def record_overload(self, tick, name, phase, demand):
+        self.grip_overloads.append({"tick": tick, "workpiece": name, "phase": phase,
+                                    "required_force_n": demand,
+                                    "max_force_n": self.cfg["tool"]["max_force_n"]})
+
     def sample(self, ecm):
         def xyz(v):
             return [v.x(), v.y(), v.z()]
 
+        def xyzw(q):
+            return [q.x(), q.y(), q.z(), q.w()]
+
+        poses = {name: link.world_pose(ecm) for name, link in self.pieces.items()}
+        overloads, self.grip_overloads = self.grip_overloads, []
         return {
-            "positions": {
-                name: xyz(link.world_pose(ecm).pos())
-                for name, link in self.pieces.items()
-            },
+            "grip_overloads": overloads,
+            "positions": {name: xyz(pose.pos()) for name, pose in poses.items()},
+            "orientations_xyzw": {name: xyzw(pose.rot()) for name, pose in poses.items()},
             "held": self.held,
             "tool_center_m": xyz(self.tcp(ecm)),
         }

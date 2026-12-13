@@ -1,0 +1,201 @@
+{
+  "physics_version": "libgz-sim8.so.8.15.0 sha256=7ed172a925b7d8d9a2117de81ab0f1a739b8786c164d8298047cdd5adcdc5f39",
+  "mass_kg": 0.1,
+  "step_s": 0.001,
+  "cases": [
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        -10.0
+      ],
+      "belt_m_s": -1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": -20.000000000000004,
+      "expected_force_N": -2.0,
+      "measured_force_N": -2.0000000000000004
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        -10.0
+      ],
+      "belt_m_s": 1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": 20.000000000000004,
+      "expected_force_N": 2.0,
+      "measured_force_N": 2.0000000000000004
+    },
+    {
+      "gravity_m_s2": [
+        6.0,
+        0.0,
+        -8.0
+      ],
+      "belt_m_s": -1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 6.000000000000001,
+      "driven_acceleration_m_s2": -10.000000000000002,
+      "expected_force_N": -1.6,
+      "measured_force_N": -1.6000000000000005
+    },
+    {
+      "gravity_m_s2": [
+        6.0,
+        0.0,
+        -8.0
+      ],
+      "belt_m_s": 1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 6.000000000000001,
+      "driven_acceleration_m_s2": 22.0,
+      "expected_force_N": 1.6,
+      "measured_force_N": 1.6
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "belt_m_s": -1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": 0.0,
+      "expected_force_N": -0.0,
+      "measured_force_N": 0.0
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "belt_m_s": 1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": 0.0,
+      "expected_force_N": 0.0,
+      "measured_force_N": 0.0
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        8.0
+      ],
+      "belt_m_s": -1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": 0.0,
+      "expected_force_N": -0.0,
+      "measured_force_N": 0.0
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        8.0
+      ],
+      "belt_m_s": 1.0,
+      "configured_traction_coefficient": null,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": 0.0,
+      "expected_force_N": 0.0,
+      "measured_force_N": 0.0
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        -10.0
+      ],
+      "belt_m_s": -1.0,
+      "configured_traction_coefficient": 0.35,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": -3.5000000000000036,
+      "expected_force_N": -0.35,
+      "measured_force_N": -0.35000000000000037
+    },
+    {
+      "gravity_m_s2": [
+        0.0,
+        0.0,
+        -10.0
+      ],
+      "belt_m_s": 1.0,
+      "configured_traction_coefficient": 0.35,
+      "baseline_acceleration_m_s2": 0.0,
+      "driven_acceleration_m_s2": 3.5000000000000036,
+      "expected_force_N": 0.35,
+      "measured_force_N": 0.35000000000000037
+    },
+    {
+      "gravity_m_s2": [
+        6.0,
+        0.0,
+        -8.0
+      ],
+      "belt_m_s": -1.0,
+      "configured_traction_coefficient": 0.0,
+      "baseline_acceleration_m_s2": 6.000000000000001,
+      "driven_acceleration_m_s2": 6.000000000000001,
+      "expected_force_N": -0.0,
+      "measured_force_N": 0.0
+    },
+    {
+      "gravity_m_s2": [
+        6.0,
+        0.0,
+        -8.0
+      ],
+      "belt_m_s": 1.0,
+      "configured_traction_coefficient": 0.0,
+      "baseline_acceleration_m_s2": 6.000000000000001,
+      "driven_acceleration_m_s2": 6.000000000000001,
+      "expected_force_N": 0.0,
+      "measured_force_N": 0.0
+    }
+  ],
+  "tilted_cases": [
+    {
+      "size_m": [
+        0.06,
+        0.02,
+        0.02
+      ],
+      "pitch_rad": 0.7853981633974483,
+      "initial_gap_m": 0.001,
+      "belt_m_s": 1.0,
+      "gravity_m_s2": [
+        0,
+        0,
+        -10
+      ],
+      "configured_traction_coefficient": 0.35,
+      "expected_force_N": 0.35,
+      "measured_force_N": 0.3499999999999998
+    },
+    {
+      "size_m": [
+        0.02,
+        0.02,
+        0.06
+      ],
+      "pitch_rad": 1.5707963267948966,
+      "initial_gap_m": 0.021,
+      "belt_m_s": 1.0,
+      "gravity_m_s2": [
+        0,
+        0,
+        -10
+      ],
+      "configured_traction_coefficient": 0.35,
+      "expected_force_N": 0.0,
+      "measured_force_N": 0.0
+    }
+  ]
+}

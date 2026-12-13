@@ -3,6 +3,7 @@ name: Desktop packages
 on:
   workflow_dispatch:
   push:
+    branches: ['codex/release-nautilus-ci']
     tags: ['v*']
 
 permissions:
@@ -18,22 +19,28 @@ jobs:
           - platform: Linux-x64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            library: libfactory_nautilus.so
           - platform: Linux-arm64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
+            library: libfactory_nautilus.so
           - platform: Windows-x64
             runner: windows-2025
             target: x86_64-pc-windows-msvc
+            library: factory_nautilus.dll
           - platform: macOS-arm64
             runner: macos-15
             target: aarch64-apple-darwin
+            library: libfactory_nautilus.dylib
           - platform: macOS-x64
             runner: macos-15-intel
             target: x86_64-apple-darwin
+            library: libfactory_nautilus.dylib
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
+      PLC_LIBRARY: ${{ matrix.library }}
       MACOSX_DEPLOYMENT_TARGET: '13.0'
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
     defaults:
@@ -41,6 +48,26 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+      - name: Read Nautilus pin
+        id: nautilus
+        run: echo "revision=$(cat adapters/nautilus/REVISION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          repository: gregorbednov/nautilus
+          ref: ${{ steps.nautilus.outputs.revision }}
+          path: target/nautilus-upstream
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: target/nautilus-upstream/go.mod
+          cache-dependency-path: target/nautilus-upstream/go.sum
+      - name: Build bundled Nautilus
+        run: |
+          mkdir -p target/nautilus-bundle
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CGO_LDFLAGS=-static-libgcc
+          fi
+          bash adapters/nautilus/build.sh target/nautilus-upstream "target/nautilus-bundle/$PLC_LIBRARY"
+          python adapters/nautilus/test_abi.py "target/nautilus-bundle/$PLC_LIBRARY"
       - name: Set up Rust
         run: |
           rustup update stable --no-self-update
@@ -49,7 +76,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils file squashfs-tools
       - name: Build Studio
         run: |
           version=$(cargo +stable metadata --locked --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "factory-sim"))')
@@ -60,12 +87,47 @@ jobs:
           cargo +stable build --release --locked --bin factory-sim --target "$TARGET" --features desktop-package
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist
+      - name: Test Studio with bundled Nautilus
+        run: |
+          test_name=studio::plc_ui::tests::nautilus_draft_compiles_and_runs_with_library_and_tasks
+          artifacts="$RUNNER_TEMP/factory-studio-tests.jsonl"
+          cargo +stable test --release --locked --bin factory-sim --target "$TARGET" --features desktop-package \
+            --no-run --message-format=json > "$artifacts"
+          python - "$artifacts" "target/nautilus-bundle/$PLC_LIBRARY" "$test_name" <<'PYTHON'
+          import json
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          artifacts, library, test_name = sys.argv[1:]
+          with Path(artifacts).open(encoding="utf-8") as messages:
+              executables = [
+                  Path(artifact["executable"])
+                  for artifact in map(json.loads, messages)
+                  if artifact["reason"] == "compiler-artifact"
+                  and artifact["target"]["name"] == "factory-sim"
+                  and artifact["profile"]["test"]
+                  and artifact["executable"]
+              ]
+          executable, = executables
+          library = Path(library)
+          shutil.copy2(library, executable.parent / library.name)
+          result = subprocess.run(
+              [executable, "--ignored", "--exact", test_name],
+              stdout=subprocess.PIPE, text=True,
+          )
+          print(result.stdout, end="")
+          result.check_returncode()
+          if f"test {test_name} ... ok" not in result.stdout:
+              raise SystemExit("Studio Nautilus test did not pass")
+          PYTHON
       - name: Package AppImage
         if: runner.os == 'Linux'
-        run: bash packaging/linux.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.AppImage"
+        run: bash packaging/linux.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.AppImage" "target/nautilus-bundle/$PLC_LIBRARY"
       - name: Package DMG
         if: runner.os == 'macOS'
-        run: bash packaging/macos.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.dmg" "$APP_VERSION"
+        run: bash packaging/macos.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.dmg" "$APP_VERSION" "target/nautilus-bundle/$PLC_LIBRARY"
       - name: Create and test Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -76,14 +138,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           $binary = (Resolve-Path "target/$env:TARGET/release/factory-sim.exe").Path
-          & $compiler "/DAppVersion=$env:APP_VERSION" "/DBinaryPath=$binary" "/DDistDir=$PWD/dist" packaging/windows.iss
+          $adapter = (Resolve-Path target/nautilus-bundle).Path
+          & $compiler "/DAppVersion=$env:APP_VERSION" "/DBinaryPath=$binary" "/DAdapterDir=$adapter" "/DDistDir=$PWD/dist" packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $folder = Join-Path $env:RUNNER_TEMP 'Factory Sim Test'
           $installer = Get-Item "dist/Factory-Sim-$env:APP_VERSION-Windows-x64.exe"
           $install = Start-Process $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$folder`"" -PassThru -Wait
           if ($install.ExitCode -ne 0) { exit $install.ExitCode }
+          python scripts/audit-robot-license-materials.py --verify-shipped docs/benchmarks/robot-license-materials.json --installed-root "$folder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $test = Start-Process "$folder/factory-sim.exe" -ArgumentList 'examples' -Wait -PassThru
           if ($test.ExitCode -ne 0) { exit $test.ExitCode }
+          $python = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $python packaging/test-nautilus.py "$folder/factory-sim.exe" "$folder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: Factory-Sim-${{ env.APP_VERSION }}-${{ matrix.platform }}
@@ -99,6 +168,7 @@ jobs:
       contents: write
     concurrency: release-${{ github.ref }}
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
           pattern: Factory-Sim-*
@@ -126,7 +196,13 @@ jobs:
           else
             flags=()
             if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-            gh release create "$TAG" --verify-tag --draft --title "Factory Sim $TAG" --generate-notes "${flags[@]}"
+            notes="docs/releases/$TAG.md"
+            if [[ -f "$notes" ]]; then
+              flags+=(--notes-file "$notes")
+            else
+              flags+=(--generate-notes)
+            fi
+            gh release create "$TAG" --verify-tag --draft --title "Factory Sim $TAG" "${flags[@]}"
           fi
           gh release upload "$TAG" "${files[@]}" --clobber
           gh release edit "$TAG" --verify-tag --draft=false
