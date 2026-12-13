@@ -593,6 +593,7 @@ struct Studio {
     gpu: String,
     selection: Option<String>,
     camera: viewport::Camera,
+    show_zones: bool,
     process: process_ui::View,
     object_drag: Option<viewport::ObjectDrag>,
     dirty: bool,
@@ -1138,7 +1139,13 @@ impl Studio {
                 self.edit_tools(ui, snapshot.running);
             }
             StandRibbon::Experiment => {if ui.button(language.text("Simulation")).clicked(){self.stand_ribbon=StandRibbon::Simulation;}},
-            StandRibbon::View => self.panel_tools(ui),
+            StandRibbon::View => {
+                self.panel_tools(ui);
+                ribbon_group(ui, language.text("View"), |ui| {
+                    ui.checkbox(&mut self.show_zones, language.text("Highlight access zones"))
+                        .on_hover_text(language.text("Advisory only. Not a safety assessment."));
+                });
+            }
             StandRibbon::Library => {
                 ribbon_group(ui, language.text("Element categories"), |ui| {
                     let active = match self.dialog.as_ref() {
@@ -2131,6 +2138,7 @@ impl Studio {
                     self.settings.language,
                     &mut self.camera,
                     self.settings.graphics_quality,
+                    self.show_zones,
                     &self.project,
                     &snapshot,
                     self.selection.as_deref(),

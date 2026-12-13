@@ -38,7 +38,7 @@ impl Measurements {
         self.rows = self
             .review
             .as_ref()
-            .map(|r| r.machines.iter().map(|m| (m.suggested, false)).collect())
+            .map(|r| r.machines.iter().map(|m| (m.suggested, m.setup)).collect())
             .unwrap_or_default();
         self.snapshot = draft.into();
     }
@@ -129,7 +129,7 @@ impl Measurements {
         }
         let mut choices = Vec::new();
         for (m, (index, sample)) in review.machines.iter().zip(&mut self.rows) {
-            ui.push_id(&m.physical, |ui| {
+            ui.push_id((&m.physical, m.setup), |ui| {
                 ui.separator();
                 ui.strong(&m.name);
                 ui.label(format!(
@@ -151,7 +151,9 @@ impl Measurements {
                     .show_ui(ui, |ui| {
                         ui.selectable_value(index, None, "Не переносить");
                         for (i, t) in review.targets.iter().enumerate() {
-                            ui.selectable_value(index, Some(i), &t.label);
+                            if t.operation.is_empty() == m.setup {
+                                ui.selectable_value(index, Some(i), &t.label);
+                            }
                         }
                     });
                 if let Some(i) = index {
@@ -230,7 +232,7 @@ impl Measurements {
                     if new_line.is_some() {
                         "Создать вариант с замерами"
                     } else {
-                        "Принять нормативы обработки"
+                        "Принять нормативы"
                     },
                     choices.len()
                 )),
@@ -242,7 +244,7 @@ impl Measurements {
             {
                 Ok(json) => {
                     *draft = json;
-                    self.message = format!("Перенесено операций · {}", choices.len());
+                    self.message = format!("Перенесено нормативов · {}", choices.len());
                     return true;
                 }
                 Err(e) => self.message = e.to_string(),

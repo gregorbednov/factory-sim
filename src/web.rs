@@ -696,6 +696,7 @@ pub struct WebApp {
     demo: Rc<RefCell<Demo>>,
     runner: eframe::WebRunner,
     quality: Rc<Cell<render::GraphicsQuality>>,
+    show_zones: Rc<Cell<bool>>,
 }
 
 #[wasm_bindgen]
@@ -792,6 +793,11 @@ impl WebApp {
 
     pub fn toggle_scene(&self) {
         self.demo.borrow_mut().toggle_panel(SidePanel::Scene);
+    }
+
+    pub fn set_access_zones(&self, enabled: bool) {
+        self.show_zones.set(enabled);
+        self.demo.borrow().context.request_repaint();
     }
 
     pub fn graphics_quality(&self) -> String {
@@ -1229,6 +1235,7 @@ impl WebApp {
 struct WebStudio {
     demo: Rc<RefCell<Demo>>,
     quality: Rc<Cell<render::GraphicsQuality>>,
+    show_zones: Rc<Cell<bool>>,
 }
 
 impl eframe::App for WebStudio {
@@ -1323,6 +1330,7 @@ impl eframe::App for WebStudio {
                     Language::Russian,
                     camera,
                     self.quality.get(),
+                    self.show_zones.get(),
                     demo.project(),
                     &demo.snapshot,
                     demo.selection.as_deref(),
@@ -1461,6 +1469,8 @@ pub async fn start_app(
         render::GraphicsQuality::Balanced
     }));
     let shared_quality = quality.clone();
+    let show_zones = Rc::new(Cell::new(true));
+    let shared_zones = show_zones.clone();
     let runner = eframe::WebRunner::new();
     runner
         .start(
@@ -1484,6 +1494,7 @@ pub async fn start_app(
                 Ok(Box::new(WebStudio {
                     demo: state,
                     quality: shared_quality,
+                    show_zones: shared_zones,
                 }))
             }),
         )
@@ -1492,6 +1503,7 @@ pub async fn start_app(
         demo,
         runner,
         quality,
+        show_zones,
     })
 }
 

@@ -10,6 +10,33 @@ fn arm() -> Result<Arc<Arm>> {
 }
 
 #[test]
+fn manipulator_access_warning_tracks_collaboration_flag() -> Result<()> {
+    let mut project = Project::empty("Access");
+    project.parts.push(serde_json::from_value(serde_json::json!({
+        "id":"op", "name":"Operator", "position":[4., 0., 0.], "kind":"staff",
+        "staff":{"role":"operator", "area":"shop"}
+    }))?);
+    let mut sim = Simulation::new(project)?;
+    let mut robot = StandRobot {
+        collaborative: false,
+        arm: arm()?,
+        base: [0.; 3],
+        table: None,
+        yaw: 0.,
+        points: vec![],
+    };
+    sim.set_robot("arm".into(), Some(robot.clone()))?;
+    assert_eq!(sim.snapshot().robot_access, ["arm"]);
+    robot.collaborative = true;
+    sim.set_robot("arm".into(), Some(robot))?;
+    assert!(sim.snapshot().robot_access.is_empty());
+    let json = serde_json::to_string(&sim.project)?;
+    let restored: Project = serde_json::from_str(&json)?;
+    assert!(restored.robots["arm"].collaborative);
+    Ok(())
+}
+
+#[test]
 fn robot_on_rotated_table_follows_edits_and_keeps_program_after_reload() -> Result<()> {
     let mut project = Project::empty("Mount");
     let package = crate::project::equipment_package::builtins()
@@ -116,6 +143,7 @@ fn teaching_on_pause_preserves_stand_and_resumes_the_edited_program() -> Result<
     let mut second = first.clone();
     second[0] -= 0.6;
     let mut robot = StandRobot {
+        collaborative: false,
         arm,
         base: [4., 0., 3.],
         table: None,

@@ -146,6 +146,14 @@
         </div>
       </div>
       <div class="ribbon-groups" id="stand-view-tools" hidden>
+        <div class="ribbon-group" role="group" aria-label="Зоны доступа">
+          <div class="ribbon-buttons">
+            <label title="Справочно. Не является оценкой безопасности.">
+              <input id="access-zones" type="checkbox" checked> Подсветка зон доступа
+            </label>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Вид</span>
+        </div>
         <div class="ribbon-group" role="group" aria-label="Панели">
           <div class="ribbon-buttons">
             <button id="scene-toggle" type="button" aria-pressed="true" disabled>Сцена</button>
@@ -474,7 +482,7 @@
           </div>
           <span id="measurement-count" role="status"></span>
           <div class="actions">
-            <button class="primary" id="apply" type="submit" disabled>Принять выбранные нормативы обработки</button>
+            <button class="primary" id="apply" type="submit" disabled>Принять выбранные нормативы</button>
             <button id="undo-binding" type="button" disabled>Отменить перенос</button>
             <button id="review-project" type="button" hidden>Открыть технологическую систему</button>
             <button id="review-orders" type="button" hidden>Проверить заказ</button>

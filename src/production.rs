@@ -322,6 +322,9 @@ pub struct Machine {
     pub scrap_percent: f64,
     pub failure_percent: f64,
     pub repair_seconds: f64,
+    pub repair_role: StaffRole,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<MachineSetup>,
     pub intake: [f32; 3],
     pub outlet: [f32; 3],
     pub reject: [f32; 3],
@@ -343,6 +346,8 @@ impl Default for Machine {
             scrap_percent: 0.0,
             failure_percent: 0.0,
             repair_seconds: 60.0,
+            repair_role: StaffRole::Technician,
+            setup: None,
             intake: [-0.85, 0.0, 0.0],
             outlet: [0.85, 0.0, 0.0],
             reject: [0.0, 0.0, 0.85],
@@ -350,6 +355,16 @@ impl Default for Machine {
             unload_robot: None,
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MachineSetup {
+    pub seconds: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_seconds: Option<f64>,
+    /// Automatic when no role is required.
+    pub role: Option<StaffRole>,
 }
 
 pub const MAX_ASSEMBLY_COMPONENTS: u32 = 32;
@@ -428,6 +443,8 @@ pub enum RobotStep {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Robot {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collaborative: bool,
     pub two_axis: bool,
     pub repeat: bool,
     pub speed: f32,
@@ -437,6 +454,7 @@ pub struct Robot {
 impl Default for Robot {
     fn default() -> Self {
         Self {
+            collaborative: false,
             two_axis: false,
             speed: 1.5,
             repeat: true,

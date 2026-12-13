@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct StandRobot {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collaborative: bool,
     pub arm: Arc<Arm>,
     pub base: [f32; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,6 +89,7 @@ pub struct Arm {
 }
 #[derive(Debug)]
 pub struct Kinematics {
+    pub(crate) reach: f32,
     chains: Mutex<Chains>,
     limits: Vec<(f64, f64, f64)>,
 }
@@ -220,7 +223,23 @@ impl Arm {
                 "Invalid robot link mesh"
             );
         }
+        // Upper bound on the distance from the base to any link origin.
+        // Include fixed tool offsets and the maximum travel of prismatic joints.
+        let mut reach = 0.0_f64;
+        for link in links {
+            let mut at = link;
+            let mut length = 0.;
+            while let Some(j) = robot.joints.iter().find(|j| j.child.link == at) {
+                length += j.origin.xyz.0.iter().map(|v| v * v).sum::<f64>().sqrt();
+                if j.joint_type == urdf_rs::JointType::Prismatic {
+                    length += j.limit.lower.abs().max(j.limit.upper.abs());
+                }
+                at = &j.parent.link;
+            }
+            reach = reach.max(length);
+        }
         Ok(Kinematics {
+            reach: reach as f32,
             chains: Mutex::new(Chains { tree, arm: chain }),
             limits,
         })

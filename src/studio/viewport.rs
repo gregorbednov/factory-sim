@@ -109,6 +109,7 @@ const PIPE_DIAMETER_M: f32 = 0.065;
 const FLOW_MARKER: Color32 = Color32::from_rgb(133, 234, 250);
 
 pub struct Camera {
+    zones: crate::sim::ZoneMap,
     yaw: f32,
     pitch: f32,
     zoom: f32,
@@ -118,6 +119,7 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            zones: Default::default(),
             yaw: 0.43,
             pitch: 0.66,
             zoom: 1.0,
@@ -534,8 +536,14 @@ impl<'a> Scene<'a> {
             .product
             .as_deref()
             .and_then(|id| project.product(id).map(|spec| (id, spec)));
-        let center = Vec3::from(part.position);
-        let rotation = Quat::from_rotation_y(part.yaw.to_radians());
+        let mut center = Vec3::from(part.position);
+        let mut yaw = part.yaw;
+        if !preview && matches!(part.kind, PartKind::Staff { .. }) {
+            center.x += float(snapshot, &part.id, "offset_x");
+            center.z += float(snapshot, &part.id, "offset_z");
+            yaw += float(snapshot, &part.id, "turn_deg");
+        }
+        let rotation = Quat::from_rotation_y(yaw.to_radians());
         let box_at = |scene: &mut Self, offset, size, color| {
             scene.block(
                 center + rotation * Vec3::from(offset),
@@ -1252,6 +1260,8 @@ impl<'a> Scene<'a> {
                     }
                     let lamp = if !preview && flag(snapshot, &part.id, "fault") {
                         Color32::from_rgb(225, 66, 54)
+                    } else if !preview && flag(snapshot, &part.id, "setting_up") {
+                        Color32::from_rgb(246, 171, 41)
                     } else if !preview && flag(snapshot, &part.id, "busy") {
                         ACTIVE
                     } else {
@@ -1376,6 +1386,8 @@ impl<'a> Scene<'a> {
                             || flag(snapshot, &part.id, "input_error"))
                     {
                         Color32::from_rgb(225, 66, 54)
+                    } else if !preview && flag(snapshot, &part.id, "setting_up") {
+                        Color32::from_rgb(246, 171, 41)
                     } else if !preview && flag(snapshot, &part.id, "busy") {
                         SELECT
                     } else {
@@ -1506,11 +1518,20 @@ impl<'a> Scene<'a> {
                 } else {
                     Color32::from_rgb(82, 91, 96)
                 };
-                for x in [-0.11, 0.11] {
-                    box_at(self, [x, 0.45, 0.0], [0.15, 0.86, 0.17], DARK);
-                }
-                for x in [-0.25, 0.25] {
-                    box_at(self, [x, 1.08, 0.0], [0.12, 0.53, 0.14], body);
+                let swing = if !preview && flag(snapshot, &part.id, "walking") {
+                    0.4 * (snapshot.elapsed_seconds as f32 * 6.5).sin()
+                } else {
+                    0.
+                };
+                for side in [-1., 1.] {
+                    for (x, y, size, angle, color) in [
+                        (0.11, 0.88, [0.15, 0.86, 0.17], swing, DARK),
+                        (0.25, 1.345, [0.12, 0.53, 0.14], -swing, body),
+                    ] {
+                        let joint = center + rotation * Vec3::new(side * x, y, 0.);
+                        let limb = rotation * Quat::from_rotation_x(side * angle);
+                        self.block(joint - limb * Vec3::Y * (size[1] * 0.5), Vec3::from(size), limb, color, highlight);
+                    }
                 }
                 box_at(self, [0.0, 1.12, 0.0], [0.38, 0.56, 0.22], body);
                 box_at(
@@ -2286,6 +2307,7 @@ pub fn draw(
     language: Language,
     camera: &mut Camera,
     quality: GraphicsQuality,
+    show_zones: bool,
     project: &Project,
     snapshot: &Snapshot,
     selection: Option<&str>,
@@ -2439,6 +2461,10 @@ pub fn draw(
         part.yaw = at.yaw;
         Some(part)
     });
+    const OPEN: Color32 = Color32::from_rgb(190, 149, 89);
+    const EXPOSED: Color32 = Color32::from_rgb(227, 84, 58);
+    const ENCLOSED: Color32 = Color32::from_rgb(48, 165, 142);
+    let mut legend = false;
     let painter = ui.painter_at(rect);
     if rect.is_positive() {
         let mut scene = Scene {
@@ -2522,6 +2548,32 @@ pub fn draw(
             0.0,
             false,
         );
+        if show_zones {
+            let signal = |id: &str, name: &str| {
+                if preview { 0. } else { float(snapshot, id, name) }
+            };
+            let bands = camera.zones.update(
+                project,
+                moved_part.as_ref(),
+                |id| signal(id, "angle"),
+                |id| [signal(id, "offset_x"), signal(id, "offset_z")],
+            );
+            legend = !bands.is_empty();
+            for band in bands {
+                let color = match (band.accessible, band.robot) {
+                    (true, true) => EXPOSED,
+                    (true, false) => OPEN,
+                    (false, _) => ENCLOSED,
+                };
+                scene.block(
+                    Vec3::new(band.center[0], 0.002, band.center[1]),
+                    Vec3::new(band.size[0], 0.004, band.size[1]),
+                    Quat::IDENTITY,
+                    color,
+                    false,
+                );
+            }
+        }
         let cube_count = scene.instances.len() as u32;
         let mut meshes = Vec::new();
         if !scene.cylinders.is_empty() {
@@ -2604,6 +2656,15 @@ pub fn draw(
         let position = moving
             .filter(|(id, _)| *id == part.id)
             .map_or_else(|| Vec3::from(part.position), |(_, at)| at.position);
+        let position = if !preview && moving.is_none() && matches!(part.kind, PartKind::Staff { .. }) {
+            position + Vec3::new(
+                float(snapshot, &part.id, "offset_x"),
+                0.,
+                float(snapshot, &part.id, "offset_z"),
+            )
+        } else {
+            position
+        };
         let label = view.project(position + Vec3::Y * 0.5);
         painter.text(
             label,
@@ -2612,6 +2673,47 @@ pub fn draw(
             egui::FontId::proportional(13.0),
             SELECT,
         );
+    }
+
+    // While editing, the runtime snapshot may still refer to the previous layout.
+    let preview_access;
+    let access = if preview {
+        preview_access = crate::sim::preview_robot_access(project);
+        &preview_access
+    } else {
+        &snapshot.robot_access
+    };
+    let mut alerts = Vec::new();
+    if !access.is_empty() {
+        alerts.push(format!(
+            "⚠  {} — {}",
+            language.text("Open access to robot work zone"),
+            access.join(", ")
+        ));
+    }
+    if !preview {
+        let blocked: Vec<_> = parts.iter()
+            .filter(|p| matches!(p.kind, PartKind::Machine { .. }) && flag(snapshot, &p.id, "path_blocked"))
+            .map(|p| p.id.as_str())
+            .collect();
+        if !blocked.is_empty() {
+            alerts.push(format!("{} — {}", language.text("No route to machine"), blocked.join(", ")));
+        }
+    }
+    if !alerts.is_empty() {
+        let text = painter.layout(
+            alerts.join("\n"),
+            egui::FontId::proportional(14.),
+            Color32::from_rgb(255, 223, 149),
+            (rect.width() - 40.).max(1.),
+        );
+        let at = rect.left_top() + Vec2::new(20., 16.);
+        painter.rect_filled(
+            Rect::from_min_size(at, text.size()).expand2(Vec2::new(10., 6.)),
+            5.,
+            Color32::from_rgb(76, 38, 13),
+        );
+        painter.galley(at, text, Color32::WHITE);
     }
 
     if let Some(marker) = marker {
@@ -2624,6 +2726,29 @@ pub fn draw(
     {
         interaction.movement = Some((drag.id, placement));
         ui.ctx().request_repaint();
+    }
+    if legend {
+        let at = rect.left_bottom() + Vec2::new(12., -120.);
+        let font = egui::FontId::proportional(12.);
+        let note = painter.layout(
+            language.text("Advisory only. Not a safety assessment.").into(),
+            font.clone(), Color32::LIGHT_GRAY, (rect.width() - 48.).clamp(120., 345.),
+        );
+        painter.rect_filled(
+            Rect::from_min_size(at, Vec2::new(note.size().x.max(210.) + 22., 65. + note.size().y)),
+            5., Color32::from_black_alpha(206),
+        );
+        for (i, (color, label)) in [
+            (EXPOSED, "Robot zone with access"),
+            (OPEN, "Accessible"),
+            (ENCLOSED, "Enclosed, no access found"),
+        ].into_iter().enumerate() {
+            let p = at + Vec2::new(15., 13. + i as f32 * 17.);
+            painter.circle_filled(p, 5., color);
+            painter.text(p + Vec2::new(12., 0.), egui::Align2::LEFT_CENTER,
+                language.text(label), font.clone(), Color32::WHITE);
+        }
+        painter.galley(at + Vec2::new(10., 57.), note, Color32::LIGHT_GRAY);
     }
     painter.text(
         rect.left_bottom() + Vec2::new(18.0, -18.0),

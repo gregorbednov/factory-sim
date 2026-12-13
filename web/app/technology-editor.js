@@ -362,7 +362,29 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     if(setup.value!=="none"){
       const ops=graph.system.assignments.filter(a=>a.equipment===node.id).map(a=>[a.operation,graph.system.operations.find(o=>o.id===a.operation)?.name??a.operation]);
       const initial=select(node.work?.initial_operation??"",[["","Станок не настроен"],...ops]);initial.onchange=()=>{work().initial_operation=initial.value;};
-      props.append(row(value("Время переналадки, мин",(node.work?.setup_ms??60000)/60000,v=>{work().setup_ms=Math.round(v*60000);},{type:"number",min:0.000017,step:"any"}),field("Начальная операция",initial)));
+      const samples = node.work?.setup_samples_ms ?? [];
+      const empirical = input("", "checkbox");
+      empirical.checked = samples.length > 0;
+      empirical.onchange = () => {
+        if (empirical.checked) work().setup_samples_ms = [work().setup_ms];
+        else {
+          work().setup_ms = Math.round(samples.reduce((a,b) => a+b, 0) / samples.length);
+          delete work().setup_samples_ms;
+        }
+        refresh();
+      };
+      props.append(field("Эмпирическое распределение", empirical), field("Начальная операция", initial));
+      if (samples.length) {
+        const list = input(samples.join(", "), "text");
+        list.onchange = () => {
+          const values = list.value.trim().split(/[,;\s]+/).map(Number);
+          if (values.every(v => Number.isSafeInteger(v) && v > 0)) work().setup_samples_ms = values;
+          else list.value = work().setup_samples_ms.join(", ");
+        };
+        props.append(field("Время переналадки, мс через запятую", list));
+      } else {
+        props.append(value("Время переналадки, мин",(node.work?.setup_ms??60000)/60000,v=>{work().setup_ms=Math.round(v*60000);},{type:"number",min:1/60000,step:"any"}));
+      }
     }
     if(setup.value==="manual"){
       const who=select(node.work?.setup_role??"operator",[["operator","Оператор"],["technician","Наладчик"]]);who.onchange=()=>{work().setup_role=who.value;};

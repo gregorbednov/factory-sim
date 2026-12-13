@@ -1,4 +1,10 @@
 mod catalog;
+mod service;
+mod navigation;
+#[cfg(any(feature = "studio", feature = "web"))]
+pub(crate) use navigation::ZoneMap;
+pub(super) use navigation::Traffic;
+use navigation::{Floor, Walker, Xz};
 
 use super::*;
 use crate::production::{self, Equipment, Machine, Robot, RobotStep, StaffRole};
@@ -15,8 +21,37 @@ const GRIP_ROTATION_SPEED: f32 = 4.6;
 pub(super) struct Cells {
     equipment: BTreeMap<String, Mechanism>,
     machines: BTreeMap<String, Center>,
+    walkers: BTreeMap<String, Walker>,
+    floor: Floor,
+    pub(super) robot_access: Vec<String>,
     robots: BTreeMap<String, Arm>,
     catalog: BTreeMap<String, catalog::Device>,
+}
+
+impl Cells {
+    pub(super) fn refresh_navigation(&mut self, project: &Project) {
+        if self.walkers.is_empty() {
+            return;
+        }
+        self.floor = Floor::build(project, |id| self.equipment[id].position);
+        let starts = self.walkers.values_mut().map(|worker| {
+            worker.reset_path();
+            worker.position
+        }).collect();
+        self.robot_access = self.floor.warnings(project, starts);
+    }
+}
+
+#[cfg(any(feature = "studio", feature = "web"))]
+pub(crate) fn preview_robot_access(project: &Project) -> Vec<String> {
+    let starts: Vec<_> = project.parts.iter()
+        .filter(|p| matches!(p.kind, PartKind::Staff { .. }))
+        .map(|p| Xz::new(p.position[0], p.position[2]))
+        .collect();
+    if starts.is_empty() {
+        return Vec::new();
+    }
+    Floor::build(project, |_| 0.).warnings(project, starts)
 }
 
 struct Mechanism {
@@ -35,7 +70,12 @@ struct Center {
     assembly: Option<AssemblyBuffer>,
     fault_tick: Option<u64>,
     repair: u64,
-    technician: Option<String>,
+    assignee: Option<String>,
+    arrived: bool,
+    interlock: bool,
+    setup_ticks: u64,
+    setup_left: u64,
+    setup_since: Option<u64>,
     running: bool,
     emergency: bool,
     last_start: bool,
@@ -118,9 +158,12 @@ impl Transfer {
         None
     }
 
-    fn advance(&mut self, world: &mut dyn ScenePhysics, body: BodyId) -> bool {
+    fn advance(&mut self, world: &mut dyn ScenePhysics, item: &Parcel, traffic: &mut Traffic) -> bool {
+        let body = item.body;
         if let Some(next) = self.next_pose(world.body_pose(body), TRANSFER_SPEED) {
-            world.move_kinematic(body, next);
+            if traffic.permits(world, item, &next) {
+                world.move_kinematic(body, next);
+            }
             return false;
         }
         true
@@ -166,11 +209,15 @@ impl Simulation {
     pub fn finish_observations(&mut self) -> Vec<crate::des::Sample> {
         let mut samples = self.observations.take().unwrap_or_default();
         for (node, center) in &self.cells.machines {
+            if center.setup_since.is_some() {
+                samples.push(center.setup_sample(node, None));
+            }
             if let Some(job) = &center.job
                 && matches!(job.phase, JobPhase::Machining)
                 && let Some(start_tick) = job.machining_since
             {
                 samples.push(crate::des::Sample {
+                    setup: false,
                     node: node.clone(),
                     instance: job.parcel.clone(),
                     product: center.config.output.clone(),
@@ -223,6 +270,13 @@ impl Simulation {
                         ContactMaterial::Friction(0.20),
                     );
                 }
+                let setup_ticks = machine.setup.as_ref().map_or(0, |setup| {
+                    let min = production::ticks(setup.seconds).unwrap();
+                    setup.max_seconds.map_or(min, |max| {
+                        production::stream(self.project.production.seed, &part.id, 14)
+                            .gen_range(min..=production::ticks(max).unwrap())
+                    })
+                });
                 self.cells.machines.insert(
                     part.id.clone(),
                     Center {
@@ -237,7 +291,12 @@ impl Simulation {
                         }),
                         fault_tick: None,
                         repair: 0,
-                        technician: None,
+                        assignee: None,
+                        arrived: false,
+                        interlock: false,
+                        setup_ticks,
+                        setup_left: setup_ticks,
+                        setup_since: None,
                         failure_rng: production::stream(self.project.production.seed, &part.id, 1),
                         quality_rng: production::stream(self.project.production.seed, &part.id, 2),
                         duration_rng:production::stream(self.project.production.seed,&part.id,13),
@@ -251,6 +310,9 @@ impl Simulation {
                 );
             }
             PartKind::Staff { staff } => {
+                let mut walker = Walker::default();
+                walker.position = Xz::new(part.position[0], part.position[2]);
+                self.cells.walkers.insert(part.id.clone(), walker);
                 let duty = self.staff_on_duty(staff);
                 self.publish(&part.id, "on_duty", Value::Bool(duty));
             }
@@ -340,9 +402,21 @@ impl Simulation {
     pub(super) fn cell_tick(&mut self) {
         // Moving equipment, staffing, machine custody, then robot custody.
         let mut cells = std::mem::take(&mut self.cells);
+        self.traffic.begin(&cells.walkers, self.world.as_ref(), &self.parcels);
         let parts = self.cell_parts.clone();
-        let mut operators = HashSet::new();
-        let mut technicians = BTreeMap::new();
+        if !cells.walkers.is_empty() {
+            for (body, shape) in self.robot_bodies.obstacles() {
+                self.traffic.obstacle(shape, &self.world.body_pose(body), self.world.body_velocity(body));
+            }
+            for part in parts.iter() {
+                if let Some(arm) = cells.robots.get(&part.id) {
+                    let tool = pose(part.position, part.yaw) * pose(arm.at, arm.angle);
+                    self.traffic.obstacle(&Cuboid::new(Vector::repeat(0.09)), &tool, Vector::zeros());
+                }
+            }
+        }
+        let mut staff_on_shift = BTreeMap::new();
+        let mut door_moved = false;
         for part in parts.iter() {
             match &part.kind {
                 PartKind::Equipment {
@@ -352,7 +426,9 @@ impl Simulation {
                         self.move_catalog(part, *size, device);
                     } else {
                         let device = cells.equipment.get_mut(&part.id).unwrap();
-                        self.move_equipment(part, *equipment, *size, device);
+                        let before = device.position;
+                        self.move_equipment(part, *equipment, *size, device, &cells.walkers);
+                        door_moved |= *equipment == Equipment::SafetyDoor && before != device.position;
                     }
                 }
                 PartKind::Staff { staff } => {
@@ -360,48 +436,23 @@ impl Simulation {
                     self.publish(&part.id, "on_duty", Value::Bool(duty));
                     self.publish(&part.id, "busy", Value::Bool(false));
                     if duty {
-                        match staff.role {
-                            StaffRole::Operator => {
-                                operators.insert(staff.area.clone());
-                            }
-                            StaffRole::Technician => {
-                                technicians.insert(part.id.clone(), staff.area.clone());
-                            }
-                        }
+                        staff_on_shift.insert(part.id.clone(), staff);
                     }
                 }
                 _ => {}
             }
         }
-        let mut assigned = HashSet::new();
-        let mut queue: Vec<_> = cells
-            .machines
-            .iter_mut()
-            .filter_map(|(id, center)| center.fault_tick.map(|tick| (tick, id, center)))
+        if door_moved {
+            cells.refresh_navigation(&self.project);
+        }
+        for (id, center) in &mut cells.machines {
+            self.center_controls(id, center);
+        }
+        let assigned = self.dispatch(&mut cells, &staff_on_shift, &parts);
+        let operators: HashSet<_> = staff_on_shift.iter()
+            .filter(|(id, staff)| staff.role == StaffRole::Operator && !assigned.contains(*id))
+            .map(|(_, staff)| &staff.area)
             .collect();
-        queue.sort_by(|(a, aid, _), (b, bid, _)| (a, aid).cmp(&(b, bid)));
-        for (_, _, center) in &mut queue {
-            if center
-                .technician
-                .as_ref()
-                .is_some_and(|id| technicians.get(id) == Some(&center.config.area))
-            {
-                assigned.insert(center.technician.clone().unwrap());
-            } else {
-                center.technician = None;
-            }
-        }
-        for (_, _, center) in queue {
-            if center.technician.is_none() {
-                center.technician = technicians
-                    .iter()
-                    .find(|(id, area)| **area == center.config.area && !assigned.contains(*id))
-                    .map(|(id, _)| id.clone());
-                if let Some(id) = &center.technician {
-                    assigned.insert(id.clone());
-                }
-            }
-        }
         for part in parts.iter() {
             if let Some(center) = cells.machines.get_mut(&part.id) {
                 let staffed =
@@ -433,6 +484,7 @@ impl Simulation {
                                 && center.config.area == staff.area
                                 && center.running
                                 && flag(&self.tags, id, "busy")
+                                && !flag(&self.tags, id, "setting_up")
                                 && !flag(&self.tags, id, "fault")
                                 && !flag(&self.tags, id, "interlock")
                         });
@@ -440,6 +492,33 @@ impl Simulation {
             }
         }
         self.cells = cells;
+    }
+
+    fn center_controls(&self, id: &str, center: &mut Center) {
+        let start = flag(&self.tags, id, "start");
+        let reset = flag(&self.tags, id, "reset");
+        let emergency = flag(&self.tags, id, "emergency");
+        if reset && !center.last_reset && !emergency {
+            center.emergency = false;
+            center.running = false;
+        }
+        if emergency {
+            center.emergency = true;
+        }
+        if flag(&self.tags, id, "stop") || center.emergency {
+            center.running = false;
+        } else if start && !center.last_start && !reset {
+            center.running = true;
+        }
+        center.last_start = start;
+        center.last_reset = reset;
+        center.interlock = center.config
+            .door
+            .as_ref()
+            .is_some_and(|door| !flag(&self.tags, door, "closed"));
+        if center.running && center.setup_left > 0 {
+            center.setup_since.get_or_insert(self.tick);
+        }
     }
 
     fn staff_on_duty(&self, staff: &production::Staff) -> bool {
@@ -457,6 +536,7 @@ impl Simulation {
         equipment: Equipment,
         size: [f32; 3],
         device: &mut Mechanism,
+        walkers: &BTreeMap<String, Walker>,
     ) {
         use Equipment::*;
         let id = &part.id;
@@ -535,7 +615,9 @@ impl Simulation {
             let next_angle = approach(device.position, target, 90.0 * DT);
             let next_pose = base * door_transform(size[0], next_angle);
             let leaf = Cuboid::new(Vector::from(size) * 0.5);
-            let obstructed = next_angle != device.position && !self.free(&next_pose, &leaf, None);
+            let obstructed = next_angle != device.position
+                && (!self.free(&next_pose, &leaf, None)
+                    || navigation::door_hits_worker(next_pose, size, walkers));
             if !obstructed {
                 device.position = next_angle;
             }
@@ -696,6 +778,9 @@ impl Simulation {
         shape: &dyn Shape,
         except: Option<&str>,
     ) -> bool {
+        if !self.traffic.clear_at(at, shape) {
+            return false;
+        }
         let bounds = shape.compute_aabb(at);
         self.parcels.iter().all(|(id, parcel)| {
             if Some(id.as_str()) == except {
@@ -727,7 +812,7 @@ impl Simulation {
         let buffer = center.assembly.as_mut().unwrap();
         if let Some((parcel, transfer)) = &mut buffer.loading {
             let item = &self.parcels[parcel.as_str()];
-            if transfer.advance(self.world.as_mut(), item.body) {
+            if transfer.advance(self.world.as_mut(), item, &mut self.traffic) {
                 buffer.stack_height += item.size[1] + 0.004;
                 buffer.staged.push(buffer.loading.take().unwrap().0);
                 if buffer.staged.len() == buffer.required {
@@ -782,46 +867,52 @@ impl Simulation {
         let id = &part.id;
         let base = center.frame;
         let configuration = &center.config;
-        let start = flag(&self.tags, id, "start");
-        let reset = flag(&self.tags, id, "reset");
-        let emergency = flag(&self.tags, id, "emergency");
-        if reset && !center.last_reset && !emergency {
-            center.emergency = false;
-            center.running = false;
+        let interlock = center.interlock;
+        let setting_up = center.running && center.setup_left > 0;
+        let ready = center.assignee.is_some() && center.arrived;
+        let manual = configuration.setup.as_ref().is_some_and(|s| s.role.is_some());
+        if setting_up && !interlock && (!manual || ready) {
+            center.setup_left -= 1;
+            if center.setup_left == 0 {
+                center.assignee = None;
+                if let Some(samples) = &mut self.observations {
+                    samples.push(center.setup_sample(id, Some(self.tick + 1)));
+                }
+                center.setup_since = None;
+            }
         }
-        if emergency {
-            center.emergency = true;
+        let setup_pending = setting_up && center.setup_left > 0;
+        if center.setup_ticks > 0 {
+            let done = center.setup_ticks - center.setup_left;
+            self.publish(
+                id,
+                "setup_progress",
+                Value::Float(100. * done as f32 / center.setup_ticks as f32),
+            );
         }
-        if flag(&self.tags, id, "stop") || center.emergency {
-            center.running = false;
-        } else if start && !center.last_start && !reset {
-            center.running = true;
-        }
-        center.last_start = start;
-        center.last_reset = reset;
-        let interlock = configuration
-            .door
-            .as_ref()
-            .is_some_and(|door| !flag(&self.tags, door, "closed"));
-        let repairing = center.technician.is_some();
-        if center.fault_tick.is_some() && repairing {
+        let repairing = ready && center.fault_tick.is_some();
+        if repairing {
             center.repair += 1;
             if center.repair == center.repair_ticks {
                 center.fault_tick = None;
-                center.technician = None;
+                center.assignee = None;
             }
         }
 
         let mut input_error = false;
         let mut blocked = false;
-        let active =
-            center.running && operator && !interlock && center.fault_tick.is_none() && !repairing;
+        let active = center.running
+            && !setting_up
+            && operator
+            && !interlock
+            && center.fault_tick.is_none()
+            && !repairing;
         if active {
             if let Some(job) = &mut center.job {
                 let item = &self.parcels[&job.parcel];
                 match &mut job.phase {
                     JobPhase::Loading(travel) => {
-                        if travel.advance(self.world.as_mut(), item.body) {
+                        if travel.advance(self.world.as_mut(), item, &mut self.traffic) {
                             job.phase = JobPhase::Machining;
                             job.machining_since = Some(self.tick + 1);
                         }
@@ -839,6 +930,7 @@ impl Simulation {
                                 < configuration.scrap_percent;
                             if let Some(samples) = &mut self.observations {
                                 samples.push(crate::des::Sample {
+                                    setup: false,
                                     node: id.clone(),
                                     instance: job.parcel.clone(),
                                     product: configuration.output.clone(),
@@ -907,7 +999,7 @@ impl Simulation {
                         if let Some(recorder) = &mut self.transfer_trace {
                             recorder.output_space(&job.parcel, self.tick + 1, !blocked);
                         }
-                        if !blocked && transfer.advance(self.world.as_mut(), item.body) {
+                        if !blocked && transfer.advance(self.world.as_mut(), item, &mut self.traffic) {
                             self.release(&job.parcel);
                             if let Some(recorder) = &mut self.transfer_trace {
                                 recorder.movement(
@@ -996,15 +1088,22 @@ impl Simulation {
             self.publish(
                 id,
                 "waiting_material",
-                Value::Bool(center.running && center.job.is_none() && collected < buffer.required),
+                Value::Bool(
+                    center.running && !setup_pending && center.job.is_none() && collected < buffer.required,
+                ),
             );
         }
         for (role, state) in [
-            ("busy", center.job.is_some() || loading),
+            ("busy", center.job.is_some() || loading || setup_pending),
+            ("setting_up", setup_pending),
+            ("waiting_staff", !ready && center.request().is_some()),
             ("fault", center.emergency || center.fault_tick.is_some()),
             ("input_error", input_error),
             ("repairing", repairing && center.fault_tick.is_some()),
-            ("waiting_operator", center.running && !operator),
+            (
+                "waiting_operator",
+                center.running && !setup_pending && center.fault_tick.is_none() && !operator,
+            ),
             ("waiting_unload", waiting_unload),
             ("interlock", interlock),
             ("blocked", blocked),
@@ -1183,6 +1282,9 @@ impl Simulation {
                                     recorder.output_space(&task.parcel, self.tick + 1, !waiting);
                                 }
                             }
+                            if let Some(pose) = &next {
+                                waiting |= !self.traffic.permits(self.world.as_ref(), item, pose);
+                            }
                             if !waiting {
                                 if let Some(next) = next {
                                     let tool = Point::from(
@@ -1258,7 +1360,8 @@ impl Simulation {
         let mut waiting = false;
         if arm.running {
             let step = &robot.program[arm.cursor];
-            let advance = match *step {
+            let previous = (arm.at, arm.angle);
+            let mut advance = match *step {
                 RobotStep::Move { at } => {
                     let current = Vector::from(arm.at);
                     let target = Vector::from(at);
@@ -1325,6 +1428,15 @@ impl Simulation {
                     !waiting
                 }
             };
+            if moving && let Some(grip) = &arm.holding {
+                let next = base * pose(arm.at, arm.angle) * grip.offset;
+                if !self.traffic.permits(self.world.as_ref(), &self.parcels[&grip.parcel], &next) {
+                    (arm.at, arm.angle) = previous;
+                    moving = false;
+                    waiting = true;
+                    advance = false;
+                }
+            }
             if advance {
                 arm.wait = 0;
                 arm.cursor += 1;
@@ -1607,7 +1719,7 @@ mod tests {
         assert_eq!(sim.parcels.len(), 3);
         assert_eq!(number(&sim.tags, "table", "repair_progress"), 0.0);
         sim.tick = 61 * u64::from(HZ);
-        advance(&mut sim, 400);
+        advance(&mut sim, 750);
         assert_eq!(sim.tags["table.scrap_count"].value, Value::Int(1));
         assert_eq!(sim.parcels.len(), 1);
         assert!(sim.parcels["a"].scrap);
@@ -1636,6 +1748,279 @@ mod tests {
     }
 
     #[test]
+    fn monte_carlo_setup_range_replays_and_imports_without_processing() -> Result<()> {
+        let mut machine = center("cnc", 0.);
+        machine["machine"]["setup"] = json!({"seconds":0.1, "max_seconds":0.5});
+        let scene = serde_json::to_string(&project(vec![machine]))?;
+        let observe = || crate::experiment::observe(
+            &scene,
+            Some(r#"[{"tick":0,"tag":"cnc.start","value":true}]"#),
+            70,
+            &[1, 2, 3, 4, 5],
+            |_| {},
+        );
+        let file = observe()?;
+        let json = serde_json::to_string(&file)?;
+        assert_eq!(json, serde_json::to_string(&observe()?)?);
+        let file = crate::des::ObservationFile::parse(&json)?;
+        let durations: Vec<_> = file.replications.iter().map(|run| {
+            assert_eq!(run.samples.len(), 1);
+            assert!(run.samples[0].setup);
+            run.samples[0].end_tick.unwrap()
+        }).collect();
+        assert!(durations.iter().all(|v| (12..=60).contains(v)));
+        assert!(durations.iter().any(|v| v != &durations[0]));
+        let project: Project = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/fast-and-precise-machines.json")))?;
+        let plan = crate::des::apply_observations(
+            &project.production_model.unwrap(), file, "cnc".into(), "node-2", "", crate::des::SampleMode::Sample,
+        )?;
+        let graph = plan.technology.unwrap();
+        let work = graph.nodes[1].work.as_ref().unwrap();
+        assert_eq!(work.setup_samples_ms.len(), 5);
+        assert!(work.setup_samples_ms.iter().all(|v| (100..=500).contains(v)));
+        Ok(())
+    }
+
+    fn enclosure() -> Vec<Json> {
+        let panel = |id: &str, x: f32, z: f32, width: f32, yaw: f32| {
+            json!({"id":id, "name":id, "kind":"equipment",
+                "equipment":if id == "gate" { "safety_door" } else { "fence" },
+                "position":[x,0.9,z], "yaw":yaw, "size":[width,1.8,0.08]})
+        };
+        let mut op = personnel("op", "operator", "operator");
+        op["position"] = json!([0.,0.,-4.]);
+        vec![
+            op,
+            panel("west", -3., 0., 4., 90.),
+            panel("east", 3., 0., 4., 90.),
+            panel("north", 0., 2., 6., 0.),
+            panel("left", -1.9, -2., 2.2, 0.),
+            panel("right", 1.9, -2., 2.2, 0.),
+            panel("gate", 0., -2., 1.6, 0.),
+        ]
+    }
+
+    #[test]
+    fn gate_and_gaps_control_access_to_non_collaborative_robot() -> Result<()> {
+        let mut parts = enclosure();
+        parts.push(json!({"id":"xyz","name":"XYZ","position":[-1.,0.,0.],
+            "kind":"robot","robot":{}}));
+        let mut sim = Simulation::new(project(parts.clone()))?;
+        assert!(sim.snapshot().robot_access.is_empty());
+        sim.command("gate.open", Value::Bool(true))?;
+        advance(&mut sim, 120);
+        assert_eq!(sim.snapshot().robot_access, ["xyz"]);
+        sim.command("gate.open", Value::Bool(false))?;
+        advance(&mut sim, 120);
+        assert!(sim.snapshot().robot_access.is_empty());
+
+        // A closed gate by itself is not sufficient if the far wall is absent.
+        parts.retain(|p| p["id"] != "north");
+        let exposed = Simulation::new(project(parts.clone()))?;
+        assert_eq!(exposed.snapshot().robot_access, ["xyz"]);
+        parts.last_mut().unwrap()["robot"]["collaborative"] = json!(true);
+        let collaborative = Simulation::new(project(parts))?;
+        assert!(collaborative.snapshot().robot_access.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(any(feature = "studio", feature = "web"))]
+    fn access_map_handles_empty_enclosures_dragging_and_people_inside() {
+        let mut parts = enclosure();
+        let mut inside = parts.remove(0);
+        inside["position"] = json!([0., 0., 0.]);
+        let mut scene = project(parts);
+        let mut map = ZoneMap::default();
+        let mut center = |scene: &Project, moved: Option<&Part>, angle| {
+            let bands = map.update(scene, moved, |_| angle, |_| [0.; 2]);
+            let band = bands.iter().find(|b| {
+                b.center[0].abs() < b.size[0] * 0.5 && b.center[1].abs() <= b.size[1] * 0.51
+            }).unwrap();
+            (band.accessible, band.robot)
+        };
+        assert_eq!(center(&scene, None, 0.), (false, false));
+        assert_eq!(center(&scene, None, 90.), (true, false));
+        let mut moved = scene.parts[0].clone();
+        moved.position[0] -= 2.;
+        assert_eq!(center(&scene, Some(&moved), 0.), (true, false));
+        scene.parts.push(serde_json::from_value(json!({
+            "id":"robot","name":"Arm","position":[-1.,0.,0.],"kind":"robot","robot":{}
+        })).unwrap());
+        assert_eq!(center(&scene, None, 0.), (false, true));
+        scene.parts.push(serde_json::from_value(inside).unwrap());
+        assert_eq!(center(&scene, None, 0.), (true, true));
+    }
+
+    #[test]
+    fn blocked_service_resumes_when_gate_opens() -> Result<()> {
+        let mut parts = enclosure();
+        let mut machine = center("cnc", 0.);
+        machine["machine"]["setup"] = json!({"seconds":0.25, "role":"operator"});
+        parts.push(machine);
+        let mut sim = Simulation::new(project(parts))?;
+        sim.tick = u64::from(HZ);
+        sim.command("cnc.start", Value::Bool(true))?;
+        advance(&mut sim, 400);
+        assert!(flag(&sim.tags, "cnc", "path_blocked"));
+        assert!(!flag(&sim.tags, "op", "busy"));
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 0.);
+        sim.command("gate.open", Value::Bool(true))?;
+        advance(&mut sim, 450);
+        assert!(!flag(&sim.tags, "cnc", "path_blocked"));
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 100.);
+        Ok(())
+    }
+
+    #[test]
+    fn reachable_technician_takes_repair_when_first_is_behind_a_gate() -> Result<()> {
+        let mut parts = enclosure();
+        parts[0]["staff"]["role"] = json!("technician");
+        let mut inside = personnel("spare", "technician", "tech");
+        inside["position"] = json!([1.5, 0., -1.3]);
+        parts.extend([inside, center("cnc", 0.)]);
+        let mut sim = Simulation::new(project(parts))?;
+        sim.tick = 61 * u64::from(HZ);
+        sim.cells.machines.get_mut("cnc").unwrap().fault_tick = Some(sim.tick);
+        sim.step();
+        assert!(!flag(&sim.tags, "op", "busy"));
+        assert!(flag(&sim.tags, "spare", "walking"));
+        assert!(!flag(&sim.tags, "cnc", "path_blocked"));
+        advance(&mut sim, 200);
+        assert!(!flag(&sim.tags, "cnc", "fault"));
+        Ok(())
+    }
+
+    #[test]
+    fn worker_detours_around_a_panel_and_returns_home() -> Result<()> {
+        let mut machine = center("cnc", 0.);
+        machine["machine"]["setup"] = json!({"seconds":0.25, "role":"operator"});
+        let mut op = personnel("op", "operator", "operator");
+        op["position"] = json!([0.,0.,-4.]);
+        let mut sim = Simulation::new(project(vec![
+            machine, op,
+            json!({"id":"wall","name":"Wall","kind":"barrier",
+                "position":[0.,0.9,-2.5],"size":[2.,1.8,0.04]}),
+        ]))?;
+        sim.tick = u64::from(HZ);
+        sim.command("cnc.start", Value::Bool(true))?;
+        let mut crossed = 0;
+        let mut previous = -4.;
+        for _ in 0..1000 {
+            sim.step();
+            let x = number(&sim.tags, "op", "offset_x");
+            let z = number(&sim.tags, "op", "offset_z") - 4.;
+            assert!(x.abs() > 1.32 || (z + 2.5).abs() > 0.34);
+            if (previous < -2.5) != (z < -2.5) {
+                crossed += 1;
+            }
+            previous = z;
+        }
+        assert_eq!(crossed, 2);
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 100.);
+        assert_eq!(number(&sim.tags, "op", "offset_z"), 0.);
+        Ok(())
+    }
+
+    #[test]
+    fn automatic_setup_runs_once_without_staff_and_resumes_after_stop() -> Result<()> {
+        let mut machine = center("cnc", 0.);
+        machine["machine"]["setup"] = json!({"seconds":0.25});
+        let mut sim = Simulation::new(project(vec![machine]))?;
+        sim.start_observations();
+        sim.command("cnc.start", Value::Bool(true))?;
+        advance(&mut sim, 15);
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 50.);
+        sim.command("cnc.start", Value::Bool(false))?;
+        sim.command("cnc.stop", Value::Bool(true))?;
+        advance(&mut sim, 10);
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 50.);
+        sim.command("cnc.stop", Value::Bool(false))?;
+        sim.command("cnc.start", Value::Bool(true))?;
+        advance(&mut sim, 60);
+        let samples = sim.finish_observations();
+        assert_eq!(samples.len(), 1);
+        assert!(samples[0].setup);
+        assert_eq!(samples[0].end_tick, Some(40));
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 100.);
+        Ok(())
+    }
+
+    #[test]
+    fn manual_setup_keeps_progress_and_releases_technician_at_shift_end() -> Result<()> {
+        let mut a = center("a", 0.);
+        let mut b = center("b", 3.);
+        for machine in [&mut a, &mut b] {
+            machine["machine"]["setup"] = json!({"seconds":0.25, "role":"technician"});
+        }
+        let mut tech = personnel("tech", "technician", "tech");
+        tech["position"] = json!([0., 0., -0.95]);
+        let mut other = personnel("other", "technician", "tech");
+        other["staff"]["area"] = json!("other");
+        let mut sim = Simulation::new(project(vec![a, b, tech, other]))?;
+        sim.tick = (2 * 3600 + 1) * u64::from(HZ) - 15;
+        sim.start_observations();
+        sim.command("a.start", Value::Bool(true))?;
+        sim.command("b.start", Value::Bool(true))?;
+        advance(&mut sim, 15);
+        assert_eq!(number(&sim.tags, "a", "setup_progress"), 50.);
+        assert!(flag(&sim.tags, "b", "waiting_staff"));
+        assert!(!flag(&sim.tags, "other", "busy"));
+        advance(&mut sim, 30);
+        assert_eq!(number(&sim.tags, "a", "setup_progress"), 50.);
+        assert!(flag(&sim.tags, "a", "waiting_staff"));
+        assert!(!flag(&sim.tags, "tech", "busy"));
+        let samples = sim.finish_observations();
+        assert_eq!(samples.len(), 2);
+        assert!(samples.iter().all(|s| s.setup && s.end_tick.is_none()));
+        Ok(())
+    }
+
+    #[test]
+    fn manual_setup_waits_for_shift_and_walk_then_operator_repairs() -> Result<()> {
+        let mut machine = center("cnc", 0.);
+        machine["machine"]["setup"] = json!({"seconds":0.25,"role":"operator"});
+        machine["machine"]["repair_role"] = json!("operator");
+        let mut sim = Simulation::new(project(vec![
+            machine, blank("blank", 0.), personnel("op", "operator", "operator"),
+        ]))?;
+        sim.start_observations();
+        sim.command("cnc.start", Value::Bool(true))?;
+        advance(&mut sim, 120);
+        assert!(flag(&sim.tags, "cnc", "waiting_staff"));
+        assert_eq!(number(&sim.tags, "op", "offset_x"), 0.);
+        advance(&mut sim, 120);
+        assert!(flag(&sim.tags, "op", "walking"));
+        assert!(number(&sim.tags, "op", "offset_x") < 0.);
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 0.);
+        assert!(sim.parcels["blank"].owner.is_none());
+        // Walk around the intake and outlet before reaching the service point.
+        for _ in 0..350 {
+            sim.step();
+            if !flag(&sim.tags, "cnc", "setting_up") {
+                break;
+            }
+        }
+        assert_eq!(number(&sim.tags, "cnc", "setup_progress"), 100.);
+        let mut walked = false;
+        for _ in 0..550 {
+            sim.step();
+            if flag(&sim.tags, "cnc", "fault") && flag(&sim.tags, "op", "walking") {
+                walked = true;
+                assert_eq!(number(&sim.tags, "cnc", "repair_progress"), 0.);
+            }
+        }
+        assert!(walked);
+        assert_eq!(sim.tags["cnc.scrap_count"].value, Value::Int(1));
+        let samples = sim.finish_observations();
+        assert_eq!(samples.len(), 2);
+        assert!(samples[0].setup && !samples[1].setup);
+        assert!(samples[0].end_tick.unwrap() > 120 + 30);
+        assert!(samples[0].end_tick.unwrap() <= samples[1].start_tick);
+        Ok(())
+    }
+
+    #[test]
     fn supervised_cycle_fails_repairs_and_releases_scrap() -> Result<()> {
         let mut sim = Simulation::new(project(vec![
             center("cnc", 0.0),
@@ -1661,9 +2046,11 @@ mod tests {
         assert_eq!(number(&sim.tags, "cnc", "progress"), progress);
         assert_eq!(number(&sim.tags, "cnc", "repair_progress"), 0.0);
         sim.tick = 61 * u64::from(HZ);
-        for _ in 0..220 {
-            sim.step();
-        }
+        advance(&mut sim, 120);
+        assert!(flag(&sim.tags, "tech", "walking"));
+        assert!(flag(&sim.tags, "cnc", "waiting_staff"));
+        assert_eq!(number(&sim.tags, "cnc", "repair_progress"), 0.);
+        advance(&mut sim, 420);
         assert!(!flag(&sim.tags, "cnc", "fault"));
         assert_eq!(sim.tags["cnc.failure_count"].value, Value::Int(1));
         assert_eq!(sim.tags["cnc.scrap_count"].value, Value::Int(1));
@@ -1695,14 +2082,20 @@ mod tests {
         }
         assert!(flag(&sim.tags, "a", "fault") && flag(&sim.tags, "b", "fault"));
         sim.tick = 61 * u64::from(HZ);
-        sim.step();
+        for _ in 0..400 {
+            sim.step();
+            if flag(&sim.tags, "a", "repairing") || flag(&sim.tags, "b", "repairing") {
+                break;
+            }
+        }
         assert_ne!(
             flag(&sim.tags, "a", "repairing"),
             flag(&sim.tags, "b", "repairing")
         );
         assert!(flag(&sim.tags, "tech", "busy"));
-        for _ in 0..250 {
+        for _ in 0..550 {
             sim.step();
+            assert!(!flag(&sim.tags, "a", "repairing") || !flag(&sim.tags, "b", "repairing"));
         }
         assert_eq!(sim.tags["a.scrap_count"].value, Value::Int(1));
         assert_eq!(sim.tags["b.scrap_count"].value, Value::Int(1));
@@ -2033,6 +2426,36 @@ mod tests {
             );
             assert_eq!(trace.events.last().unwrap().tick, sim.tick);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn carried_load_waits_for_a_worker_in_its_path() -> Result<()> {
+        let mut op = personnel("op", "operator", "operator");
+        op["position"] = json!([1.15,0.,0.2]);
+        let mut sim = Simulation::new(project(vec![
+            op,
+            json!({"id":"arm","name":"Arm","position":[0.,0.,0.],"kind":"robot","robot":{
+                "speed":8.0,"repeat":false,"program":[{"op":"move","at":[0.2,0.12,0.2]},
+                {"op":"grab"},{"op":"move","at":[0.2,0.65,0.2]},
+                {"op":"move","at":[1.9,0.65,0.2]},{"op":"release"}]}}),
+            json!({"id":"box","name":"Box","position":[0.2,0.06,0.2],"kind":"crate",
+                "size":[0.25,0.12,0.34],"mass":1.25}),
+        ]))?;
+        sim.command("arm.start", Value::Bool(true))?;
+        let mut held = false;
+        let mut waited = false;
+        for _ in 0..160 {
+            sim.step();
+            held |= flag(&sim.tags, "arm", "holding");
+            waited |= flag(&sim.tags, "arm", "holding") && flag(&sim.tags, "arm", "waiting");
+            let item = &sim.parcels["box"];
+            let at = sim.world.body_pose(item.body).translation.vector;
+            let person = sim.cells.walkers["op"].position;
+            assert!((person.x - at.x).abs() >= 0.445 || (person.y - at.z).abs() >= 0.49);
+        }
+        assert!(held && waited);
+        assert!(flag(&sim.tags, "arm", "done"));
         Ok(())
     }
 

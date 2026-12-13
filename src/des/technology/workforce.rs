@@ -42,9 +42,21 @@ pub struct MachineWork {
     pub requires_operator: bool,
     pub setup: SetupMode,
     pub setup_ms: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub setup_samples_ms: Vec<u64>,
     pub setup_role: Role,
     pub initial_operation: String,
     pub maintenance_calendar: String,
+}
+impl MachineWork {
+    pub fn mean_setup_ms(&self) -> u64 {
+        let n = self.setup_samples_ms.len() as u128;
+        if n == 0 {
+            return self.setup_ms;
+        }
+        let total: u128 = self.setup_samples_ms.iter().copied().map(u128::from).sum();
+        ((total + n / 2) / n) as u64
+    }
 }
 impl Default for MachineWork {
     fn default() -> Self {
@@ -53,6 +65,7 @@ impl Default for MachineWork {
             requires_operator: false,
             setup: SetupMode::None,
             setup_ms: 60000,
+            setup_samples_ms: Vec::new(),
             setup_role: Role::Operator,
             initial_operation: String::new(),
             maintenance_calendar: String::new(),
@@ -195,6 +208,7 @@ pub fn validate(g: &Technology) -> Result<()> {
             ensure!(
                 matches!(n.kind, Kind::Machine | Kind::Assembly)
                     && !w.area.trim().is_empty()
+                    && w.setup_samples_ms.iter().all(|v| (1..=MAX_TIME).contains(v))
                     && (w.setup == SetupMode::None || (1..=MAX_TIME).contains(&w.setup_ms)),
                 "Проверьте условия работы станка {}",
                 n.name
@@ -225,6 +239,7 @@ struct Center {
     repair: u64,
     life: u64,
     rng: ChaCha8Rng,
+    setup_rng: ChaCha8Rng,
     activity: Option<Phase>,
     state: &'static str,
     requested: u64,
@@ -302,6 +317,7 @@ impl<'a> Shop<'a> {
                         repair: 0,
                         life: u64::MAX,
                         rng: ChaCha8Rng::seed_from_u64(hash),
+                        setup_rng: ChaCha8Rng::seed_from_u64(hash ^ 0x5e7a_910b),
                         activity: None,
                         state: "",
                         requested: 0,
@@ -321,10 +337,8 @@ impl<'a> Shop<'a> {
             staffing: None,
         })
     }
-    pub fn setup_time(&self, id: &str, op: &str) -> u64 {
-        let Some(c) = self.centers.get(id) else {
-            return 0;
-        };
+    fn changeover(&self, id: &str, op: &str) -> Option<&'a MachineWork> {
+        let c = self.centers.get(id)?;
         let current = c
             .job
             .as_ref()
@@ -335,7 +349,11 @@ impl<'a> Shop<'a> {
             .find(|n| n.id == id)
             .and_then(|n| n.work.as_ref())
             .filter(|w| w.setup != SetupMode::None && current != op)
-            .map_or(0, |w| w.setup_ms)
+    }
+
+    // Planning must never consume random draws.
+    pub fn setup_time(&self, id: &str, op: &str) -> u64 {
+        self.changeover(id, op).map_or(0, MachineWork::mean_setup_ms)
     }
     pub fn worked(&self, id: &str) -> u64 {
         self.centers.get(id).map_or(0, |c| c.worked)
@@ -353,8 +371,16 @@ impl<'a> Shop<'a> {
         route: String,
     ) {
         self.idle_from = None;
-        let setup = self.setup_time(id, &operation);
+        let work = self.changeover(id, &operation);
         let c = self.centers.get_mut(id).unwrap();
+        let setup = work.map_or(0, |w| {
+            let values = &w.setup_samples_ms;
+            if values.is_empty() {
+                w.setup_ms
+            } else {
+                values[c.setup_rng.gen_range(0..values.len() as u64) as usize]
+            }
+        });
         c.requested = self.now;
         c.worked = 0;
         c.job = Some(Job {

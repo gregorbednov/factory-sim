@@ -3,7 +3,7 @@ use super::*;
 use crate::project::stand_robot::{ArmState, StandRobot};
 
 #[derive(Default)]
-pub(super) struct Bodies(BTreeMap<String, Vec<(String, BodyId)>>);
+pub(super) struct Bodies(BTreeMap<String, Vec<(String, BodyId, SharedShape)>>);
 
 fn world_poses(robot: &StandRobot, state: &ArmState) -> BTreeMap<String, Isometry<f32>> {
     let (links, _) = robot
@@ -31,6 +31,10 @@ fn world_poses(robot: &StandRobot, state: &ArmState) -> BTreeMap<String, Isometr
 }
 
 impl Bodies {
+    pub(super) fn obstacles(&self) -> impl Iterator<Item = (BodyId, &dyn Shape)> {
+        self.0.values().flatten().map(|(_, body, shape)| (*body, shape.as_ref()))
+    }
+
     pub fn install(
         &mut self,
         world: &mut dyn ScenePhysics,
@@ -47,14 +51,14 @@ impl Bodies {
             .filter_map(|(link, mesh)| {
                 let pose = *poses.get(link)?;
                 let shape = mesh.collision_shape()?;
-                Some((link.clone(), world.kinematic_shape(pose, shape)))
+                Some((link.clone(), world.kinematic_shape(pose, shape.clone()), shape))
             })
             .collect();
         self.0.insert(id.into(), bodies);
     }
     pub fn remove(&mut self, world: &mut dyn ScenePhysics, id: &str) {
         if let Some(bodies) = self.0.remove(id) {
-            for (_, body) in bodies {
+            for (_, body, _) in bodies {
                 world.remove_body(body);
             }
         }
@@ -68,7 +72,7 @@ impl Bodies {
         teleport: bool,
     ) {
         let poses = world_poses(robot, state);
-        for (link, body) in &self.0[id] {
+        for (link, body, _) in &self.0[id] {
             let target = poses[link];
             if teleport {
                 world.set_pose(*body, target);
@@ -116,6 +120,7 @@ impl Simulation {
             self.project.robots.remove(&id);
             self.robots.remove(&id);
         }
+        self.cells.refresh_navigation(&self.project);
         Ok(())
     }
 }

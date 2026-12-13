@@ -68,6 +68,7 @@ impl Config {
             selection: None,
             clipboard: None,
             camera: viewport::Camera::default(),
+            show_zones: true,
             process: process_ui::View::default(),
             object_drag: None,
             dirty: false,

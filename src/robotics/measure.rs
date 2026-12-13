@@ -77,6 +77,7 @@ pub(super) fn samples(program: &Program, changes: &[Change]) -> Vec<des::Sample>
             if edge.tag == op.start_signal && open.is_none() {
                 open = Some(samples.len());
                 samples.push(des::Sample {
+                    setup: false,
                     node: op.node.clone(),
                     instance: op.workpiece.clone(),
                     product: op.product.clone(),

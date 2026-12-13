@@ -1,4 +1,6 @@
 mod cell;
+#[cfg(any(feature = "studio", feature = "web"))]
+pub(crate) use cell::{preview_robot_access, ZoneMap};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backend;
 mod feed;
@@ -104,6 +106,9 @@ pub struct ParcelPose {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Snapshot {
+    /// Non-collaborative robots with work zones accessible to staff.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub robot_access: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub robots: BTreeMap<String, crate::project::stand_robot::ArmState>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -214,6 +219,7 @@ pub struct Simulation {
     recipes: BTreeMap<String, RecipeRuntime>,
     random_feeds: BTreeMap<String, feed::RandomFeed>,
     cells: cell::Cells,
+    traffic: cell::Traffic,
     heated_tanks: BTreeMap<String, thermal::Tank>,
     water: fluid::Network,
     media: media::Media,
@@ -358,6 +364,7 @@ impl Simulation {
             recipes: BTreeMap::new(),
             random_feeds: BTreeMap::new(),
             cells: cell::Cells::default(),
+            traffic: Default::default(),
             heated_tanks: BTreeMap::new(),
             cell_parts: cell_parts.into(),
             serial: 0,
@@ -375,6 +382,7 @@ impl Simulation {
         for part in simulation.project.parts.clone() {
             simulation.insert_part(&part);
         }
+        simulation.cells.refresh_navigation(&simulation.project);
         simulation.refresh_water_sensors();
         if !simulation.random_feeds.is_empty() {
             simulation.world.refresh_queries();
@@ -957,6 +965,10 @@ impl Simulation {
                         });
                         if *timer <= 0.0
                             && !occupied
+                            && self.traffic.clear_at(
+                                &pose(part.position, part.yaw),
+                                &Cuboid::new(Vector::from(effective_size) * 0.5),
+                            )
                             && self.parcels.len() + to_spawn.len() < MAX_PARCELS
                         {
                             *timer = interval;
@@ -999,6 +1011,7 @@ impl Simulation {
             }
         }
         self.world.step();
+        self.traffic.check_dynamic_loads(self.world.as_mut(), &self.parcels);
         self.tick += 1;
         if !self.cell_parts.is_empty() {
             self.cell_sensors();
@@ -1532,6 +1545,7 @@ impl Simulation {
             state.value = fault.apply(&state.tag, state.value, self.tick);
         }
         Snapshot {
+            robot_access: self.cells.robot_access.clone(),
             robots: self.robots.clone(),
             project: self.project.name.clone(),
             running: self.running,

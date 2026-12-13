@@ -1748,6 +1748,8 @@ impl Project {
                         "fault",
                         "input_error",
                         "repairing",
+                        "setting_up",
+                        "waiting_staff",
                         "waiting_operator",
                         "waiting_unload",
                         "blocked",
@@ -1755,6 +1757,8 @@ impl Project {
                     ] {
                         role(name, name, Sensor, Bool(false), None);
                     }
+                    role("path_blocked", "No route to machine", Sensor, Bool(false), None);
+                    role("setup_progress", "Setup progress (%)", Sensor, Float(0.0), Some([0.0, 100.0]));
                     for name in ["good_count", "scrap_count", "failure_count"] {
                         role(name, name, Sensor, Int(0), None);
                     }
@@ -1823,6 +1827,10 @@ impl Project {
                     }
                 }
                 PartKind::Staff { .. } => {
+                    role("walking", "Walking", Sensor, Bool(false), None);
+                    for name in ["offset_x", "offset_z", "turn_deg"] {
+                        role(name, name, Sensor, Float(0.0), None);
+                    }
                     role("on_duty", "On duty", Sensor, Bool(false), None);
                     role("busy", "Busy", Sensor, Bool(false), None);
                 }
@@ -2565,6 +2573,13 @@ impl Project {
                     }
                     production::ticks(machine.seconds)
                         .with_context(|| format!("machining time for {}", part.id))?;
+                    if let Some(setup) = &machine.setup {
+                        production::ticks(setup.seconds)?;
+                        if let Some(max) = setup.max_seconds {
+                            production::ticks(max)?;
+                            ensure!(max >= setup.seconds, "reversed setup range at {}", part.id);
+                        }
+                    }
                     production::ticks(machine.repair_seconds)
                         .with_context(|| format!("repair time for {}", part.id))?;
                     if let Some(assembly) = &machine.assembly {

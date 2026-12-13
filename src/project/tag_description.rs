@@ -349,12 +349,12 @@ pub(super) fn describe(kind: Option<&PartKind>, role: &str) -> TagDescription {
             "Фиксирует аварийную остановку станка.",
         ),
         (Some(Staff { .. }), "busy") => (
-            "The operator is supervising active equipment or the technician is repairing a machine.",
-            "Оператор обслуживает работающее оборудование или наладчик ремонтирует станок.",
+            "The worker is supervising equipment or assigned to setup or repair.",
+            "Сотрудник контролирует обработку или назначен на переналадку либо ремонт.",
         ),
         (_, "busy") => (
-            "The station is processing a part or assembling components.",
-            "Станция обрабатывает деталь или собирает компоненты.",
+            "The station is setting up, processing a part or assembling components.",
+            "Станция проходит переналадку, обрабатывает деталь или собирает компоненты.",
         ),
         (_, "fault") => (
             "The station has a fault that requires repair.",
@@ -364,9 +364,37 @@ pub(super) fn describe(kind: Option<&PartKind>, role: &str) -> TagDescription {
             "The input contains an item that the station cannot currently accept.",
             "На входе станции находится изделие, которое она не может принять.",
         ),
+        (Some(Staff { .. }), "walking") => (
+            "The worker is walking to a station or returning.",
+            "Сотрудник идёт к станку или возвращается.",
+        ),
+        (Some(Staff { .. }), "turn_deg") => (
+            "Worker rotation relative to the initial direction, degrees.",
+            "Поворот сотрудника относительно начального направления, градусы.",
+        ),
+        (Some(Staff { .. }), "offset_x" | "offset_z") => (
+            "Displacement from the initial staff position along the indicated axis, m.",
+            "Смещение сотрудника от начального положения по указанной оси, м.",
+        ),
+        (_, "setting_up") => (
+            "Setup is pending or in progress.",
+            "Станок ожидает переналадки или проходит её.",
+        ),
+        (_, "setup_progress") => (
+            "Percentage of setup work completed.",
+            "Доля выполненной переналадки, %.",
+        ),
+        (_, "path_blocked") => (
+            "No eligible worker on shift can reach the service point.",
+            "Дежурные сотрудники нужной квалификации не могут подойти к точке обслуживания.",
+        ),
+        (_, "waiting_staff") => (
+            "Waiting for a worker to arrive for setup or repair.",
+            "Ожидание сотрудника для переналадки или ремонта.",
+        ),
         (_, "repairing") => (
-            "A technician is actively repairing the station.",
-            "Наладчик в данный момент ремонтирует станцию.",
+            "A worker is repairing the station.",
+            "Сотрудник ремонтирует станцию.",
         ),
         (_, "waiting_operator") => (
             "The station is waiting for an on-duty operator assigned to its area.",

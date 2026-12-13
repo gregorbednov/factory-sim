@@ -142,9 +142,60 @@ fn zero_duration_scrap_and_bad_formula_are_well_defined() -> Result<()> {
 }
 
 #[test]
+fn setup_samples_are_separate_from_processing_and_replay_by_seed() -> Result<()> {
+    let mut plan = routed_cut(false)?;
+    plan.technology.as_mut().unwrap().nodes[1].equipment = Some("machine".into());
+    let observations = ObservationFile::parse(&serde_json::json!({
+        "version": VERSION, "scene":"shop", "engine_version":"test", "scene_sha256":"a".repeat(64),
+        "ticks_per_second": 100, "horizon_ticks": 100,
+        "replications": [
+            {"seed":"1", "samples":[
+                {"setup":true,"node":"machine","instance":"machine","product":"part","start_tick":2,"end_tick":5},
+                {"node":"machine","instance":"item","product":"part","start_tick":5,"end_tick":10,"scrap":false}
+            ]},
+            {"seed":"2", "samples":[
+                {"setup":true,"node":"machine","instance":"machine","product":"part","start_tick":0,"end_tick":9}
+            ]},
+            {"seed":"3", "samples":[
+                {"setup":true,"node":"machine","instance":"machine","product":"part","start_tick":0}
+            ]}
+        ]
+    }).to_string())?;
+    let review = measurement_review::review(&plan, &observations);
+    assert_eq!(review.machines.len(), 2);
+    let setup = review.machines.iter().find(|m| m.setup).unwrap();
+    assert_eq!((setup.completed, setup.unfinished, setup.mean_ms), (2, 1, 60.));
+    let choices: Vec<_> = review.machines.iter().map(|m| {
+        let target = &review.targets[m.suggested.unwrap()];
+        measurement_review::Choice {
+            physical: m.physical.clone(),
+            node: target.node.clone(),
+            operation: target.operation.clone(),
+            mode: SampleMode::Sample,
+        }
+    }).collect();
+    let mut updated = measurement_review::apply(&plan, &observations, &choices, None)?;
+    let mut delays = std::collections::BTreeSet::new();
+    for seed in 1..=20 {
+        updated.seed = seed;
+        let summary = run(&updated)?.summary;
+        let delay = summary.nodes["node-2"].setup_ms;
+        assert_eq!(summary.end_ms, 50 + delay);
+        assert_eq!(run(&updated)?.summary.end_ms, summary.end_ms);
+        delays.insert(delay);
+    }
+    assert_eq!(delays, [30, 90].into_iter().collect());
+    let work = updated.technology.as_mut().unwrap().nodes[1].work.as_mut().unwrap();
+    work.setup_samples_ms.push(0);
+    assert!(updated.validate().is_err());
+    Ok(())
+}
+
+#[test]
 fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
     let scenario = example();
     let sample = |end_tick| Sample {
+        setup: false,
         node: "machine".into(),
         instance: "instance".into(),
         product: "part".into(),

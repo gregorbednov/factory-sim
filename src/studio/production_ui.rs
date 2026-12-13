@@ -9,7 +9,7 @@ use crate::{
     product::{BOXES, Product},
     production::{
         AssemblyMode, BomLine, CountRow, Emission, MAX_ASSEMBLY_COMPONENTS, Machine, Probability,
-        ProbabilityRow, Production, Robot, RobotStep, Staff,
+        ProbabilityRow, Production, Robot, RobotStep, Staff, StaffRole, MachineSetup,
     },
 };
 
@@ -274,6 +274,14 @@ fn duration(ui: &mut Ui, language: Language, name: &str, seconds: &mut f64) -> b
     .inner
 }
 
+fn service_role(ui: &mut Ui, language: Language, role: &mut StaffRole) -> bool {
+    ui.horizontal(|ui| {
+        let op = ui.selectable_value(role, StaffRole::Operator, language.text("Operator"));
+        let tech = ui.selectable_value(role, StaffRole::Technician, language.text("Technician"));
+        op.changed() || tech.changed()
+    }).inner
+}
+
 pub fn machine(
     ui: &mut Ui,
     language: Language,
@@ -380,7 +388,37 @@ pub fn machine(
         Some("Same as good output"),
     );
     changed |= duration(ui, language, "Cycle", &mut machine.seconds);
+    ui.separator();
+    let mut enabled = machine.setup.is_some();
+    if ui.checkbox(&mut enabled, language.text("Setup before first cycle")).changed() {
+        machine.setup = enabled.then_some(MachineSetup { seconds: 60., max_seconds: None, role: None });
+        changed = true;
+    }
+    if let Some(setup) = &mut machine.setup {
+        changed |= duration(ui, language, "Setup time", &mut setup.seconds);
+        let mut variable = setup.max_seconds.is_some();
+        if ui.checkbox(&mut variable, language.text("Uniform setup time")).changed() {
+            setup.max_seconds = variable.then_some(setup.seconds);
+            changed = true;
+        }
+        if let Some(max) = &mut setup.max_seconds {
+            changed |= duration(ui, language, "Maximum setup time", max);
+            *max = max.max(setup.seconds);
+        }
+        let mut manual = setup.role.is_some();
+        if ui.checkbox(&mut manual, language.text("Person required")).changed() {
+            setup.role = manual.then_some(StaffRole::Operator);
+            changed = true;
+        }
+        if let Some(role) = &mut setup.role {
+            changed |= ui.push_id("setup_role", |ui| service_role(ui, language, role)).inner;
+        } else {
+            ui.small(language.text("Automatic setup"));
+        }
+    }
+    ui.separator();
     changed |= duration(ui, language, "Repair", &mut machine.repair_seconds);
+    changed |= service_role(ui, language, &mut machine.repair_role);
     for (label, value) in [
         ("Scrap", &mut machine.scrap_percent),
         ("Failure per cycle", &mut machine.failure_percent),
@@ -484,6 +522,9 @@ pub fn robot(ui: &mut Ui, language: Language, robot: &mut Robot, unload: bool) -
         0.01..=10.0,
         0.05,
     );
+    changed |= ui
+        .checkbox(&mut robot.collaborative, language.text("Collaborative robot"))
+        .changed();
     if unload {
         return changed;
     }

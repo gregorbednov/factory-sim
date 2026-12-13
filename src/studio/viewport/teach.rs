@@ -127,6 +127,7 @@ impl Teach {
                 (
                     key,
                     StandRobot {
+                        collaborative: false,
                         arm,
                         base: base.to_array(),
                         table: None,
@@ -198,6 +199,15 @@ impl Teach {
         let l = |en, ru| if lang == Language::Russian { ru } else { en };
         self.sync(id, s);
         ui.heading(&r.arm.name);
+        let mut collaborative = r.collaborative;
+        if ui.add_enabled(
+            !s.running,
+            egui::Checkbox::new(&mut collaborative, lang.text("Collaborative robot")),
+        ).changed() {
+            let mut edited = r.clone();
+            edited.collaborative = collaborative;
+            return Some(edited);
+        }
         ui.label(format!("{} · {}", l("Tool", "Инструмент"), r.arm.tip));
         let next = s.robots.get(id).map_or(0, |s| s.next);
         ui.label(format!(

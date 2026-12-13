@@ -66,7 +66,38 @@ pub(super) fn machine(ui: &mut Ui, n: &mut Node, graph: &des::technology::Techno
             }
         });
         if w.setup != SetupMode::None {
-            minutes(ui, "Длительность", &mut w.setup_ms);
+            let mut empirical = !w.setup_samples_ms.is_empty();
+            if ui.checkbox(&mut empirical, "Эмпирическое распределение").changed() {
+                if empirical {
+                    w.setup_samples_ms.push(w.setup_ms);
+                } else {
+                    w.setup_ms = w.mean_setup_ms();
+                    w.setup_samples_ms.clear();
+                }
+            }
+            if empirical {
+                ui.label(format!("Значений {} · среднее {} мс", w.setup_samples_ms.len(), w.mean_setup_ms()));
+                let mut remove = None;
+                let count = w.setup_samples_ms.len();
+                egui::ScrollArea::vertical().max_height(120.).show_rows(ui, 24., count, |ui, rows| {
+                    for i in rows {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(&mut w.setup_samples_ms[i]).range(1..=des::MAX_TIME).suffix(" мс"));
+                            if count > 1 && ui.small_button("−").clicked() {
+                                remove = Some(i);
+                            }
+                        });
+                    }
+                });
+                if let Some(i) = remove {
+                    w.setup_samples_ms.remove(i);
+                }
+                if ui.button("Добавить значение").clicked() {
+                    w.setup_samples_ms.push(w.setup_ms);
+                }
+            } else {
+                minutes(ui, "Длительность", &mut w.setup_ms);
+            }
             if let Some(sys) = &graph.system {
                 let choices = sys
                     .assignments
