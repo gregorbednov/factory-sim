@@ -113,7 +113,7 @@ fn legacy_overhang_survives_table_move_and_roundtrip() -> Result<()> {
         .place(&mut project, "table".into(), [0., 0., 0.], 0.)?;
     let PartKind::Equipment { size, .. } = project.parts[0].kind else { unreachable!() };
     let robot = StandRobot { arm: arm()?, base: [size[0]/2., size[1], 0.],
-        yaw: 0., table: Some("table".into()), points: vec![] };
+        yaw: 0., collaborative: false, table: Some("table".into()), points: vec![] };
     assert!(robot.validate(&project).is_ok());
     assert!(robot.validate_mount(&project).is_err());
     project.robots.insert("robot-1".into(), robot.clone());

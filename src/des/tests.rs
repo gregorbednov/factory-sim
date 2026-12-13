@@ -164,7 +164,7 @@ fn setup_samples_are_separate_from_processing_and_replay_by_seed() -> Result<()>
     let review = measurement_review::review(&plan, &observations);
     assert_eq!(review.machines.len(), 2);
     let setup = review.machines.iter().find(|m| m.setup).unwrap();
-    assert_eq!((setup.completed, setup.unfinished, setup.mean_ms), (2, 1, 60.));
+    assert_eq!((setup.completed, setup.unfinished, setup.mean_ms), (2, 1, Some(60.)));
     let choices: Vec<_> = review.machines.iter().map(|m| {
         let target = &review.targets[m.suggested.unwrap()];
         measurement_review::Choice {

@@ -459,6 +459,7 @@ impl Demo {
                                         format!("{value:.6}")
                                     }
                                     Value::Float(value) => format!("{value:.3}"),
+                                    Value::Extended(value) => value.to_string(),
                                 };
                                 ui.monospace(text).on_hover_text(&tag.id);
                             }

@@ -142,11 +142,16 @@ enum Completion {
 
 #[derive(Clone, Default)]
 struct Progress {
+    execution: experiment::Execution,
     done: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
 }
 
 impl experiment::RunControl for Progress {
+    fn execution(&self) -> experiment::Execution {
+        self.execution
+    }
+
     fn progress(&self, completed: usize) {
         self.done.store(completed, Ordering::Relaxed);
     }
@@ -1062,6 +1067,7 @@ impl ModelWorkspace {
         paused: bool,
         frame: &eframe::Frame,
         on_stand: bool,
+        workers: Option<std::num::NonZeroUsize>,
     ) -> SceneChange {
         self.poll(language);
         if let Some(pending) = &self.pending {
@@ -1158,7 +1164,7 @@ impl ModelWorkspace {
                         View::Experiment | View::Apply if on_stand => {
                             ui.heading(language.text("Testbed experiment"));
                             recorded = self.experiment_library(ui, language, project, frame, enabled);
-                            self.experiment_ui(ui, language, project, enabled);
+                            self.experiment_ui(ui, language, project, enabled, workers);
                             self.latest_files(ui, language, frame);
                             if self.capture == Capture::Durations {
                                 self.measurements.stand_summary(ui, &self.scenario, language);
@@ -1845,7 +1851,14 @@ impl ModelWorkspace {
         });
     }
 
-    fn experiment_ui(&mut self, ui: &mut Ui, language: Language, project: &Project, enabled: bool) {
+    fn experiment_ui(
+        &mut self,
+        ui: &mut Ui,
+        language: Language,
+        project: &Project,
+        enabled: bool,
+        workers: Option<std::num::NonZeroUsize>,
+    ) {
         if self.scene_source != SceneSource::Current || self.capture != Capture::Durations {
             self.experiment_target = None;
         }
@@ -2146,7 +2159,8 @@ impl ModelWorkspace {
             .flatten();
         let saved = self.experiment_record.clone().filter(|_| self.replay_saved);
         let (late, ticks) = (self.late_script && late_available, self.ticks);
-        self.start(ui.ctx(), Some(total), move |progress| {
+        self.start(ui.ctx(), Some(total), move |mut progress| {
+            progress.execution.workers = workers;
             let scene = if let Some(s) = saved.as_ref().and_then(|r| r.scene.as_ref()) {
                 serde_json::to_string(s)?
             } else {
@@ -3024,7 +3038,7 @@ mod commissioning_ui_tests {
                     )),
                     ..Default::default()
                 },
-                |ui| ws.experiment_ui(ui, Language::English, &project, true),
+                |ui| ws.experiment_ui(ui, Language::English, &project, true, None),
             );
             output.textures_delta.clear();
             output

@@ -55,6 +55,7 @@ wasmi = { version = "=2.0.5", default-features = false, features = ["stable", "s
 percent-encoding = "2"
 base64 = "0.22"
 libloading = { version = "0.8", optional = true }
+rayon = "1.12"
 ureq = { version = "2.12", default-features = false, features = ["tls", "proxy-from-env"], optional = true }
 open = { version = "5", features = ["shellexecute-on-windows"], optional = true }
 rfd = { version = "0.18", optional = true }

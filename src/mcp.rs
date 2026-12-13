@@ -133,6 +133,8 @@ struct PhysicalInput {
     /// One seed per offline replication. Omit for the scene seed.
     #[serde(default)]
     seeds: Vec<u64>,
+    #[serde(flatten)]
+    execution: experiment::Execution,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -365,7 +367,7 @@ impl Server {
     async fn physical_observe(&self, Parameters(args): Parameters<PhysicalInput>) -> Reply {
         let (scene, script) = self.physical_inputs(&args)?;
         offline(move || {
-            experiment::observe(&scene, script.as_deref(), args.ticks, &args.seeds, |_| {})
+            experiment::observe(&scene, script.as_deref(), args.ticks, &args.seeds, args.execution)
         })
         .await
     }
@@ -381,7 +383,7 @@ impl Server {
                 script.as_deref(),
                 args.ticks,
                 &args.seeds,
-                |_| {},
+                args.execution,
             )?;
             Ok(json!({ "events_csv": report.events_csv()?, "report": report }))
         })
@@ -404,7 +406,7 @@ impl Server {
                 script.as_deref(),
                 args.input.ticks,
                 &args.input.seeds,
-                |_| {},
+                args.input.execution,
             )
         })
         .await

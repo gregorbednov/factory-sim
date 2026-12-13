@@ -281,13 +281,14 @@ pub fn observe(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
 ) -> Result<()> {
     let scene = factory::read(project, Kind::Project)?;
     let script = script
         .map(|p| factory::read(p, Kind::Commands))
         .transpose()?;
-    let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, execution)?;
     write_document(output, Kind::Observations, &observations)?;
     let (completed, unfinished) = observations.counts(None);
     println!(
@@ -302,6 +303,7 @@ pub fn trace_transfers(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
     events: Option<&Path>,
 ) -> Result<()> {
@@ -309,7 +311,7 @@ pub fn trace_transfers(
     let script = script
         .map(|p| factory::read(p, Kind::Commands))
         .transpose()?;
-    let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, execution)?;
     anyhow::ensure!(
         events != Some(output),
         "transfer report and event log need different output paths"
@@ -337,6 +339,7 @@ pub fn replay_assignment(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
 ) -> Result<()> {
     let assignment = exchange::Assignment::parse(&factory::read(assignment, Kind::Assignment)?)?;
@@ -345,7 +348,7 @@ pub fn replay_assignment(
         .map(|p| factory::read(p, Kind::Commands))
         .transpose()?;
     let result =
-        experiment::replay_assignment(assignment, &scene, script.as_deref(), ticks, seeds, |_| {})?;
+        experiment::replay_assignment(assignment, &scene, script.as_deref(), ticks, seeds, execution)?;
     write_document(output, Kind::Feedback, &result)?;
     for (index, run) in result.replications.iter().enumerate() {
         println!(
