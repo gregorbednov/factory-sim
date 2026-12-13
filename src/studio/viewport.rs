@@ -2691,6 +2691,10 @@ pub fn draw(
             access.join(", ")
         ));
     }
+    if !preview && !snapshot.guard_blocked.is_empty() {
+        alerts.push(format!("{} — {}", language.text("Robot motion blocked by guard"),
+            snapshot.guard_blocked.iter().cloned().collect::<Vec<_>>().join(", ")));
+    }
     if !preview {
         let blocked: Vec<_> = parts.iter()
             .filter(|p| matches!(p.kind, PartKind::Machine { .. }) && flag(snapshot, &p.id, "path_blocked"))

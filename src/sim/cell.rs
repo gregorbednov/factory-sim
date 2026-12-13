@@ -427,7 +427,7 @@ impl Simulation {
                     } else {
                         let device = cells.equipment.get_mut(&part.id).unwrap();
                         let before = device.position;
-                        self.move_equipment(part, *equipment, *size, device, &cells.walkers);
+                        self.move_equipment(part, *equipment, *size, device, &cells.walkers, &cells.robots);
                         door_moved |= *equipment == Equipment::SafetyDoor && before != device.position;
                     }
                 }
@@ -442,6 +442,9 @@ impl Simulation {
                 _ => {}
             }
         }
+        self.guards.clear();
+        self.guards.extend(parts.iter().filter_map(|p|
+            guards::Guard::from_part(p, || cells.equipment[&p.id].position)));
         if door_moved {
             cells.refresh_navigation(&self.project);
         }
@@ -530,6 +533,51 @@ impl Simulation {
         })
     }
 
+    fn door_hits_robot(
+        &self,
+        arms: &BTreeMap<String, Arm>,
+        base: Isometry<Real>,
+        size: [f32; 3],
+        previous: f32,
+        next_angle: f32,
+    ) -> bool {
+        let interval_clear = |a: f32, b: f32| {
+            let middle = (a + b) * 0.5;
+            let guard = guards::Guard {
+                pose: base * door_transform(size[0], middle),
+                shape: Cuboid::new(Vector::from(size) * 0.5),
+            };
+            let margin = (b - middle).to_radians().abs() * size[0].hypot(size[2] * 0.5) + 1e-6;
+            let mut clearance = f32::INFINITY;
+            for (body, shape) in self.robot_bodies.obstacles() {
+                clearance = clearance.min(guard.clearance(shape, &self.world.body_pose(body)));
+            }
+            for p in self.cell_parts.iter() {
+                if let PartKind::Robot { robot } = &p.kind {
+                    let at = arms[&p.id].at;
+                    let frame = pose(p.position, p.yaw);
+                    for (c, shape) in guards::gantry_boxes(robot, at, at) {
+                        let at = frame * Isometry::translation(c.x, c.y, c.z);
+                        clearance = clearance.min(guard.clearance(&shape, &at));
+                    }
+                }
+            }
+            (clearance, margin)
+        };
+        let mut pending = vec![(previous, next_angle, 0)];
+        while let Some((a, b, depth)) = pending.pop() {
+            let (distance, travel) = interval_clear(a, b);
+            if distance <= travel {
+                if distance <= 1e-6 || depth >= 10 {
+                    return true;
+                }
+                let mid = (a + b) * 0.5;
+                pending.extend([(a, mid, depth + 1), (mid, b, depth + 1)]);
+            }
+        }
+        false
+    }
+
     fn move_equipment(
         &mut self,
         part: &Part,
@@ -537,6 +585,7 @@ impl Simulation {
         size: [f32; 3],
         device: &mut Mechanism,
         walkers: &BTreeMap<String, Walker>,
+        arms: &BTreeMap<String, Arm>,
     ) {
         use Equipment::*;
         let id = &part.id;
@@ -617,7 +666,8 @@ impl Simulation {
             let leaf = Cuboid::new(Vector::from(size) * 0.5);
             let obstructed = next_angle != device.position
                 && (!self.free(&next_pose, &leaf, None)
-                    || navigation::door_hits_worker(next_pose, size, walkers));
+                    || navigation::door_hits_worker(next_pose, size, walkers)
+                    || self.door_hits_robot(arms, base, size, device.position, next_angle));
             if !obstructed {
                 device.position = next_angle;
             }
@@ -1251,8 +1301,14 @@ impl Simulation {
                             if let Some(next) =
                                 travel.next_pose(pose(arm.at, arm.angle), robot.speed)
                             {
-                                arm.at = next.translation.vector.into();
-                                moving = true;
+                                let target = next.translation.vector.into();
+                                if self.gantry_blocked(robot, base, arm.at, target) {
+                                    self.guard_blocked.insert(id.clone());
+                                    waiting = true;
+                                } else {
+                                    arm.at = target;
+                                    moving = true;
+                                }
                             } else {
                                 // Ownership changes at contact while the existing body stays in place.
                                 self.parcels.get_mut(&task.parcel).unwrap().owner =
@@ -1283,6 +1339,12 @@ impl Simulation {
                                 }
                             }
                             if let Some(pose) = &next {
+                                let tool = Point::from(pose.translation.vector + Vector::y() * task.grip_height);
+                                if self.gantry_blocked(robot, base, arm.at, base.inverse_transform_point(&tool).coords.into())
+                                    || self.payload_blocked(shape, current, *pose, 0.) {
+                                    self.guard_blocked.insert(id.clone());
+                                    waiting = true;
+                                }
                                 waiting |= !self.traffic.permits(self.world.as_ref(), item, pose);
                             }
                             if !waiting {
@@ -1344,7 +1406,10 @@ impl Simulation {
         let reset = flag(&self.tags, id, "reset");
         if reset && !arm.last_reset {
             // Keep the arm and payload where they were if releasing here is obstructed.
-            if self.arm_release(arm) {
+            if self.gantry_blocked(robot, base, arm.at, [0.; 3]) {
+                arm.running = false;
+                self.guard_blocked.insert(id.clone());
+            } else if self.arm_release(arm) {
                 *arm = Arm::default();
             }
         }
@@ -1428,6 +1493,21 @@ impl Simulation {
                     !waiting
                 }
             };
+            if moving {
+                let blocked = self.gantry_blocked(robot, base, previous.0, arm.at)
+                    || arm.holding.as_ref().is_some_and(|grip| {
+                        let item = &self.parcels[&grip.parcel];
+                        self.payload_blocked(self.world.shape(item.collider), self.world.body_pose(item.body),
+                            base * pose(arm.at, arm.angle) * grip.offset, grip.offset.translation.vector.norm())
+                    });
+                if blocked {
+                    self.guard_blocked.insert(id.clone());
+                    (arm.at, arm.angle) = previous;
+                    moving = false;
+                    waiting = true;
+                    advance = false;
+                }
+            }
             if moving && let Some(grip) = &arm.holding {
                 let next = base * pose(arm.at, arm.angle) * grip.offset;
                 if !self.traffic.permits(self.world.as_ref(), &self.parcels[&grip.parcel], &next) {
@@ -1544,7 +1624,7 @@ fn outside_work_zone(shape: &dyn Shape, frame: Isometry<Real>, at: Isometry<Real
         || bounds.maxs.z <= -MACHINE_HALF_WIDTH
 }
 
-fn door_transform(width: f32, angle: f32) -> Isometry<Real> {
+pub(super) fn door_transform(width: f32, angle: f32) -> Isometry<Real> {
     let half = width * 0.5;
     Isometry::translation(-half, 0.0, 0.0)
         * pose([0.0; 3], angle)
@@ -1798,6 +1878,90 @@ mod tests {
             panel("right", 1.9, -2., 2.2, 0.),
             panel("gate", 0., -2., 1.6, 0.),
         ]
+    }
+
+    #[test]
+    fn gantry_program_stops_before_a_thin_fence() -> Result<()> {
+        let robot = json!({"id":"xyz","name":"XYZ","kind":"robot","position":[0.,0.,0.],
+            "robot":{"collaborative":true,"speed":10.,"repeat":false,
+                "program":[{"op":"move","at":[2.,0.,0.]}]}});
+        let fence = json!({"id":"wall","name":"panel","kind":"equipment","equipment":"fence",
+            "size":[0.05,1.8,1.],"position":[1.,0.9,0.]});
+        for (parts, blocked) in [(vec![robot.clone(), fence], true), (vec![robot], false)] {
+            let mut sim = Simulation::new(project(parts))?;
+            sim.command("xyz.start", Value::Bool(true))?;
+            advance(&mut sim, 120);
+            assert_eq!(sim.snapshot().guard_blocked.contains("xyz"), blocked);
+            let x = sim.cells.robots["xyz"].at[0];
+            if blocked {
+                assert!(x > 0. && x < 0.975);
+            } else {
+                assert_eq!(x, 2.);
+            }
+            assert_eq!(sim.cells.robots["xyz"].done, !blocked);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn gate_can_open_to_release_a_waiting_gantry() -> Result<()> {
+        let robot = json!({"id":"xyz","name":"XYZ","kind":"robot","position":[0.,0.,0.],
+            "robot":{"speed":1.,"repeat":false,"program":[{"op":"move","at":[2.,0.,0.]}]}});
+        // The closed leaf spans Z across the tool path. It opens away from the approaching tool.
+        let door = json!({"id":"gate","name":"gate","kind":"equipment","equipment":"safety_door",
+            "position":[1.,0.45,0.],"size":[2.,0.9,0.05],"yaw":-90.});
+        let mut sim = Simulation::new(project(vec![robot, door]))?;
+        sim.command("xyz.start", Value::Bool(true))?;
+        advance(&mut sim, 240);
+        assert!(sim.snapshot().guard_blocked.contains("xyz"));
+        sim.command("gate.open", Value::Bool(true))?;
+        advance(&mut sim, 480);
+        assert!(sim.cells.robots["xyz"].done, "at {:?}, angle {:?}, blocked {:?}", sim.cells.robots["xyz"].at, sim.tags["gate.angle"].value, sim.guard_blocked);
+        Ok(())
+    }
+
+    #[test]
+    fn articulated_link_cannot_sweep_through_a_guard_between_clear_endpoints() -> Result<()> {
+        use crate::project::stand_robot::{Arm as Model, StandRobot};
+        let urdf = r#"<robot name="test"><link name="base"/><link name="tip"/>
+            <joint name="turn" type="revolute"><parent link="base"/><child link="tip"/>
+            <axis xyz="0 0 1"/><limit lower="-3.2" upper="3.2" velocity="1000" effort="1"/>
+            </joint></robot>"#;
+        let mesh = crate::product::Mesh {
+            positions: vec![[1., 0., 0.], [1.04, 0., 0.], [1., 0.04, 0.], [1., 0., 0.04]],
+            triangles: vec![[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]],
+            normals: None,
+        };
+        let arm = Arc::new(Model::new(
+            "test".into(),
+            urdf.into(),
+            "tip".into(),
+            vec![("tip".into(), Arc::new(mesh))],
+        ));
+        let fence = json!({"id":"wall","name":"panel","kind":"equipment","equipment":"fence",
+            "size":[0.05,1.,0.3],"position":[0.,0.,-1.]});
+        for (parts, blocked) in [(vec![fence], true), (vec![], false)] {
+            let mut scene = project(parts);
+            scene.robots.insert(
+                "arm".into(),
+                StandRobot {
+                    arm: arm.clone(),
+                    collaborative: true,
+                    base: [0.; 3],
+                    yaw: 0.,
+                    table: None,
+                    points: vec![vec![std::f64::consts::PI]],
+                },
+            );
+            let mut sim = Simulation::new(scene)?;
+            advance(&mut sim, 2);
+            assert_eq!(sim.snapshot().guard_blocked.contains("arm"), blocked);
+            assert_eq!(sim.robots["arm"].next, usize::from(!blocked));
+            if blocked {
+                assert_eq!(sim.robots["arm"].joints, [0.]);
+            }
+        }
+        Ok(())
     }
 
     #[test]

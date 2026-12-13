@@ -1577,6 +1577,7 @@ impl Language {
             "setting_up" => "Переналадка",
             "waiting_staff" => "Ожидание сотрудника",
             "Setup progress (%)" => "Ход переналадки (%)",
+            "Robot motion blocked by guard" => "Движение робота заблокировано ограждением",
             "Highlight access zones" => "Подсветка зон доступа",
             "Advisory only. Not a safety assessment." => "Справочно. Не является оценкой безопасности.",
             "Accessible" => "Есть проход",

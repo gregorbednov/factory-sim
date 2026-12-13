@@ -5,12 +5,12 @@ use crate::project::stand_robot::{ArmState, StandRobot};
 #[derive(Default)]
 pub(super) struct Bodies(BTreeMap<String, Vec<(String, BodyId, SharedShape)>>);
 
-fn world_poses(robot: &StandRobot, state: &ArmState) -> BTreeMap<String, Isometry<f32>> {
+fn world_poses(robot: &StandRobot, joints: &[f64]) -> BTreeMap<String, Isometry<f32>> {
     let (links, _) = robot
         .arm
         .kin()
         .expect("validated arm")
-        .poses(&state.joints)
+        .poses(joints)
         .expect("valid joint pose");
     let base = pose(robot.base, robot.yaw)
         * Isometry::rotation(Vector::x() * -std::f32::consts::FRAC_PI_2);
@@ -32,7 +32,10 @@ fn world_poses(robot: &StandRobot, state: &ArmState) -> BTreeMap<String, Isometr
 
 impl Bodies {
     pub(super) fn obstacles(&self) -> impl Iterator<Item = (BodyId, &dyn Shape)> {
-        self.0.values().flatten().map(|(_, body, shape)| (*body, shape.as_ref()))
+        self.0
+            .values()
+            .flatten()
+            .map(|(_, body, shape)| (*body, shape.as_ref()))
     }
 
     pub fn install(
@@ -43,15 +46,20 @@ impl Bodies {
         state: &ArmState,
     ) {
         self.remove(world, id);
-        let poses = world_poses(robot, state);
+        let poses = world_poses(robot, &state.joints);
         let bodies = robot
             .arm
-            .meshes
+            .kin()
+            .expect("validated arm")
+            .collision
             .iter()
-            .filter_map(|(link, mesh)| {
+            .filter_map(|(link, shape)| {
                 let pose = *poses.get(link)?;
-                let shape = mesh.collision_shape()?;
-                Some((link.clone(), world.kinematic_shape(pose, shape.clone()), shape))
+                Some((
+                    link.clone(),
+                    world.kinematic_shape(pose, shape.clone()),
+                    shape.clone(),
+                ))
             })
             .collect();
         self.0.insert(id.into(), bodies);
@@ -71,7 +79,7 @@ impl Bodies {
         state: &ArmState,
         teleport: bool,
     ) {
-        let poses = world_poses(robot, state);
+        let poses = world_poses(robot, &state.joints);
         for (link, body, _) in &self.0[id] {
             let target = poses[link];
             if teleport {
@@ -90,8 +98,12 @@ impl Simulation {
             robot.validate(&self.project)?;
             let old = self.project.robots.get(&id);
             // Preserve legacy projects and edits of their programs, but require a valid new mount.
-            if old.is_none_or(|r| r.base != robot.base || r.yaw != robot.yaw
-                || r.table != robot.table || !Arc::ptr_eq(&r.arm, &robot.arm)) {
+            if old.is_none_or(|r| {
+                r.base != robot.base
+                    || r.yaw != robot.yaw
+                    || r.table != robot.table
+                    || !Arc::ptr_eq(&r.arm, &robot.arm)
+            }) {
                 robot.validate_mount(&self.project)?;
             }
             if let Some(old) = old
@@ -128,4 +140,37 @@ impl Simulation {
         self.cells.refresh_navigation(&self.project);
         Ok(())
     }
+}
+
+// A link point moves at most the sum of the joint travels times
+// their lever arms (or the linear displacement for prismatic joints).
+// Bisect ambiguous intervals, retaining the last accepted pose if the
+// bound cannot certify clearance. This also covers intermediate rotations.
+pub(super) fn blocked(
+    robot: &StandRobot,
+    a: &[f64],
+    b: &[f64],
+    guards: &[guards::Guard],
+    depth: usize,
+) -> bool {
+    let mid: Vec<_> = a.iter().zip(b).map(|(x, y)| (x + y) * 0.5).collect();
+    let half_step = a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f64>() as f32 * 0.5;
+    let poses = world_poses(robot, &mid);
+    let reach = robot.arm.kin().expect("validated arm").reach;
+    let mut uncertain = false;
+    for (link, shape) in &robot.arm.kin().expect("validated arm").collision {
+        let sphere = shape.compute_local_bounding_sphere();
+        let travel = half_step * (reach + sphere.center.coords.norm() + sphere.radius).max(1.);
+        for guard in guards {
+            let distance = guard.clearance(shape.as_ref(), &poses[link]);
+            if distance <= 1e-6 {
+                return true;
+            }
+            uncertain |= distance <= travel + 1e-6;
+        }
+    }
+    uncertain
+        && (depth >= 10
+            || blocked(robot, a, &mid, guards, depth + 1)
+            || blocked(robot, &mid, b, guards, depth + 1))
 }

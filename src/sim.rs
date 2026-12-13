@@ -3,7 +3,17 @@ mod cell;
 pub(crate) use cell::{preview_robot_access, ZoneMap};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backend;
+#[cfg(feature = "studio")]
+pub(crate) fn teach_guard_blocked(project: &Project, snapshot: &Snapshot,
+    robot: &crate::project::stand_robot::StandRobot, from: &[f64], to: &[f64]) -> bool {
+    let guards: Vec<_> = project.parts.iter().filter_map(|p| guards::Guard::from_part(p, ||
+        snapshot.tags.get(&tag_id(&p.id, "angle")).and_then(|tag| {
+            if let Value::Float(value) = tag.physical_value() { Some(value) } else { None }
+        }).unwrap_or(0.))).collect();
+    !guards.is_empty() && stand_robots::blocked(robot, from, to, &guards, 0)
+}
 mod feed;
+mod guards;
 mod filling;
 mod fluid;
 mod media;
@@ -129,6 +139,8 @@ pub struct Snapshot {
     /// Non-collaborative robots with work zones accessible to staff.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub robot_access: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub guard_blocked: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub robots: BTreeMap<String, crate::project::stand_robot::ArmState>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -223,6 +235,8 @@ pub struct RouteObservation {
 
 pub struct Simulation {
     robot_bodies: stand_robots::Bodies,
+    guards: Vec<guards::Guard>,
+    guard_blocked: BTreeSet<String>,
     pub robots: BTreeMap<String, crate::project::stand_robot::ArmState>,
     pub route_observation: Option<RouteObservation>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -366,6 +380,8 @@ impl Simulation {
         cell_parts.sort_by(|a, b| a.id.cmp(&b.id));
         let mut simulation = Self {
             robot_bodies: Default::default(),
+            guards: Vec::new(),
+            guard_blocked: BTreeSet::new(),
             robots: project
                 .robots
                 .iter()
@@ -908,6 +924,7 @@ impl Simulation {
     }
 
     pub fn step(&mut self) {
+        self.guard_blocked.clear();
         self.refresh_actuator_overrides();
         if !self.cell_parts.is_empty() {
             self.cell_tick();
@@ -1091,7 +1108,14 @@ impl Simulation {
         for (id, robot) in &self.project.robots {
             let state = self.robots.get_mut(id).expect("robot state");
             if state.next < robot.points.len() {
-                robot.advance(state, 1. / HZ as f64);
+                let mut next = state.clone();
+                robot.advance(&mut next, 1. / HZ as f64);
+                if !self.guards.is_empty() && state.joints != next.joints &&
+                    stand_robots::blocked(robot, &state.joints, &next.joints, &self.guards, 0) {
+                    self.guard_blocked.insert(id.clone());
+                    continue;
+                }
+                *state = next;
                 self.robot_bodies
                     .move_to(&mut *self.world, id, robot, state, false);
             }
@@ -1633,6 +1657,7 @@ impl Simulation {
         }
         Snapshot {
             robot_access: self.cells.robot_access.clone(),
+            guard_blocked: self.guard_blocked.clone(),
             robots: self.robots.clone(),
             project: self.project.name.clone(),
             running: self.running,

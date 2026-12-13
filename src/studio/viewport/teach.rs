@@ -46,6 +46,7 @@ pub(in crate::studio) struct Teach {
     drag: Option<Drag>,
     row: Option<usize>,
     unreachable: bool,
+    guard_blocked: bool,
     last_tick: Option<u64>,
     pub(in crate::studio) change: Option<(String, StandRobot)>,
 }
@@ -252,7 +253,12 @@ impl Teach {
             "Потяните за ось или кольцо на стенде и запишите позу.",
         ));
         if self.unreachable {
-            ui.colored_label(COLORS[0], l("Target unreachable", "Цель недостижима"));
+            let reason = if self.guard_blocked {
+                lang.text("Robot motion blocked by guard")
+            } else {
+                l("Target unreachable", "Цель недостижима")
+            };
+            ui.colored_label(COLORS[0], reason);
         }
         for (i, q) in r.points.iter().enumerate() {
             if ui
@@ -446,11 +452,16 @@ impl Teach {
                             target,
                             self.mode == Mode::Rotate,
                         ) {
+                            Ok(q) if crate::sim::teach_guard_blocked(p, s, r,
+                                self.draft.as_deref().unwrap_or(&d.seed), &q) => {
+                                self.guard_blocked = true;
+                                self.unreachable = true;
+                            }
                             Ok(q) => {
                                 self.draft = Some(q);
                                 self.unreachable = false;
                             }
-                            Err(_) => self.unreachable = true,
+                            Err(_) => { self.guard_blocked = false; self.unreachable = true; }
                         }
                     }
                 }

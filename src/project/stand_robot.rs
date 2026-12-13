@@ -173,6 +173,7 @@ pub struct Arm {
 #[derive(Debug)]
 pub struct Kinematics {
     pub(crate) reach: f32,
+    pub(crate) collision: Vec<(String, parry3d::shape::SharedShape)>,
     chains: Mutex<Chains>,
     limits: Vec<(f64, f64, f64)>,
     // Collision vertices of the fixed assembly in URDF root coordinates.
@@ -357,6 +358,8 @@ impl Arm {
         }
         Ok(Kinematics {
             reach: reach as f32,
+            collision: self.meshes.iter().filter_map(|(link, mesh)|
+                mesh.collision_shape().map(|shape| (link.clone(), shape))).collect(),
             mounting,
             chains: Mutex::new(Chains { tree, arm: chain }),
             limits,
