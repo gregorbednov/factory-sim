@@ -1,0 +1,53 @@
+{
+  "Cases": {
+    "glycerol": {
+      "MassPercent": 35,
+      "ComparedStates": 25,
+      "AutonomousTraceBitwiseIdentical": true,
+      "PeakEnergyResidualKJ": 8.948397578478762e-14,
+      "ExchangerHeatKJ": 97.96443892665461,
+      "FinalFlowLitresPerSecond": 0.2100733,
+      "FinalCoolantTemperatureC": 19.363016,
+      "ConcentrationAndTemperatureLimitsVerified": true
+    },
+    "calcium_chloride": {
+      "MassPercent": 15,
+      "ComparedStates": 25,
+      "AutonomousTraceBitwiseIdentical": true,
+      "PeakEnergyResidualKJ": 9.658940314238862e-14,
+      "ExchangerHeatKJ": 99.9869503192256,
+      "FinalFlowLitresPerSecond": 0.24373989,
+      "FinalCoolantTemperatureC": 19.637901,
+      "ConcentrationAndTemperatureLimitsVerified": true
+    }
+  },
+  "Realtime": {
+    "glycerol": {
+      "DurationSeconds": 11,
+      "LastPublishedTick": 1320,
+      "LagToleranceMs": 250,
+      "Warnings": 0
+    },
+    "calcium_chloride": {
+      "DurationSeconds": 11,
+      "LastPublishedTick": 1320,
+      "LagToleranceMs": 250,
+      "Warnings": 0
+    }
+  },
+  "CoolProp": "8.0.1dev",
+  "DirectPropertyChecks": 18,
+  "UnchangedTraceSha256": {
+    "dwsim-coupled-glycol": "d4082f559f52d64962d306437847a5a9075055382a8aa7411a2195bdf6a59428",
+    "dwsim-brine-cooling": "56785bde62b1d4d266963fc2f730f106f398eaf4828ac9996092dc1242e5786f",
+    "dwsim-coolant-valves": "19067d909d53aad1cb71a00f792f2562ac1bb16f39d8cc6321ddbeaac622b59b",
+    "dwsim-coupled-steam": "7f017b3e3f51e0a96f5d2208d5910c831dce2217a53039daf1d4d4f4efe334bb"
+  },
+  "Studio": {
+    "SavedRecipe": {
+      "mass_percent": 30,
+      "solute": "calcium_chloride"
+    },
+    "ReopenedFlowLitresPerSecond": 0.19632563
+  }
+}

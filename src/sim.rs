@@ -1,6 +1,8 @@
 mod cell;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backend;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod dwsim;
 mod feed;
 mod filling;
 mod fluid;
@@ -25,7 +27,7 @@ pub use transfers::{
 };
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
 };
 
@@ -197,6 +199,10 @@ pub struct Simulation {
     #[cfg(not(target_arch = "wasm32"))]
     pub commissioning_times: Option<[std::time::Duration; 2]>,
     controllers: Option<crate::softplc::Controllers>,
+    #[cfg(not(target_arch = "wasm32"))]
+    dwsim_circuit: Option<dwsim::Circuit>,
+    #[cfg(not(target_arch = "wasm32"))]
+    dwsim_worker: Option<std::path::PathBuf>,
     controller_error: Option<String>,
     replay_initial_faults: Option<BTreeMap<String, SignalFault>>,
     pub project: Project,
@@ -325,6 +331,10 @@ impl Simulation {
             #[cfg(not(target_arch = "wasm32"))]
             commissioning_times: None,
             controllers: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            dwsim_circuit: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            dwsim_worker: None,
             controller_error: None,
             replay_initial_faults: project
                 .replay
@@ -692,8 +702,11 @@ impl Simulation {
         if let Some(faults) = &self.replay_initial_faults {
             project.signal_faults.clone_from(faults);
         }
-        *self = Self::with_world(project, self.world.fresh())?;
-        self.drivers = drivers;
+        let mut fresh = Self::with_world(project, self.world.fresh())?;
+        #[cfg(not(target_arch = "wasm32"))]
+        fresh.dwsim_worker.clone_from(&self.dwsim_worker);
+        fresh.drivers = drivers;
+        *self = fresh;
         for id in stale {
             self.stale(&id, false);
         }
@@ -751,14 +764,57 @@ impl Simulation {
 
     pub fn start_playback(&mut self) -> Result<()> {
         self.prepare_controllers()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.prepare_dwsim()?;
+        #[cfg(target_arch = "wasm32")]
+        ensure!(!self.project.has_dwsim_water_model() && !self.project.has_configured_coolant(),
+            "the DWSIM water solver requires native FactorySim");
         self.running = self.steps_available(1) != 0;
         Ok(())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn select_dwsim(&mut self, assembly: Option<std::path::PathBuf>) {
+        self.dwsim_worker = assembly;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_dwsim(&mut self) -> Result<()> {
+        use crate::project::water_model::WaterModel;
+
+        if self.dwsim_circuit.is_some() {
+            return Ok(());
+        }
+        let configured_coolant = self.project.has_configured_coolant();
+        ensure!(!configured_coolant || self.project.water_model != Some(WaterModel::FactorySim),
+            "a configured coolant requires the DWSIM solver");
+        if !self.project.has_dwsim_water_model() && !configured_coolant {
+            return Ok(());
+        }
+        let assembly = self.dwsim_worker.clone().or_else(dwsim::installed_worker)
+            .context("DWSIM module not found. Install the optional module, select its DLL in Studio or set FACTORY_SIM_DWSIM_WORKER")?;
+        ensure!(assembly.is_file(), "DWSIM worker not found at {}", assembly.display());
+        ensure!(self.tick == 0, "select DWSIM before the first simulation step");
+        self.dwsim_circuit = Some(dwsim::Circuit::start(&assembly, self)?);
+        Ok(())
+    }
+
     pub fn controlled_step(&mut self) -> Result<()> {
+        self.controlled_step_with_tank(None)
+    }
+
+    fn controlled_step_with_tank(
+        &mut self,
+        external_tank: Option<(&str, thermal::Output)>,
+    ) -> Result<()> {
         ensure!(self.steps_available(1) != 0, "replay ended at tick {}", self.tick);
         self.prepare_controllers()
             .context(crate::softplc::ControllerFailure)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.prepare_dwsim()?;
+        #[cfg(target_arch = "wasm32")]
+        ensure!(!self.project.has_dwsim_water_model() && !self.project.has_configured_coolant(),
+            "the DWSIM water solver requires native FactorySim");
         if let Some(events) = self
             .project
             .replay
@@ -779,7 +835,21 @@ impl Simulation {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let start = self.commissioning_times.map(|_| std::time::Instant::now());
-        self.step();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut circuit) = self.dwsim_circuit.take() {
+            let result = circuit.advance(self);
+            self.dwsim_circuit = Some(circuit);
+            if let Err(error) = result {
+                self.running = false;
+                self.controller_error = Some(format!("{error:#}"));
+                return Err(error);
+            }
+        }
+        if external_tank.is_some() {
+            self.step_with_tank(external_tank);
+        } else {
+            self.step();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let (Some(times), Some(start)) = (&mut self.commissioning_times, start) {
             times[0] += start.elapsed()
@@ -814,12 +884,32 @@ impl Simulation {
     }
 
     pub fn step(&mut self) {
+        self.step_with_tank(None);
+    }
+
+    fn step_with_tank(&mut self, external_tank: Option<(&str, thermal::Output)>) {
         self.refresh_actuator_overrides();
         if !self.cell_parts.is_empty() {
             self.cell_tick();
         }
         let mut sensors = Vec::new();
-        self.step_heated_tanks(1.0 / f64::from(HZ), &mut sensors);
+        #[cfg(not(target_arch = "wasm32"))]
+        let external_hydraulics = self.dwsim_circuit.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let external_hydraulics = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        let native = self.dwsim_circuit.as_ref().and_then(|circuit| circuit.native_liquids.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let native = native.as_ref().map(|native| (&native.project, &native.dwsim_parts));
+        #[cfg(target_arch = "wasm32")]
+        let native = None;
+        if external_hydraulics && native.is_none() {
+            // Container presence and dose status follow the physical scene between fluid samples.
+            let batches = self.filler_batches(0.0);
+            self.apply_filling(batches, &BTreeMap::new(), 0.0, &mut sensors);
+        } else {
+            self.step_heated_tanks_with(1.0 / f64::from(HZ), &mut sensors, external_tank, native);
+        }
         let mut to_spawn = Vec::new();
         let mut moving_changed = false;
         for part in &self.project.parts {
@@ -1118,6 +1208,8 @@ impl Simulation {
     #[cfg(any(feature = "studio", feature = "web"))]
     pub fn set_pipes(&mut self, pipes: Vec<crate::project::Pipe>) -> Result<()> {
         ensure!(!self.running, "pause the simulation before changing pipes");
+        #[cfg(not(target_arch = "wasm32"))]
+        ensure!(self.dwsim_circuit.is_none(), "reopen the DWSIM circuit to change its pipes");
         let mut project = self.project.clone();
         project.replace_pipes(pipes);
         project.validate()?;
@@ -1202,16 +1294,27 @@ impl Simulation {
     }
 
     fn step_heated_tanks(&mut self, dt: f64, sensors: &mut Vec<(String, Value)>) {
+        self.step_heated_tanks_with(dt, sensors, None, None);
+    }
+
+    fn step_heated_tanks_with(
+        &mut self,
+        dt: f64,
+        sensors: &mut Vec<(String, Value)>,
+        external_tank: Option<(&str, thermal::Output)>,
+        native: Option<(&Project, &BTreeSet<String>)>,
+    ) {
+        let project = native.map_or(&self.project, |(project, _)| project);
         let filler_batches = self.filler_batches(dt);
         let rings = self
             .media
-            .rings(&self.project, |id| flag(&self.tags, id, "enabled"));
+            .rings(project, |id| flag(&self.tags, id, "enabled"));
         let glycol_supply = rings
             .iter()
             .map(|ring| (ring.exchanger.id.as_str(), ring.supply))
             .collect();
         let steam_exchangers = self.steam.exchangers(
-            &self.project,
+            project,
             |id| f64::from(number(&self.tags, id, "opening_pct")),
             |id| flag(&self.tags, id, "enabled"),
         );
@@ -1283,7 +1386,7 @@ impl Simulation {
                 (tag_id(id, "condensate_high"), Value::Bool(level >= 80.0)),
             ]);
         }
-        for part in &self.project.parts {
+        for part in &project.parts {
             let id = &part.id;
             if matches!(part.kind, PartKind::Air { .. }) {
                 continue;
@@ -1307,7 +1410,7 @@ impl Simulation {
                 let (rate, extra) = glycol.get(id.as_str()).copied().unwrap_or_default();
                 sensors.push((tag_id(id, "flow_l_s"), Value::Float(rate as f32)));
                 match device {
-                    GlycolDevice::Buffer { .. } => {
+                    GlycolDevice::Buffer { .. } | GlycolDevice::SolutionBuffer { .. } => {
                         let temperature = self.media.buffer_temperature(id);
                         sensors.push((
                             tag_id(id, "supply_temperature_c"),
@@ -1448,6 +1551,16 @@ impl Simulation {
         }
         self.apply_filling(filler_batches, &flows, dt, sensors);
         for (id, tank) in &mut self.heated_tanks {
+            if native.is_some_and(|(_, dwsim_parts)| dwsim_parts.contains(id)) {
+                continue;
+            }
+            if let Some((external_id, output)) = external_tank.as_ref()
+                && id == external_id
+            {
+                publish_tank(sensors, id, output);
+                continue;
+            }
+
             let (inlet, outflow_l_s) = if tank.config.networked {
                 let ports = flows.get(id.as_str()).copied().unwrap_or_default();
                 sensors.extend([
@@ -1492,18 +1605,7 @@ impl Simulation {
                 inlet,
                 outflow_l_s,
             );
-            sensors.extend([
-                (
-                    tag_id(id, "temperature_c"),
-                    Value::Float(output.temperature_c),
-                ),
-                (tag_id(id, "heater_actual_w"), Value::Float(output.heater_w)),
-                (tag_id(id, "level_pct"), Value::Float(output.level_pct)),
-                (
-                    tag_id(id, "heater_blocked"),
-                    Value::Bool(output.heater_blocked),
-                ),
-            ]);
+            publish_tank(sensors, id, &output);
         }
     }
 
@@ -1587,6 +1689,21 @@ fn approach(value: f32, target: f32, max_change: f32) -> f32 {
     } else {
         value + delta.signum() * max_change
     }
+}
+
+fn publish_tank(sensors: &mut Vec<(String, Value)>, id: &str, output: &thermal::Output) {
+    sensors.extend([
+        (
+            tag_id(id, "temperature_c"),
+            Value::Float(output.temperature_c),
+        ),
+        (tag_id(id, "heater_actual_w"), Value::Float(output.heater_w)),
+        (tag_id(id, "level_pct"), Value::Float(output.level_pct)),
+        (
+            tag_id(id, "heater_blocked"),
+            Value::Bool(output.heater_blocked),
+        ),
+    ]);
 }
 
 fn tag_id(part: &str, role: &str) -> String {

@@ -1,0 +1,80 @@
+{
+  "FactorySimVersion": "0.6.1",
+  "DotnetSdkVersion": "11.0.100",
+  "ThermodynamicStepSeconds": 0.5,
+  "FactorySimAndAutonomousDwsim": {
+    "ComparedStates": 29,
+    "Residuals": {
+      "water_energy_kj": 8.659739592076221e-14,
+      "glycol_energy_kj": 7.993605777301127e-15,
+      "combined_energy_kj": 8.681944052568724e-14,
+      "exchanger_kw": 1.7763568394002505e-15
+    },
+    "WaterFinalC": 31.239786,
+    "GlycolFinalC": 19.683975,
+    "GlycolPumpStopAndRestartVerified": true,
+    "IndependentRingsVerified": true,
+    "IncompleteRingRejected": true
+  },
+  "RealtimeFactorySim": {
+    "DurationSeconds": 11,
+    "CompletedBoundaries": 22,
+    "LagToleranceMs": 250,
+    "WorstEngineStepMs": 67.7884,
+    "WorstWorkerReplyLatenessMs": 69.00645199999963,
+    "Overruns": 0
+  },
+  "LegacyGlycolTrace": {
+    "Samples": 24,
+    "Sha256": "f90c530c854ee7292579575e44131adfb471fc605cf234998678a894a704ad00"
+  },
+  "PreviousBranchedWaterWorkerStatesCompared": 65,
+  "RegressionChecks": {
+    "glycol-loop": {
+      "ComparedStates": 13,
+      "PeakBufferEnergyResidualKJ": 8.881784197001252e-15,
+      "WaterFlowLitresPerSecond": 0.18810596,
+      "InitialGlycolFlowLitresPerSecond": 0.19879958,
+      "WaterIntoExchangerC": 34.492855,
+      "WaterOutOfExchangerC": 22.068617,
+      "CoolingPowerW": 3000.0
+    },
+    "water-recirculation": {
+      "ComparedStates": 29,
+      "HotFinalC": 33.998295,
+      "ColdFinalC": 21.637012,
+      "TotalHeaterEnergyKJ": 5.400000000000001,
+      "LoopEnergyResidualKJ": 1.112887559884257e-12,
+      "WorstInventoryResiduals": {
+        "mass_kg": 0.0,
+        "enthalpy_kj": 8.992806499463768e-14,
+        "solids_mg": 0.0
+      },
+      "DryHeaterInterlockVerified": true,
+      "FullTankInflowLimitVerified": true,
+      "InstantaneousCycleRejected": true,
+      "LegacyCycleRejected": true
+    },
+    "water-network": {
+      "ComparedStates": 53,
+      "BottlesDelivered": 2,
+      "DoseL": 0.44999998807907104,
+      "DeliveredIntoBottlesL": 1.3499999642372131,
+      "DoseBalanceResidualL": 0.0,
+      "OneTickFilterReplacementObserved": true,
+      "Balances": {
+        "volumetric_l_s": 1.1243927455772962e-09,
+        "energy_kw": 9.446367421617197e-08,
+        "filter_mg": 2.842170943040401e-14
+      }
+    },
+    "composed": {
+      "LiquidCircuits": 3,
+      "BoundarySamples": 15,
+      "PneumaticCircuitVerified": true,
+      "EmbeddedPlcCutoffVerified": true,
+      "CommandsDispatchedBeforeWaiting": true,
+      "ClockMismatchLeftLastCompleteSnapshot": true
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "FactorySim": {
+    "ComparedStates": 13,
+    "PeakBufferEnergyResidualKJ": 8.881784197001252e-15,
+    "WaterFlowLitresPerSecond": 0.18810596,
+    "InitialGlycolFlowLitresPerSecond": 0.19879958,
+    "WaterIntoExchangerC": 34.492855,
+    "WaterOutOfExchangerC": 22.068617,
+    "CoolingPowerW": 3000.0
+  },
+  "AutonomousExchanger": {
+    "Nominal": {
+      "WaterOutletTemperatureC": 23.63308177479854,
+      "GlycolOutletTemperatureC": 24.084402128649003,
+      "HeatFromWaterKW": 10.494206393256343,
+      "HeatToGlycolKW": 10.494206393256345
+    },
+    "Reverse": {
+      "WaterOutletTemperatureC": 19.434367024013454,
+      "GlycolOutletTemperatureC": 19.051120978248377,
+      "HeatFromWaterKW": -9.341757065728434,
+      "HeatToGlycolKW": -9.341757065728434
+    },
+    "Cold": {
+      "WaterOutletTemperatureC": 3.1564311420285094,
+      "GlycolOutletTemperatureC": 3.263007766177168,
+      "HeatFromWaterKW": 2.3268869664977374,
+      "HeatToGlycolKW": 2.3268869664977387
+    },
+    "UAResidualKW": 0.001297167225462914,
+    "MaximumPowerResidualKW": 1.7763568394002505e-15
+  },
+  "LongRun": {
+    "DurationSeconds": 60.0,
+    "PublishedStates": 120,
+    "FinalBufferTemperatureC": 27.15189,
+    "FinalCoolerPowerW": 3000.0
+  },
+  "BitIdenticalWaterReferenceSamples": 182
+}

@@ -1,0 +1,11 @@
+{
+  "AutonomousTraceBitwiseIdentical": true,
+  "FactoryTagsMatchSinglePrecision": true,
+  "FillHeatDrainSteps": 16,
+  "EmptyInterlockSteps": 2,
+  "MixerInterlockVerified": true,
+  "MaxMassResidualKg": 0.0,
+  "MassToleranceKg": 1e-09,
+  "MaxEnergyResidualKJ": 0.011278493838744907,
+  "EnergyToleranceKJ": 0.1
+}

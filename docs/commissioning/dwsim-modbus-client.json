@@ -1,0 +1,33 @@
+{
+  "reference": {
+    "FactorySimRole": "modbus_client",
+    "LoopbackUnitId": 7,
+    "PollMs": 100,
+    "InitialRegisterTemperatureC": 20.0,
+    "HeatingPowerW": 1500.0,
+    "CutoffRegisterTemperatureC": 20.0859375,
+    "DisconnectResetVerified": true,
+    "FirstResetTick": 966,
+    "FinalModelTick": 1320,
+    "LagToleranceMs": 250,
+    "LagWarnings": 0
+  },
+  "assembled": {
+    "FactorySimRole": "modbus_client",
+    "LoopbackUnitId": 7,
+    "PollMs": 100,
+    "InitialRegisterTemperatureC": 20.0,
+    "HeatingPowerW": 1500.0,
+    "CutoffRegisterTemperatureC": 20.0859375,
+    "DisconnectResetVerified": true,
+    "FirstResetTick": 970,
+    "FinalModelTick": 1320,
+    "LagToleranceMs": 250,
+    "LagWarnings": 0
+  },
+  "ProfileTemplate": {
+    "File": "examples/commissioning/dwsim-temperature-client.factory",
+    "DriverEnabledOnOpen": false,
+    "DefaultAddress": "127.0.0.1:1503"
+  }
+}

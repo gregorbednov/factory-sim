@@ -60,6 +60,9 @@ jobs:
           cargo +stable build --release --locked --bin factory-sim --target "$TARGET" --features desktop-package
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist
+      - name: Verify standalone simulation without DWSIM or dotnet
+        if: runner.os == 'Linux'
+        run: python3 scripts/test-dwsim-optional.py "target/$TARGET/release/factory-sim"
       - name: Package AppImage
         if: runner.os == 'Linux'
         run: bash packaging/linux.sh "target/$TARGET/release/factory-sim" "dist/Factory-Sim-$APP_VERSION-$PLATFORM.AppImage"

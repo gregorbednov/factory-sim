@@ -6,6 +6,7 @@ pub(super) struct Config {
     pub path_for_settings: Option<PathBuf>,
     pub gpu: String,
     pub fps_limit: Option<u32>,
+    pub dwsim_worker: Option<PathBuf>,
 }
 
 struct Tab {
@@ -61,6 +62,7 @@ impl Config {
             history_base: project.clone(),
             project,
             session,
+            dwsim_worker: self.dwsim_worker.clone(),
             backend: self.backend,
             settings: self.settings.clone(),
             gpu: self.gpu.clone(),
@@ -139,7 +141,7 @@ impl Window {
     }
 
     fn insert(&mut self, project: Project, path: Option<PathBuf>) -> Result<()> {
-        let session = Session::new(project.clone(), true)?;
+        let session = Studio::build_session(project.clone(), self.config.dwsim_worker.as_deref())?;
         let studio = self.config.document(project, path, session)?;
         self.tabs.push(Tab {
             id: self.next_id,

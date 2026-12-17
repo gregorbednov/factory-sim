@@ -1,0 +1,227 @@
+{
+  "WaterCircuit": {
+    "DefaultTraceByteIdentical": true,
+    "ShortStepSeconds": 0.25,
+    "ShortSteps": 32,
+    "AutonomousTraceBitwiseIdentical": true,
+    "MaxMassResidualKg": 0.0,
+    "MaxEnergyResidualKJ": 0.01093961500214391,
+    "FinalTemperatureDeltaC": 9.69314453413972e-06,
+    "FinalTemperatureToleranceC": 0.05,
+    "SavedSettingVerified": true,
+    "IncompatibleWorkerAndTopologyRejected": true
+  },
+  "ModbusCommandTiming": {
+    "500": {
+      "ModelStepMs": 500,
+      "FactorySimPollMs": 100,
+      "ObserverPollMs": 100,
+      "WorkerInitializationRoundTripMs": 2411.659508,
+      "ProcessLaunchToFirstDwsimStepMs": 3044.130356,
+      "Commands": [
+        {
+          "HeatingPercent": 75,
+          "PowerW": 1500,
+          "EffectTick": 180,
+          "CommandRegisterAckMs": 0.2619,
+          "UntilFactorySimReadMs": 50.314939,
+          "UntilDwsimRequestAfterReadMs": 880.075112,
+          "DwsimRoundTripMs": 27.649101,
+          "DwsimEngineMs": 27.3889,
+          "UntilMeasurementWriteAfterDwsimMs": 92.24802,
+          "UntilPeerObservationAfterWriteMs": 55.792927,
+          "EndToEndMs": 1106.080099
+        },
+        {
+          "HeatingPercent": 0,
+          "PowerW": 0,
+          "EffectTick": 300,
+          "CommandRegisterAckMs": 0.821418,
+          "UntilFactorySimReadMs": 13.27665,
+          "UntilDwsimRequestAfterReadMs": 580.681357,
+          "DwsimRoundTripMs": 27.512008,
+          "DwsimEngineMs": 27.222099999999998,
+          "UntilMeasurementWriteAfterDwsimMs": 92.282034,
+          "UntilPeerObservationAfterWriteMs": 93.094298,
+          "EndToEndMs": 806.846347
+        },
+        {
+          "HeatingPercent": 50,
+          "PowerW": 1000,
+          "EffectTick": 420,
+          "CommandRegisterAckMs": 0.493677,
+          "UntilFactorySimReadMs": 56.994399,
+          "UntilDwsimRequestAfterReadMs": 679.953037,
+          "DwsimRoundTripMs": 3.863993,
+          "DwsimEngineMs": 3.6065,
+          "UntilMeasurementWriteAfterDwsimMs": 16.159765,
+          "UntilPeerObservationAfterWriteMs": 48.213473,
+          "EndToEndMs": 805.184667
+        },
+        {
+          "HeatingPercent": 0,
+          "PowerW": 0,
+          "EffectTick": 540,
+          "CommandRegisterAckMs": 0.375811,
+          "UntilFactorySimReadMs": 41.355889,
+          "UntilDwsimRequestAfterReadMs": 579.971308,
+          "DwsimRoundTripMs": 23.235521,
+          "DwsimEngineMs": 22.9731,
+          "UntilMeasurementWriteAfterDwsimMs": 98.850894,
+          "UntilPeerObservationAfterWriteMs": 61.544651,
+          "EndToEndMs": 804.958263
+        }
+      ],
+      "ObservedEndToEndMs": {
+        "Min": 804.958263,
+        "Median": 806.0155070000001,
+        "Max": 1106.080099
+      }
+    },
+    "250": {
+      "ModelStepMs": 250,
+      "FactorySimPollMs": 100,
+      "ObserverPollMs": 100,
+      "WorkerInitializationRoundTripMs": 2160.200034,
+      "ProcessLaunchToFirstDwsimStepMs": 2517.006183,
+      "Commands": [
+        {
+          "HeatingPercent": 75,
+          "PowerW": 1500,
+          "EffectTick": 90,
+          "CommandRegisterAckMs": 0.252184,
+          "UntilFactorySimReadMs": 86.523254,
+          "UntilDwsimRequestAfterReadMs": 361.304974,
+          "DwsimRoundTripMs": 18.320335,
+          "DwsimEngineMs": 18.0195,
+          "UntilMeasurementWriteAfterDwsimMs": 20.480637,
+          "UntilPeerObservationAfterWriteMs": 16.981918,
+          "EndToEndMs": 503.611118
+        },
+        {
+          "HeatingPercent": 0,
+          "PowerW": 0,
+          "EffectTick": 180,
+          "CommandRegisterAckMs": 0.396726,
+          "UntilFactorySimReadMs": 52.889947,
+          "UntilDwsimRequestAfterReadMs": 411.222278,
+          "DwsimRoundTripMs": 17.547486,
+          "DwsimEngineMs": 17.3091,
+          "UntilMeasurementWriteAfterDwsimMs": 71.028847,
+          "UntilPeerObservationAfterWriteMs": 53.716496,
+          "EndToEndMs": 606.405054
+        },
+        {
+          "HeatingPercent": 50,
+          "PowerW": 1000,
+          "EffectTick": 270,
+          "CommandRegisterAckMs": 0.401411,
+          "UntilFactorySimReadMs": 95.923826,
+          "UntilDwsimRequestAfterReadMs": 461.627028,
+          "DwsimRoundTripMs": 2.61633,
+          "DwsimEngineMs": 2.2892,
+          "UntilMeasurementWriteAfterDwsimMs": 36.625981,
+          "UntilPeerObservationAfterWriteMs": 7.001092,
+          "EndToEndMs": 603.794257
+        },
+        {
+          "HeatingPercent": 0,
+          "PowerW": 0,
+          "EffectTick": 360,
+          "CommandRegisterAckMs": 0.45457,
+          "UntilFactorySimReadMs": 82.122704,
+          "UntilDwsimRequestAfterReadMs": 311.267646,
+          "DwsimRoundTripMs": 10.742191,
+          "DwsimEngineMs": 10.5253,
+          "UntilMeasurementWriteAfterDwsimMs": 77.730332,
+          "UntilPeerObservationAfterWriteMs": 26.227721,
+          "EndToEndMs": 508.090594
+        }
+      ],
+      "ObservedEndToEndMs": {
+        "Min": 503.611118,
+        "Median": 555.9424255,
+        "Max": 606.405054
+      }
+    }
+  },
+  "Nautilus250Ms": {
+    "ScanPeriodMs": 100,
+    "PlannedDurationSeconds": 11,
+    "LagToleranceMs": 250,
+    "InjectedDelayMs": 900,
+    "Builds": {
+      "FactorySim": "factory-sim 0.6.1",
+      "DwsimAssemblySha256": "42345c99f62b9f0c4a74979967265fd7e2083637a7d2ce403d932ada323f69b6",
+      "Nautilus": "nautilus dev"
+    },
+    "Nominal": {
+      "Reads": 106,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 600,
+      "CutoffTemperatureC": 20.08,
+      "MaxSampleAgeMs": 313.8621,
+      "EnableToEffectMs": 544.889556,
+      "CutoffToEffectMs": 499.358259,
+      "MaxWorkerReplyMs": 142.299529,
+      "MaxLatenessMs": 146.31827199999998,
+      "MaxEngineStepMs": 132.4653,
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "OverrunCount": 0,
+      "Overruns": [],
+      "AffectedTimingChecks": []
+    },
+    "Delayed": {
+      "Reads": 106,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 600,
+      "CutoffTemperatureC": 20.08,
+      "MaxSampleAgeMs": 1036.513916,
+      "EnableToEffectMs": 538.272261,
+      "CutoffToEffectMs": 329.395416,
+      "MaxWorkerReplyMs": 926.238088,
+      "MaxLatenessMs": 930.045161,
+      "MaxEngineStepMs": 154.2413,
+      "ReadsOfPreviousSampleDuringDelay": 9,
+      "OverrunCount": 3,
+      "Overruns": [
+        {
+          "sample_tick": 600,
+          "late_ms": 930.045161,
+          "from_ms": 5250.0,
+          "to_ms": 5930.045161
+        },
+        {
+          "sample_tick": 630,
+          "late_ms": 702.096255,
+          "from_ms": 5500.0,
+          "to_ms": 5952.096255
+        },
+        {
+          "sample_tick": 660,
+          "late_ms": 476.003111,
+          "from_ms": 5750.0,
+          "to_ms": 5976.003111
+        }
+      ],
+      "AffectedTimingChecks": [
+        "temperature threshold and cutoff"
+      ]
+    },
+    "SynchronizedPace": {
+      "normal": {
+        "WallTimeMs": 8052.927805,
+        "AfterInitializationMs": 1276.607807,
+        "InjectedTimePerStepMs": 0
+      },
+      "slow": {
+        "WallTimeMs": 14319.62575,
+        "AfterInitializationMs": 8469.320051,
+        "InjectedTimePerStepMs": 250
+      },
+      "CutoffTick": 600,
+      "FirstTimerOutputTick": 180,
+      "TracesByteIdentical": true
+    }
+  }
+}

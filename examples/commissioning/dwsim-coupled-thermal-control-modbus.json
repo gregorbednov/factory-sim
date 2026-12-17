@@ -1,0 +1,66 @@
+{
+  "sources": [
+    {
+      "id": "Thermal",
+      "host": "127.0.0.1",
+      "unitid": 1,
+      "port": 1502
+    }
+  ],
+  "tags": [
+    {
+      "name": "Temperature",
+      "source": "Thermal",
+      "table": "input",
+      "address": 0,
+      "format": "uint16",
+      "scale": 0.01,
+      "writable": false
+    },
+    {
+      "name": "SteamHeat",
+      "source": "Thermal",
+      "table": "input",
+      "address": 1,
+      "format": "uint16",
+      "scale": 10.0,
+      "writable": false
+    },
+    {
+      "name": "CoolerHeat",
+      "source": "Thermal",
+      "table": "input",
+      "address": 2,
+      "format": "uint16",
+      "scale": 10.0,
+      "writable": false
+    },
+    {
+      "name": "ModelTick",
+      "source": "Thermal",
+      "table": "input",
+      "address": 3,
+      "format": "uint16",
+      "scale": 0.008333333333333333,
+      "writable": false
+    },
+    {
+      "name": "SteamValve",
+      "source": "Thermal",
+      "table": "holding",
+      "address": 0,
+      "format": "uint16",
+      "scale": 0.01,
+      "writable": true
+    },
+    {
+      "name": "Cooler",
+      "source": "Thermal",
+      "table": "coil",
+      "address": 0,
+      "format": "bool",
+      "scale": 1.0,
+      "writable": true
+    }
+  ]
+}

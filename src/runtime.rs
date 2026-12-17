@@ -322,7 +322,12 @@ pub struct Session {
 
 impl Session {
     pub fn new(project: Project, io: bool) -> Result<Self> {
-        let runtime = Runtime::new(Simulation::new(project.clone())?)?;
+        Self::from_simulation(Simulation::new(project)?, io)
+    }
+
+    pub(crate) fn from_simulation(simulation: Simulation, io: bool) -> Result<Self> {
+        let project = simulation.project.clone();
+        let runtime = Runtime::new(simulation)?;
         let network = if io && project.replay.is_none() {
             crate::network::Network::start(&project.drivers, &runtime.handle)?
         } else {

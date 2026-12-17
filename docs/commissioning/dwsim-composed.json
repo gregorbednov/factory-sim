@@ -1,0 +1,137 @@
+{
+  "Composition": {
+    "LiquidCircuits": 3,
+    "BoundarySamples": 15,
+    "PneumaticCircuitVerified": true,
+    "EmbeddedPlcCutoffVerified": true,
+    "CommandsDispatchedBeforeWaiting": true,
+    "ClockMismatchLeftLastCompleteSnapshot": true
+  },
+  "Modbus": {
+    "VerifiedDrivers": [
+      "air-process_modbus",
+      "glycol-process_modbus",
+      "steam-process_modbus",
+      "tank_modbus"
+    ],
+    "VerifiedModbusReads": 136,
+    "RegisterAddressesReused": true
+  },
+  "RealtimeBefore": {
+    "DurationSeconds": 11,
+    "LiquidCircuits": 3,
+    "CompleteBoundaries": 22,
+    "LagToleranceMs": 250,
+    "InitializationMs": 3290.660356,
+    "Overruns": 3,
+    "FirstStepEngineMs": {
+      "serve-circuit": 71.69749999999999,
+      "serve-glycol-loop": 1151.1609,
+      "serve-steam-heating": 165.5036
+    },
+    "MaxWorkerReplyLatenessMs": 1156.702134,
+    "WorkerReplyLatenessMs": [
+      1156.702134,
+      732.694229,
+      299.836871,
+      64.35223300000007,
+      32.56593800000019,
+      45.229533000000174,
+      52.603909999999814,
+      16.320768999999927,
+      38.88309500000014,
+      38.8777570000002,
+      14.27643100000023,
+      18.666683000000376,
+      28.83983199999966,
+      15.721953000000212,
+      37.56027600000016,
+      12.435137000000395,
+      30.706200000000536,
+      35.515418000000864,
+      23.55710200000067,
+      28.262275999999474,
+      13.63520299999982,
+      15.963971999999558
+    ]
+  },
+  "RealtimeAfter": [
+    {
+      "DurationSeconds": 11,
+      "LiquidCircuits": 3,
+      "CompleteBoundaries": 22,
+      "LagToleranceMs": 250,
+      "InitializationMs": 5138.008845,
+      "Overruns": 0,
+      "FirstStepEngineMs": {
+        "serve-circuit": 52.3413,
+        "serve-glycol-loop": 42.1235,
+        "serve-steam-heating": 154.0629
+      },
+      "MaxWorkerReplyLatenessMs": 158.46677999999997,
+      "WorkerReplyLatenessMs": [
+        158.46677999999997,
+        35.5562359999999,
+        22.358224000000064,
+        11.316988999999921,
+        72.26421100000016,
+        34.96498999999994,
+        54.61646500000006,
+        33.859785999999986,
+        24.042736000000332,
+        18.57125300000007,
+        30.822543999999652,
+        27.47605300000032,
+        44.99791600000026,
+        11.24467100000038,
+        42.64162599999963,
+        24.144164000000274,
+        33.044427000000724,
+        42.63859400000001,
+        21.001806000000215,
+        109.90705100000014,
+        17.965163000000757,
+        38.67059999999947
+      ]
+    },
+    {
+      "DurationSeconds": 11,
+      "LiquidCircuits": 3,
+      "CompleteBoundaries": 22,
+      "LagToleranceMs": 250,
+      "InitializationMs": 4978.040794,
+      "Overruns": 0,
+      "FirstStepEngineMs": {
+        "serve-circuit": 47.6237,
+        "serve-glycol-loop": 43.4016,
+        "serve-steam-heating": 146.9545
+      },
+      "MaxWorkerReplyLatenessMs": 151.27135699999997,
+      "WorkerReplyLatenessMs": [
+        151.27135699999997,
+        26.771747000000005,
+        27.932559999999967,
+        67.62333099999978,
+        36.819388999999774,
+        70.93711200000007,
+        56.67884000000004,
+        63.348851000000195,
+        31.347195999999713,
+        61.4586360000003,
+        50.835329999999885,
+        37.680639999999585,
+        60.61027600000034,
+        37.43788500000028,
+        23.067482000000382,
+        56.16411900000003,
+        24.187674999999217,
+        46.42336900000009,
+        23.523659000000407,
+        23.060562999999092,
+        30.722578999999314,
+        31.81763200000023
+      ]
+    }
+  ],
+  "BitIdenticalWorkerStatesAcrossConfigurations": 69
+}

@@ -1,0 +1,66 @@
+{
+  "FactorySimAndAutonomousDwsim": {
+    "ComparedStates": 29,
+    "HotFinalC": 33.998295,
+    "ColdFinalC": 21.637012,
+    "TotalHeaterEnergyKJ": 5.400000000000001,
+    "LoopEnergyResidualKJ": 1.112887559884257e-12,
+    "WorstInventoryResiduals": {
+      "mass_kg": 0.0,
+      "enthalpy_kj": 8.992806499463768e-14,
+      "solids_mg": 0.0
+    },
+    "DryHeaterInterlockVerified": true,
+    "FullTankInflowLimitVerified": true,
+    "InstantaneousCycleRejected": true,
+    "LegacyCycleRejected": true
+  },
+  "Nautilus": {
+    "EmbeddedNautilus": {
+      "ByteIdenticalWithDelayMs": 250,
+      "ComparedStates": 23,
+      "HeaterCutoff": true
+    },
+    "AsynchronousNautilus": {
+      "Readbacks": 108,
+      "LateBoundaries": [],
+      "WorstReplyLatenessMs": 82.21953199999916,
+      "HeaterCutoff": true
+    },
+    "AsynchronousNautilusWithDelay": {
+      "Readbacks": 109,
+      "LateBoundaries": [
+        480,
+        540
+      ],
+      "WorstReplyLatenessMs": 927.5008369999996,
+      "HeaterCutoff": true
+    }
+  },
+  "AutonomousDwsimWithFixedFlows": {
+    "EnergyResidualKJ": 3.1796787425264483e-13,
+    "FinalHotC": 34.0400905714219,
+    "FinalColdC": 21.574390917497226,
+    "HeaterBlockedWhileEmpty": true
+  },
+  "RealtimeFactorySim": {
+    "DurationSeconds": 11,
+    "CompletedBoundaries": 22,
+    "LagToleranceMs": 250,
+    "WorstEngineStepMs": 80.5878,
+    "WorstWorkerReplyLatenessMs": 89.0268589999996,
+    "Overruns": 0
+  },
+  "Studio": {
+    "LastWorkerSampleSeconds": 8
+  },
+  "AmbientHeatExchangeBothDirectionsVerified": true,
+  "RegressionChecks": [
+    "water-network",
+    "composed",
+    "water-circuit",
+    "migration"
+  ],
+  "PreviousBranchedDwsimStatesCompared": 65,
+  "LegacyFactorySimTraceSha256": "394a10a35a9da81429ea5c0ac0a1df3697b8f3650427a8d16fd8a9941cc3a181"
+}

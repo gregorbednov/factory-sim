@@ -1,0 +1,87 @@
+{
+  "StepMs": 250,
+  "ComparedShortSteps": 752,
+  "Cases": {
+    "water_recirculation": {
+      "DefaultTraceByteIdentical": true,
+      "AutonomousTraceBitwiseIdentical": true,
+      "ShortSteps": 56,
+      "Balances": {
+        "TankVolumeL": 0.0,
+        "TankEnergyKJ": 7.993605777301127e-14,
+        "TankSolidsMg": 0.0
+      }
+    },
+    "bottle_filling": {
+      "DefaultTraceByteIdentical": true,
+      "AutonomousTraceBitwiseIdentical": true,
+      "ShortSteps": 104,
+      "Balances": {},
+      "Filling": {
+        "DeliveredBottles": 2,
+        "DoseResidualL": 0.0,
+        "FilterResets": 1
+      }
+    },
+    "parallel_coolant": {
+      "DefaultTraceByteIdentical": true,
+      "AutonomousTraceBitwiseIdentical": true,
+      "ShortSteps": 48,
+      "Balances": {
+        "TankVolumeL": 0.0,
+        "TankEnergyKJ": 9.370282327836321e-14,
+        "TankSolidsMg": 0.0,
+        "CoolantMassKg": 0.0,
+        "CoolantEnergyKJ": 1.0658141036401503e-14
+      }
+    },
+    "coupled_steam_coolant": {
+      "DefaultTraceByteIdentical": true,
+      "AutonomousTraceBitwiseIdentical": true,
+      "ShortSteps": 80,
+      "Balances": {
+        "TankVolumeL": 0.0,
+        "TankEnergyKJ": 2.3003821070233244e-13,
+        "TankSolidsMg": 0.0,
+        "CoolantMassKg": 0.0,
+        "CoolantEnergyKJ": 3.6415315207705135e-14,
+        "CondensateMassKg": 3.43069519461673e-18,
+        "SteamHeatDutyKW": 7.105427357601002e-15
+      }
+    },
+    "standalone_glycol": {
+      "DefaultTraceByteIdentical": true,
+      "AutonomousTraceBitwiseIdentical": true,
+      "ShortSteps": 24,
+      "Balances": {
+        "CoolantMassKg": 0.0,
+        "CoolantEnergyKJ": 9.325873406851315e-15
+      }
+    },
+    "standalone_steam": {
+      "DefaultTraceByteIdentical": true,
+      "AutonomousTraceBitwiseIdentical": true,
+      "ShortSteps": 440,
+      "Balances": {
+        "CondensateMassKg": 2.7755575615628914e-17,
+        "SteamHeatDutyKW": 7.105427357601002e-15
+      }
+    }
+  },
+  "Realtime": {
+    "dwsim-coupled-steam-quarter-step": {
+      "DurationSeconds": 11,
+      "StepMs": 250,
+      "LagToleranceMs": 250,
+      "LagWarnings": 0,
+      "FinalTick": 1320
+    },
+    "dwsim-coolant-valves": {
+      "DurationSeconds": 11,
+      "StepMs": 250,
+      "LagToleranceMs": 250,
+      "LagWarnings": 0,
+      "FinalTick": 1320
+    }
+  }
+}

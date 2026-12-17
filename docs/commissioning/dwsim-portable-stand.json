@@ -1,0 +1,191 @@
+{
+  "Builds": {
+    "FactorySim": "factory-sim 0.6.1",
+    "Nautilus": "nautilus dev"
+  },
+  "VerifiedBundleFiles": 188,
+  "AutomaticWorkerSelection": true,
+  "Cases": {
+    "LegacyCommissioning": {
+      "ScanPeriodMs": 100,
+      "PlannedDurationSeconds": 11,
+      "LagToleranceMs": 250,
+      "InjectedDelayMs": 900,
+      "Builds": {
+        "FactorySim": "factory-sim 0.6.1",
+        "DwsimAssemblySha256": "8e1e8eb9b7b72680672de64f14d4fd9694ee23555c67804e526471843e384abf",
+        "Nautilus": "nautilus dev"
+      },
+      "Nominal": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 600,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 540.350653,
+        "EnableToEffectMs": 938.209805,
+        "CutoffToEffectMs": 950.456752,
+        "MaxWorkerReplyMs": 49.328191,
+        "MaxLatenessMs": 49.8263050000005,
+        "MaxEngineStepMs": 49.024499999999996,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      },
+      "Delayed": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 660,
+        "CutoffTemperatureC": 20.09,
+        "MaxSampleAgeMs": 1325.997767,
+        "EnableToEffectMs": 929.739872,
+        "CutoffToEffectMs": 1039.708239,
+        "MaxWorkerReplyMs": 915.212136,
+        "MaxLatenessMs": 915.6080300000003,
+        "MaxEngineStepMs": 44.9199,
+        "ReadsOfPreviousSampleDuringDelay": 9,
+        "OverrunCount": 2,
+        "Overruns": [
+          {
+            "sample_tick": 600,
+            "late_ms": 915.60803,
+            "from_ms": 5250.0,
+            "to_ms": 5915.60803
+          },
+          {
+            "sample_tick": 660,
+            "late_ms": 429.427559,
+            "from_ms": 5750.0,
+            "to_ms": 5929.427559
+          }
+        ],
+        "AffectedTimingChecks": [
+          "temperature threshold and cutoff"
+        ]
+      },
+      "SynchronizedPace": {
+        "normal": {
+          "WallTimeMs": 2870.239278,
+          "AfterInitializationMs": 178.238982,
+          "InjectedTimePerStepMs": 0
+        },
+        "slow": {
+          "WallTimeMs": 6833.968999,
+          "AfterInitializationMs": 4021.837458,
+          "InjectedTimePerStepMs": 250
+        },
+        "CutoffTick": 600,
+        "FirstTimerOutputTick": 180,
+        "TracesByteIdentical": true
+      }
+    },
+    "StudioAssembled": {
+      "ScanPeriodMs": 100,
+      "PlannedDurationSeconds": 11,
+      "LagToleranceMs": 250,
+      "InjectedDelayMs": 900,
+      "Builds": {
+        "FactorySim": "factory-sim 0.6.1",
+        "DwsimAssemblySha256": "8e1e8eb9b7b72680672de64f14d4fd9694ee23555c67804e526471843e384abf",
+        "Nautilus": "nautilus dev"
+      },
+      "Nominal": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 600,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 541.959923,
+        "EnableToEffectMs": 938.818924,
+        "CutoffToEffectMs": 922.296501,
+        "MaxWorkerReplyMs": 53.610016,
+        "MaxLatenessMs": 53.97607100000005,
+        "MaxEngineStepMs": 48.8664,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      },
+      "Delayed": {
+        "Reads": 109,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 660,
+        "CutoffTemperatureC": 20.09,
+        "MaxSampleAgeMs": 1308.46002,
+        "EnableToEffectMs": 938.93397,
+        "CutoffToEffectMs": 606.522515,
+        "MaxWorkerReplyMs": 904.893142,
+        "MaxLatenessMs": 905.2722800000001,
+        "MaxEngineStepMs": 46.4218,
+        "ReadsOfPreviousSampleDuringDelay": 9,
+        "OverrunCount": 2,
+        "Overruns": [
+          {
+            "sample_tick": 600,
+            "late_ms": 905.27228,
+            "from_ms": 5250.0,
+            "to_ms": 5905.27228
+          },
+          {
+            "sample_tick": 660,
+            "late_ms": 410.371677,
+            "from_ms": 5750.0,
+            "to_ms": 5910.371677
+          }
+        ],
+        "AffectedTimingChecks": [
+          "temperature threshold and cutoff"
+        ]
+      },
+      "SynchronizedPace": {
+        "normal": {
+          "WallTimeMs": 3029.293143,
+          "AfterInitializationMs": 222.455163,
+          "InjectedTimePerStepMs": 0
+        },
+        "slow": {
+          "WallTimeMs": 6987.353289,
+          "AfterInitializationMs": 4041.924461,
+          "InjectedTimePerStepMs": 250
+        },
+        "CutoffTick": 600,
+        "FirstTimerOutputTick": 180,
+        "TracesByteIdentical": true
+      }
+    }
+  },
+  "Migration": {
+    "OriginalParts": 6,
+    "OriginalPipes": 5,
+    "PreservedModbusBindings": 12,
+    "ReopenIdempotent": true,
+    "CustomPumpHeadM": 6.5,
+    "InternalFeedTemperatureC": 19.97503,
+    "UnsupportedProjectPreserved": true
+  },
+  "HeadlessEquivalence": {
+    "WaterTank": {
+      "TraceRows": 15,
+      "SHA256": "de636312ab73d51a4fb423dd7669902bf7ec7e5b899ebad599c915d71433c72e"
+    },
+    "CoolantValves": {
+      "TraceRows": 24,
+      "SHA256": "39be2bf9e846196a96c4d9b2f9916f75186b92b7548adec5a2c356f9321096cb"
+    },
+    "DrawingProbe": {
+      "Defaults": [
+        "Asap|400|Upright",
+        "Asap|600|Upright",
+        "Asap|400|Italic",
+        "Asap|600|Italic"
+      ],
+      "PngSHA256": "db055a5ca0bc825f69c8b29cbe8ed999d35f0fb3e1aabc5ef0780d35eb03567d",
+      "Override": "Asap|400"
+    }
+  },
+  "VerificationEnvironment": {
+    "KernelPlatform": "Linux-x86_64",
+    "DotNetRuntime": "11.0.0",
+    "WorkerPathOverride": false,
+    "NativeLibraryPathOverride": false
+  }
+}

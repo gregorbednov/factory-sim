@@ -1,0 +1,10 @@
+{
+  "WaterApparatus": 6,
+  "OtherApparatus": 6,
+  "PreservedConnections": 9,
+  "PreservedPlcBindings": 20,
+  "SampledBoundaries": 4,
+  "NativePneumaticTraceUnchanged": true,
+  "WaterTagsMatchIsolatedDwsim": true,
+  "ReopenIdempotent": true
+}

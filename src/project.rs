@@ -12,6 +12,8 @@ pub mod equipment_repository;
 mod material;
 pub mod signal_fault;
 mod tag_description;
+pub(crate) mod water_model;
+use water_model::{WaterDefault, WaterModel};
 
 pub use material::{MaterialTerminal, MaterialTopology};
 
@@ -69,6 +71,12 @@ impl Default for InstructorView {
 pub struct Project {
     pub version: u32,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water_model: Option<WaterModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dwsim_step_ms: Option<u16>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub water_defaults: BTreeMap<String, BTreeSet<WaterDefault>>,
     #[serde(default)]
     pub production: Production,
     pub parts: Vec<Part>,
@@ -449,10 +457,8 @@ impl Part {
             PartKind::WaterDrain {
                 size: [_, y, _], ..
             } if !outlet => (0.0, 0.5 * y, 0.0, 1.0),
-            PartKind::WaterJunction {
-                size: [x, _, width],
-                ..
-            } => {
+            PartKind::WaterJunction { size: [x, _, width], .. }
+            | PartKind::Glycol { size: [x, _, width], device: GlycolDevice::Junction { .. } } => {
                 if self.kind.water_port_count(outlet) == 2 {
                     z = if port == 0 {
                         -0.32 * width
@@ -543,7 +549,8 @@ impl PartKind {
         match self {
             Self::WaterSource { .. } => u8::from(outlet),
             Self::WaterDrain { .. } | Self::WaterFiller { .. } => u8::from(!outlet),
-            Self::WaterJunction { mixing, .. } => {
+            Self::WaterJunction { mixing, .. }
+            | Self::Glycol { device: GlycolDevice::Junction { mixing }, .. } => {
                 if *mixing == outlet {
                     1
                 } else {
@@ -686,8 +693,12 @@ impl PartKind {
             },
             Self::Glycol { device, .. } => match device {
                 GlycolDevice::Buffer { .. } => "Glycol buffer",
+                GlycolDevice::SolutionBuffer { .. } => "Coolant buffer",
                 GlycolDevice::Pump { .. } => "Circulation pump",
                 GlycolDevice::Cooler { .. } => "Glycol cooler",
+                GlycolDevice::Junction { mixing: false } => "Coolant splitter",
+                GlycolDevice::Junction { mixing: true } => "Coolant mixer",
+                GlycolDevice::BranchValve { .. } => "Coolant control valve",
             },
             Self::Air { device, .. } => match device {
                 AirDevice::Source { .. } => "Compressed air source",
@@ -901,6 +912,9 @@ impl Project {
         Self {
             version: SCHEMA_VERSION,
             name: name.into(),
+            water_model: None,
+            dwsim_step_ms: None,
+            water_defaults: BTreeMap::new(),
             production: Default::default(),
             parts: Vec::new(),
             robots: Default::default(),
@@ -964,6 +978,32 @@ impl Project {
         let mut project = self.clone();
         project.version = SCHEMA_VERSION;
         Ok(serde_json::to_string_pretty(&project)?)
+    }
+
+    /// Only explicit solver selection may upgrade a legacy document. Apply defaults
+    /// before deserialization, while omitted fields can still be distinguished.
+    pub(crate) fn load_for_dwsim(path: &Path) -> Result<Self> {
+        let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let mut reader = crate::factory::Reader::new(&bytes)?;
+        ensure!(reader.kind() == crate::factory::Kind::Project, "Expected a project");
+        let mut scene = reader.content()?;
+        if let Some(object) = scene.as_object_mut() {
+            if object.get("water_model").is_some_and(|model| {
+                model.is_null() || model == "factory_sim"
+            }) {
+                object.remove("water_model");
+            }
+            if let Some(reason) = water_model::migrate(object) {
+                anyhow::bail!("{reason}");
+            }
+        }
+        let project: Self = serde_json::from_value(scene)?;
+        project.validate()?;
+        ensure!(
+            project.has_dwsim_water_model(),
+            "the project does not contain a supported DWSIM water circuit"
+        );
+        Ok(project)
     }
 
     pub fn load(path: &Path) -> Result<Self> {
@@ -1174,6 +1214,13 @@ impl Project {
                 }
             }
         }
+        let before = &self.parts[index];
+        if let Some(defaults) = self.water_defaults.get_mut(&before.id) {
+            defaults.retain(|field| field.unchanged(&before.kind, &part.kind));
+            if defaults.is_empty() {
+                self.water_defaults.remove(&before.id);
+            }
+        }
         self.update_robot_mounts(index, Some(&part));
         self.parts[index] = part;
         let disabled = if discontinued.is_empty() {
@@ -1226,6 +1273,7 @@ impl Project {
         let index = self.parts.iter().position(|part| part.id == id)?;
         self.update_robot_mounts(index, None);
         self.parts.remove(index);
+        self.water_defaults.remove(id);
         self.equipment_instances.remove(id);
         self.materials.remove_part(id);
         self.active_operations.remove(id);
@@ -1286,6 +1334,16 @@ impl Project {
             driver.remove_bindings(&removed);
         }
         crate::softplc::remove_bindings(&mut self.controllers, removed)
+    }
+
+    pub(crate) fn has_dwsim_water_model(&self) -> bool {
+        self.water_model.is_some_and(WaterModel::uses_dwsim)
+    }
+
+    pub(crate) fn has_configured_coolant(&self) -> bool {
+        self.parts.iter().any(|part| {
+            matches!(part.kind, PartKind::Glycol { device, .. } if device.coolant().is_some())
+        })
     }
 
     fn check_pipe(&self, pipe: &Pipe, existing: &[Pipe]) -> Result<()> {
@@ -1412,7 +1470,7 @@ impl Project {
                         (origin, destination),
                         (
                             K::Glycol {
-                                device: G::Buffer { .. },
+                                device: G::Buffer { .. } | G::SolutionBuffer { .. },
                                 ..
                             },
                             K::Glycol {
@@ -1437,13 +1495,53 @@ impl Project {
                                 ..
                             },
                             K::Glycol {
-                                device: G::Buffer { .. },
+                                device: G::Buffer { .. } | G::SolutionBuffer { .. },
                                 ..
                             }
                         )
-                    ),
+                    ) || (self.water_model == Some(WaterModel::Dwsim)
+                        && matches!((origin, destination),
+                            (K::WaterHeatExchanger { .. }, K::WaterHeatExchanger { .. })
+                            | (K::Glycol { device: G::Pump { .. }, .. },
+                                K::Glycol { device: G::Junction { mixing: false }, .. })
+                            | (K::Glycol { device: G::Junction { mixing: false }, .. },
+                                K::WaterHeatExchanger { .. })
+                            | (K::WaterHeatExchanger { .. },
+                                K::Glycol { device: G::Junction { mixing: true }, .. })
+                            | (
+                                K::Glycol { device: G::Junction { mixing: false } | G::BranchValve { .. }, .. }
+                                | K::WaterHeatExchanger { .. },
+                                K::Glycol { device: G::BranchValve { .. }, .. }
+                            )
+                            | (K::Glycol { device: G::BranchValve { .. }, .. },
+                                K::WaterHeatExchanger { .. }
+                                | K::Glycol { device: G::Junction { mixing: true }, .. })
+                            | (K::Glycol { device: G::Junction { mixing: true }, .. },
+                                K::Glycol { device: G::Cooler { .. }, .. }))),
                     "unsupported glycol connection {from} → {to}"
                 );
+                if self.water_model == Some(WaterModel::Dwsim) {
+                    let has_buffer = |kind: &PartKind| matches!(kind, K::Glycol {
+                        device: G::Buffer { .. } | G::SolutionBuffer { .. }, ..
+                    });
+                    if !has_buffer(origin) {
+                        let mut pending = vec![to];
+                        let mut visited = BTreeSet::new();
+                        while let Some(node) = pending.pop() {
+                            if kind(node).is_some_and(has_buffer) {
+                                continue;
+                            }
+                            ensure!(node != from, "a coolant circuit needs a buffer to close the loop");
+                            if visited.insert(node) {
+                                pending.extend(existing.iter().filter(|pipe|
+                                    pipe.from == node && kind(node).and_then(|kind|
+                                        kind.port_medium(true, pipe.from_port)) == Some(medium)
+                                ).map(|pipe| pipe.to.as_str()));
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
                 let mut node = to;
                 for count in 1..=existing.len() {
                     let Some(link) = existing.iter().find(|link| {
@@ -1463,9 +1561,21 @@ impl Project {
             }
             Medium::Water => {}
         }
+        // A networked tank supplies its held contents before accepting return flow.
+        // Cycles consisting only of instantaneous apparatus still have no causal order.
+        let holds_contents = |kind: &PartKind| {
+            self.has_dwsim_water_model()
+                && matches!(kind, K::HeatedTank(tank) if tank.networked)
+        };
+        if holds_contents(origin) {
+            return Ok(());
+        }
         let mut pending = vec![to];
         let mut visited = BTreeSet::new();
         while let Some(node) = pending.pop() {
+            if kind(node).is_some_and(holds_contents) {
+                continue;
+            }
             ensure!(
                 node != from,
                 "water pipe {from} → {to} would create a cycle"
@@ -1493,6 +1603,18 @@ impl Project {
 
     #[cfg(any(feature = "studio", feature = "web", test))]
     pub fn replace_pipes(&mut self, pipes: Vec<Pipe>) {
+        self.water_defaults.retain(|id, fields| {
+            if fields.contains(&WaterDefault::PipeResistance)
+                && self.pipes.iter().filter(|pipe| &pipe.from == id).any(|before| {
+                    !pipes.iter().any(|after| after.from == before.from && after.from_port == before.from_port
+                        && after.to == before.to && after.to_port == before.to_port
+                        && after.resistance_per_m == before.resistance_per_m)
+                })
+            {
+                fields.remove(&WaterDefault::PipeResistance);
+            }
+            !fields.is_empty()
+        });
         self.process_diagram.retain_routes(&pipes);
         for variant in self.diagram_variants.values_mut() {
             variant.sheet.retain_routes(&pipes);
@@ -2102,10 +2224,8 @@ impl Project {
                     role("flow_kg_s", "Mass flow (kg/s)", Sensor, Float(0.0), None);
                 }
                 PartKind::Glycol { device, .. } => match device {
-                    GlycolDevice::Buffer {
-                        initial_temperature_c,
-                        ..
-                    } => {
+                    GlycolDevice::Buffer { initial_temperature_c, .. }
+                    | GlycolDevice::SolutionBuffer { initial_temperature_c, .. } => {
                         role(
                             "supply_temperature_c",
                             "Glycol supply temperature (°C)",
@@ -2123,6 +2243,13 @@ impl Project {
                     }
                     GlycolDevice::Pump { .. } => {
                         role("enabled", "Enable", Actuator, Bool(false), None)
+                    }
+                    GlycolDevice::BranchValve { .. } => {
+                        role("opening_pct", "Valve opening (%)", Actuator, Float(0.0), Some([0.0, 100.0]));
+                    }
+                    GlycolDevice::Junction { .. } => {
+                        role("branch_1_l_s", "First branch flow (L/s)", Sensor, Float(0.0), None);
+                        role("branch_2_l_s", "Second branch flow (L/s)", Sensor, Float(0.0), None);
                     }
                     GlycolDevice::Cooler { .. } => {
                         role("enabled", "Enable", Actuator, Bool(false), None);
@@ -2228,6 +2355,16 @@ impl Project {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if let Some(step) = self.dwsim_step_ms {
+            ensure!(
+                matches!(step, water_model::DEFAULT_STEP_MS | water_model::SHORT_STEP_MS),
+                "the DWSIM step must be 250 or 500 milliseconds"
+            );
+            ensure!(
+                self.has_dwsim_water_model(),
+                "a configured DWSIM step requires the DWSIM solver"
+            );
+        }
         for experiment in &self.experiments { experiment.validate()?; }
         ensure!(
             matches!(self.version, 1 | SCHEMA_VERSION),
@@ -2483,6 +2620,15 @@ impl Project {
                                 (0.001..=1e5).contains(&volume_l)
                                     && (-10.0..=95.0).contains(&initial_temperature_c)
                             }
+                            GlycolDevice::SolutionBuffer {
+                                volume_l, initial_temperature_c, coolant,
+                            } => {
+                                (0.001..=1e5).contains(&volume_l)
+                                    && (1..=coolant.solute.max_mass_percent()).contains(&coolant.mass_percent)
+                                    && (1.0..=coolant.solute.max_temperature_c()).contains(&initial_temperature_c)
+                            }
+                            GlycolDevice::Junction { .. } => true,
+                            GlycolDevice::BranchValve { resistance } => resistance.is_finite() && resistance > 0.0,
                             GlycolDevice::Pump {
                                 shutoff_head_m,
                                 max_flow_l_s,

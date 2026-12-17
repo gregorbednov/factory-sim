@@ -1,0 +1,51 @@
+{
+  "FactorySimVersion": "0.6.1",
+  "DotnetSdkVersion": "11.0.100",
+  "ThermodynamicStepSeconds": 0.5,
+  "FactorySimAndAutonomousDwsim": {
+    "ComparedStates": 25,
+    "FirstStepBranchFlowsLitresPerSecond": [
+      0.18181619,
+      0.0864509
+    ],
+    "FlowRatioFromResistance": 2.1031151998456012,
+    "PeakFlowResidualLitresPerSecond": 5.551115123125783e-17,
+    "PeakEnergyResidualKJ": 8.948397578478762e-14,
+    "ResistanceSwapReversedDominantBranch": true,
+    "MixerInletOrderVerified": true,
+    "IncompleteBranchRejected": true
+  },
+  "RealtimeParallelCooling": {
+    "DurationSeconds": 11,
+    "CompletedBoundaries": 22,
+    "LagToleranceMs": 250,
+    "WorstEngineStepMs": 87.83370000000001,
+    "WorstWorkerReplyLatenessMs": 88.90346999999997,
+    "Overruns": 0
+  },
+  "UnchangedSeriesTraceSha256": "9174cc50e3930d129cd4758de75df868cae5023911795840f34cf4a583d60bb8",
+  "Regressions": {
+    "coolant-series": {
+      "ComparedStates": 25,
+      "InitialWaterToBrinePowerW": 10070.447,
+      "InitialBrineToReceiverPowerW": 2020.5219,
+      "PeakEnergyResidualKJ": 1.819100425848319e-13,
+      "SharedPumpStopAndRestartVerified": true,
+      "ConflictingThermalOrderRejected": true
+    },
+    "coupled-glycol": {
+      "ComparedStates": 29,
+      "Residuals": {
+        "water_energy_kj": 8.659739592076221e-14,
+        "glycol_energy_kj": 7.993605777301127e-15,
+        "combined_energy_kj": 8.681944052568724e-14,
+        "exchanger_kw": 1.7763568394002505e-15
+      },
+      "WaterFinalC": 31.239786,
+      "GlycolFinalC": 19.683975,
+      "GlycolPumpStopAndRestartVerified": true,
+      "IndependentRingsVerified": true,
+      "IncompleteRingRejected": true
+    }
+  }
+}

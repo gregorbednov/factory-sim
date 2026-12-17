@@ -54,6 +54,15 @@ enum Commands {
     },
     /// List compiled SoftPLC backends and optional capabilities.
     PlcBackends,
+    /// Run the isolated DWSIM water tank reference through FactorySim's physical clock.
+    #[cfg(not(target_arch = "wasm32"))]
+    DwsimTankReference {
+        /// Path to DWSIM.WaterTankReference.dll.
+        assembly: PathBuf,
+        /// Pause for 150 ms at this model second before resuming.
+        #[arg(long)]
+        pause_at_second: Option<u64>,
+    },
     /// Export replication measurements to the DES physical-observation format.
     ExportObservations {
         report: PathBuf,
@@ -112,11 +121,20 @@ enum Commands {
         /// Start simulating as soon as the editor opens.
         #[arg(long)]
         run: bool,
+        /// Select the DWSIM worker for water circuits opened in Studio.
+        #[arg(long, value_name = "ASSEMBLY")]
+        dwsim_worker: Option<PathBuf>,
     },
     /// List built-in examples, or write a .factory document to stdout.
     Examples { id: Option<String> },
     /// Check a project and its symbol mappings.
     Validate { project: PathBuf },
+    /// Save a migrated water project as a separate .factory file.
+    MigrateWater {
+        project: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Export a scene instance as an equipment package.
     ExportEquipment {
         project: PathBuf,
@@ -162,6 +180,18 @@ enum Commands {
     /// Run a project without a window.
     Run {
         project: PathBuf,
+        /// Use the optional DWSIM module for this run without changing the document.
+        #[arg(long, conflicts_with = "factory_water")]
+        dwsim: bool,
+        /// Use the given DWSIM worker assembly to compute the project's water circuit.
+        #[arg(long, value_name = "ASSEMBLY")]
+        dwsim_worker: Option<PathBuf>,
+        /// Select a 250 or 500 millisecond DWSIM step for this run.
+        #[arg(long, conflicts_with = "factory_water")]
+        dwsim_step_ms: Option<u16>,
+        /// Use the built-in Factory Sim water model for this run.
+        #[arg(long, conflicts_with = "dwsim_worker")]
+        factory_water: bool,
         /// Run a deterministic number of ticks without a network connection.
         #[arg(long, conflicts_with = "seconds")]
         ticks: Option<u64>,
@@ -271,7 +301,7 @@ fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     #[cfg(feature = "desktop-package")]
     if std::env::args_os().len() == 1 {
-        return studio::open(None, None, None, false);
+        return studio::open(None, None, None, false, None);
     }
     #[cfg(feature = "studio")]
     if let [_, filename] = std::env::args_os().collect::<Vec<_>>().as_slice() {
@@ -279,10 +309,14 @@ fn main() -> Result<()> {
         if p.extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("factory"))
         {
-            return studio::open(Some(p.to_owned()), None, None, false);
+            return studio::open(Some(p.to_owned()), None, None, false, None);
         }
     }
     match Cli::parse().command {
+        #[cfg(not(target_arch = "wasm32"))]
+        Commands::DwsimTankReference { assembly, pause_at_second } => {
+            sim::dwsim::run(&assembly, pause_at_second)
+        }
         Commands::PlcBackends=>{
             let registry=softplc::Registry::builtin()?;
             let backends:Vec<_>=registry.backends().map(|b|serde_json::json!({"id":b.id(),"version":b.version(),"capabilities":b.capabilities(),"starter":b.starter_program()})).collect();
@@ -294,7 +328,8 @@ fn main() -> Result<()> {
             backend,
             fps_limit,
             run,
-        } => studio::open(project, backend, fps_limit, run),
+            dwsim_worker,
+        } => studio::open(project, backend, fps_limit, run, dwsim_worker),
         Commands::Examples { id } => {
             if let Some(id) = id {
                 let (_, example) = examples::catalog()
@@ -309,6 +344,14 @@ fn main() -> Result<()> {
             Ok(())
         }
         Commands::Model { command } => model_io::run(command),
+        Commands::MigrateWater { project, output } => {
+            let project = Project::load_for_dwsim(&project)?;
+            let data = factory::encode_typed(factory::Kind::Project, &project)?;
+            let mut file = fs::OpenOptions::new().create_new(true).write(true).open(&output)
+                .with_context(|| format!("create {}", output.display()))?;
+            file.write_all(&data)?;
+            Ok(())
+        }
         Commands::Validate { project } => {
             let data = fs::read(&project)?;
             let mut reader = factory::Reader::new(&data)?;
@@ -534,13 +577,37 @@ fn main() -> Result<()> {
             seconds,
             script,
             trace_every,
+            dwsim,
+            dwsim_worker,
+            dwsim_step_ms,
+            factory_water,
             no_io,
         } => {
-            let project = Project::load(&project)?;
-            if let Some(ticks) = ticks {
-                run_offline(project, ticks, script, trace_every)
+            let mut project = if dwsim || dwsim_worker.is_some() || dwsim_step_ms.is_some() {
+                Project::load_for_dwsim(&project)?
             } else {
-                run_realtime(project, seconds, trace_every, !no_io)
+                Project::load(&project)?
+            };
+            if let Some(step) = dwsim_step_ms {
+                project.dwsim_step_ms = Some(step);
+                project.validate()?;
+            } else if factory_water {
+                project.water_model = Some(project::water_model::WaterModel::FactorySim);
+                project.dwsim_step_ms = None;
+                project.validate()?;
+            }
+            if project.water_model == Some(project::water_model::WaterModel::Mixed) {
+                log::warn!("DWSIM calculates supported circuits. Other circuits use the FactorySim solver.");
+            }
+            let mut sim = Simulation::new(project)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            sim.select_dwsim(dwsim_worker);
+            #[cfg(target_arch = "wasm32")]
+            anyhow::ensure!(dwsim_worker.is_none(), "DWSIM requires a native worker process");
+            if let Some(ticks) = ticks {
+                run_offline(sim, ticks, script, trace_every)
+            } else {
+                run_realtime(sim, seconds, trace_every, !no_io)
             }
         }
         Commands::Des { command } => des_cli::execute(command),
@@ -575,7 +642,7 @@ fn main() -> Result<()> {
 }
 
 fn run_offline(
-    project: Project,
+    mut sim: Simulation,
     ticks: u64,
     script: Option<PathBuf>,
     trace_every: Option<u64>,
@@ -585,7 +652,6 @@ fn run_offline(
         .map(|path| factory::read(path,factory::Kind::Commands))
         .transpose()?;
     let events = experiment::parse_commands(script.as_deref(), ticks)?;
-    let mut sim = Simulation::new(project)?;
     sim.prepare_controllers()?;
     let mut events = events.iter().peekable();
     let ticks = sim.steps_available(ticks);
@@ -600,12 +666,12 @@ fn run_offline(
 }
 
 fn run_realtime(
-    project: Project,
+    simulation: Simulation,
     seconds: Option<u64>,
     trace_every: Option<u64>,
     io: bool,
 ) -> Result<()> {
-    let session = Session::new(project, io)?;
+    let session = Session::from_simulation(simulation, io)?;
     let handle = &session.runtime.handle;
     handle.execute(Action::Run)?;
     let rt = tokio::runtime::Builder::new_current_thread()

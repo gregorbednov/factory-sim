@@ -5,9 +5,60 @@ use crate::{
     production::Equipment,
     project::{
         Part, PartKind, Pipe, Project, Tag, Value,
-        media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger},
+        media::{AirDevice, CoolantRecipe, CoolantSolute, GlycolDevice, Medium, SteamDevice, SteamExchanger},
     },
 };
+
+fn coolant_controls(ui: &mut Ui, language: Language, device: &mut GlycolDevice) -> bool {
+    let (volume_l, initial_temperature_c, current) = match *device {
+        GlycolDevice::Buffer { volume_l, initial_temperature_c } => (volume_l, initial_temperature_c, None),
+        GlycolDevice::SolutionBuffer { volume_l, initial_temperature_c, coolant } => {
+            (volume_l, initial_temperature_c, Some(coolant))
+        }
+        _ => return false,
+    };
+    let default = "Default coolant (30% propylene glycol by mass)";
+    let previous = current.map(|recipe| recipe.solute);
+    let mut selected = previous;
+    ui.label(language.text("Coolant composition"));
+    egui::ComboBox::from_id_salt("coolant composition")
+        .selected_text(language.text(previous.map_or(default, CoolantSolute::label)))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut selected, None, language.text(default));
+            for solute in [
+                CoolantSolute::PropyleneGlycol,
+                CoolantSolute::EthyleneGlycol,
+                CoolantSolute::SodiumChloride,
+                CoolantSolute::Glycerol,
+                CoolantSolute::CalciumChloride,
+            ] {
+                ui.selectable_value(&mut selected, Some(solute), language.text(solute.label()));
+            }
+        });
+    let mut changed = selected != previous;
+    if changed {
+        *device = match selected {
+            None => GlycolDevice::Buffer { volume_l, initial_temperature_c },
+            Some(solute) => GlycolDevice::SolutionBuffer {
+                volume_l,
+                initial_temperature_c: initial_temperature_c.clamp(1.0, solute.max_temperature_c()),
+                coolant: CoolantRecipe {
+                    solute,
+                    mass_percent: current.map_or(30, |recipe| recipe.mass_percent)
+                        .min(solute.max_mass_percent()),
+                },
+            },
+        };
+    }
+    if let GlycolDevice::SolutionBuffer { coolant, .. } = device {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(language.text("Coolant concentration (% by mass)"));
+            changed |= ui.add(egui::DragValue::new(&mut coolant.mass_percent)
+                .range(1..=coolant.solute.max_mass_percent())).changed();
+        });
+    }
+    changed
+}
 
 pub(super) fn properties(
     ui: &mut Ui,
@@ -65,6 +116,12 @@ pub(super) fn properties(
             .monospace()
             .color(ui.visuals().weak_text_color()),
     );
+    if let Some(defaults) = project.water_defaults.get(&part.id) {
+        ui.label(language.text("Defaults applied during DWSIM migration"));
+        for field in defaults {
+            ui.label(language.text(field.label()));
+        }
+    }
     ui.add_enabled_ui(editable, |ui| {
         changed |= ui.text_edit_singleline(&mut part.name).changed();
         ui.label(
@@ -504,7 +561,7 @@ pub(super) fn properties(
                     egui::ComboBox::new("secondary-medium", language.text("Secondary medium"))
                         .selected_text(language.text(match before {
                             Medium::Steam => "Steam to condensate",
-                            Medium::PropyleneGlycol30 => "Propylene glycol 30%",
+                            Medium::PropyleneGlycol30 => "Coolant circuit",
                             _ => "Water",
                         }))
                         .show_ui(ui, |ui| {
@@ -516,7 +573,7 @@ pub(super) fn properties(
                             ui.selectable_value(
                                 secondary_medium,
                                 Medium::PropyleneGlycol30,
-                                language.text("Propylene glycol 30%"),
+                                language.text("Coolant circuit"),
                             );
                             ui.selectable_value(
                                 secondary_medium,
@@ -576,6 +633,7 @@ pub(super) fn properties(
             }
             PartKind::Glycol { size, device } => {
                 changed |= dimensions(ui, size, 0.02..=1000.0);
+                changed |= coolant_controls(ui, language, device);
                 let fields: &mut [(&str, &mut f32, f32, f32, f32)] = match device {
                     GlycolDevice::Buffer {
                         volume_l,
@@ -589,6 +647,15 @@ pub(super) fn properties(
                             95.0,
                             0.1,
                         ),
+                    ],
+                    GlycolDevice::SolutionBuffer { volume_l, initial_temperature_c, coolant } => &mut [
+                        ("Buffer volume (L)", volume_l, 0.001, 100000.0, 0.1),
+                        ("Initial temperature (°C)", initial_temperature_c, 1.0,
+                         coolant.solute.max_temperature_c(), 0.1),
+                    ],
+                    GlycolDevice::Junction { .. } => &mut [],
+                    GlycolDevice::BranchValve { resistance } => &mut [
+                        ("Fully open resistance", resistance, 0.0001, 1e8, 0.1),
                     ],
                     GlycolDevice::Pump {
                         shutoff_head_m,

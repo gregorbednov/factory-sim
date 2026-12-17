@@ -1,0 +1,92 @@
+{
+  "FactorySimVersion": "0.6.1",
+  "ThermodynamicStepSeconds": 0.5,
+  "FactorySimAndEmbeddedNautilus": {
+    "ComparedStates": 25,
+    "BranchFlowsLitresPerSecond": {
+      "BeforeThrottling": [
+        0.16610688,
+        0.09769662
+      ],
+      "AfterThrottling": [
+        0.13596046,
+        0.1215113
+      ],
+      "AfterClosingFirst": [
+        0.0,
+        0.21473502
+      ],
+      "AfterClosingBoth": [
+        0.0,
+        0.0
+      ],
+      "AfterReopeningBoth": [
+        0.16699629,
+        0.09873056
+      ]
+    },
+    "MaximumEnergyResidualKJ": 8.243405957841787e-14,
+    "EmbeddedNautilusByteIdenticalWithWorkerDelayMs": 100
+  },
+  "StandaloneNautilus": {
+    "PollPeriodMs": 100,
+    "InjectedWorkerDelayMs": 900,
+    "ReplyLatenessToleranceMs": 250,
+    "Ordinary": {
+      "Readbacks": 105,
+      "MaxSampleAgeMs": 558.178706,
+      "ClosureToFirstEffectMs": 379.363285,
+      "ScheduledClosureToFirstEffectMs": 533.854819,
+      "ClosureTimingAffectedByDelay": false,
+      "MaxReplyLatenessMs": 88.48537399999987,
+      "LateBoundaries": [],
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "LastWorkerTick": 1320
+    },
+    "DelayedWorker": {
+      "Readbacks": 108,
+      "MaxSampleAgeMs": 1299.993989,
+      "ClosureToFirstEffectMs": 99.540885,
+      "ScheduledClosureToFirstEffectMs": 1027.786455,
+      "ClosureTimingAffectedByDelay": true,
+      "MaxReplyLatenessMs": 917.4904720000004,
+      "LateBoundaries": [
+        480,
+        540
+      ],
+      "ReadsOfPreviousSampleDuringDelay": 9,
+      "LastWorkerTick": 1320
+    }
+  },
+  "UnchangedPassiveParallelTraceSha256": "0ed51e370653c2be592715c89f164f4a9b68258dfaf35aea720e1d962934ba03",
+  "Regressions": {
+    "coolant-parallel": {
+      "ComparedStates": 25,
+      "FirstStepBranchFlowsLitresPerSecond": [
+        0.18181619,
+        0.0864509
+      ],
+      "FlowRatioFromResistance": 2.1031151998456012,
+      "PeakFlowResidualLitresPerSecond": 5.551115123125783e-17,
+      "PeakEnergyResidualKJ": 8.948397578478762e-14,
+      "ResistanceSwapReversedDominantBranch": true,
+      "MixerInletOrderVerified": true,
+      "IncompleteBranchRejected": true
+    },
+    "coolant-series": {
+      "ComparedStates": 25,
+      "InitialWaterToBrinePowerW": 10070.447,
+      "InitialBrineToReceiverPowerW": 2020.5219,
+      "PeakEnergyResidualKJ": 1.819100425848319e-13,
+      "SharedPumpStopAndRestartVerified": true,
+      "ConflictingThermalOrderRejected": true
+    },
+    "nautilus-temperature": {
+      "TimerOnTick": 180,
+      "FirstHeatTick": 240,
+      "CutoffTick": 600,
+      "CutoffTemperatureC": 20.083775,
+      "IdenticalRuns": 2
+    }
+  }
+}

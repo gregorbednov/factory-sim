@@ -1,0 +1,18 @@
+{
+  "ExplicitRunRefusalVerified": true,
+  "ExplicitMigrateRefusalVerified": true,
+  "NativeFallbackTraceUnchanged": true,
+  "MigratedDwsimCircuits": 2,
+  "ReopenedTraceByteIdentical": true,
+  "PreservedCustomPumpHeadM": 6.5,
+  "SampledBoundaries": 4,
+  "CombinedTagsMatchSeparateDwsimRuns": true,
+  "PreservedPlcBindings": 24,
+  "MixedProjectMatchesIndependentSolvers": true,
+  "MixedProjectStepMsVerified": [
+    250,
+    500
+  ],
+  "MixedProjectBoundariesPerRun": 4,
+  "MixedReopenedTraceByteIdentical": true
+}

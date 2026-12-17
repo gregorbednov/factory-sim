@@ -1,0 +1,89 @@
+{
+  "FactorySimVersion": "0.6.1",
+  "DotnetSdkVersion": "11.0.100",
+  "ThermodynamicStepSeconds": 0.5,
+  "FactorySimAndAutonomousDwsim": {
+    "ComparedStates": 25,
+    "InitialWaterToBrinePowerW": 10070.447,
+    "InitialBrineToReceiverPowerW": 2020.5219,
+    "PeakEnergyResidualKJ": 1.819100425848319e-13,
+    "SharedPumpStopAndRestartVerified": true,
+    "ConflictingThermalOrderRejected": true
+  },
+  "RealtimeSeriesCooling": {
+    "InitialRun": {
+      "DurationSeconds": 11,
+      "CompletedBoundaries": 22,
+      "LagToleranceMs": 250,
+      "WorstEngineStepMs": 463.1953,
+      "WorstWorkerReplyLatenessMs": 472.82486399999993,
+      "Overruns": 7,
+      "ConfigurationToInitialReplyMs": 17774.837732
+    },
+    "HostCpuPressureObservedAfterInitialRun": "some avg10=82.94 avg60=82.01 avg300=67.23 total=9395209334",
+    "RepeatAfterRegressions": {
+      "CumulativeWorkerCpuMs": 3860.0,
+      "WorstRecordedWorkerCpuStepMs": 310.0,
+      "CpuPressureBefore": "some avg10=57.81 avg60=61.74 avg300=64.34 total=9493571919",
+      "HostLoadBefore": "20.53 23.97 17.57 13/2293 2",
+      "DurationSeconds": 11,
+      "CompletedBoundaries": 22,
+      "LagToleranceMs": 250,
+      "WorstEngineStepMs": 265.5455,
+      "WorstWorkerReplyLatenessMs": 267.04320899999993,
+      "Overruns": 1,
+      "ConfigurationToInitialReplyMs": 11962.181791
+    }
+  },
+  "UnchangedCaseTraceSha256": {
+    "brine": "b9c845933280b73831d17120b529ac48240c95436ca911a232a4b54edf8f57b1",
+    "mixed": "d5cba1412074e77c6ed3698d191fee0c65f5841ff4de4b80bd3ee46422eef704"
+  },
+  "Regressions": {
+    "coupled-glycol": {
+      "ComparedStates": 29,
+      "Residuals": {
+        "water_energy_kj": 8.659739592076221e-14,
+        "glycol_energy_kj": 7.993605777301127e-15,
+        "combined_energy_kj": 8.681944052568724e-14,
+        "exchanger_kw": 1.7763568394002505e-15
+      },
+      "WaterFinalC": 31.239786,
+      "GlycolFinalC": 19.683975,
+      "GlycolPumpStopAndRestartVerified": true,
+      "IndependentRingsVerified": true,
+      "IncompleteRingRejected": true
+    },
+    "coupled-steam": {
+      "ComparedStates": 41,
+      "Residuals": {
+        "steam_mass_kg": 3.469446951953614e-18,
+        "shell_duty_kw": 7.105427357601002e-15,
+        "combined_energy_kj": 2.5579538487363607e-13
+      },
+      "SteamDutyBeforeBlockW": 41646.15,
+      "SteamDutyWhileBlockedW": 3.1786063,
+      "SteamDutyAfterDrainW": 41646.15,
+      "GlycolCoolerDutyAfterSteamCutoffW": 3000.0,
+      "BackpressureVerified": true,
+      "InletTemperatureLimitVerified": true,
+      "IncompleteSteamPathRejected": true
+    },
+    "water-recirculation": {
+      "ComparedStates": 29,
+      "HotFinalC": 33.998295,
+      "ColdFinalC": 21.637012,
+      "TotalHeaterEnergyKJ": 5.400000000000001,
+      "LoopEnergyResidualKJ": 1.112887559884257e-12,
+      "WorstInventoryResiduals": {
+        "mass_kg": 0.0,
+        "enthalpy_kj": 8.992806499463768e-14,
+        "solids_mg": 0.0
+      },
+      "DryHeaterInterlockVerified": true,
+      "FullTankInflowLimitVerified": true,
+      "InstantaneousCycleRejected": true,
+      "LegacyCycleRejected": true
+    }
+  }
+}

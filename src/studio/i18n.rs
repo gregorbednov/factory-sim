@@ -489,6 +489,27 @@ impl Language {
             "Control water level and temperature" => "Управление уровнем и температурой воды",
             "Treat, heat and bottle water" => "Подготовка, нагрев и розлив воды",
             "Simulation controls" => "Управление симуляцией",
+            "Water solver" => "Расчёт воды",
+            "Module…" => "Модуль…",
+            "Step 250 ms" => "Шаг 250 мс",
+            "Step 500 ms" => "Шаг 500 мс",
+            "The shorter step updates DWSIM readings more frequently." => {
+                "При коротком шаге показания DWSIM обновляются чаще."
+            }
+            "Use DWSIM" => "Включить DWSIM",
+            "DWSIM module not found" => "Модуль DWSIM не найден",
+            "Install DWSIM or select the worker DLL." => "Установите модуль DWSIM или укажите путь к его DLL.",
+            "Automatic DWSIM migration found no supported liquid circuit." => {
+                "При автопереносе в DWSIM не найдено поддерживаемых жидкостных контуров."
+            }
+            "DWSIM calculates supported circuits. Other circuits use the FactorySim solver." => {
+                "Поддерживаемые контуры рассчитывает DWSIM. Остальные контуры рассчитывает FactorySim."
+            }
+            "Defaults applied during DWSIM migration" => {
+                "Параметры по умолчанию при переносе в DWSIM"
+            }
+            "Select DWSIM worker…" => "Выбрать модуль DWSIM…",
+            "Built-in solver" => "Встроенный расчёт",
             "Inspection" => "Проверка",
             "Setup" => "Настройка",
             "Modeling" => "Моделирование",
@@ -1179,6 +1200,24 @@ impl Language {
             "Insufficient drain pressure difference" => "Недостаточный перепад давления на отводе",
             "Glycol circuit" => "Гликолевый контур",
             "Pneumatics" => "Пневматика",
+            "Coolant buffer" => "Буфер теплоносителя",
+            "Coolant splitter" => "Разветвитель теплоносителя",
+            "Coolant control valve" => "Регулирующий клапан теплоносителя",
+            "Fully open resistance" => "Сопротивление при полном открытии",
+            "Coolant mixer" => "Смеситель теплоносителя",
+            "First branch flow (L/s)" => "Расход первой ветви (л/с)",
+            "Second branch flow (L/s)" => "Расход второй ветви (л/с)",
+            "Coolant composition" => "Состав теплоносителя",
+            "Coolant concentration (% by mass)" => "Концентрация теплоносителя (% по массе)",
+            "Coolant circuit" => "Контур теплоносителя",
+            "Default coolant (30% propylene glycol by mass)" => {
+                "Теплоноситель по умолчанию (30% пропиленгликоля по массе)"
+            }
+            "Propylene glycol" => "Пропиленгликоль",
+            "Ethylene glycol" => "Этиленгликоль",
+            "Sodium chloride brine" => "Раствор хлорида натрия",
+            "Glycerol solution" => "Раствор глицерина",
+            "Calcium chloride brine" => "Раствор хлорида кальция",
             "Glycol buffer" => "Буфер гликоля",
             "Circulation pump" => "Циркуляционный насос",
             "Glycol cooler" => "Охладитель гликоля",

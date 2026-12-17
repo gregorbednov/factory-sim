@@ -1,0 +1,198 @@
+{
+  "FactorySimExecutableSha256": "05141e4b724ebafe2203cf7e1326c7b0df8bf566ae5537b5f3d7e470113ecfa2",
+  "NautilusExecutableSha256": "0ce2007444663b41081042ec46912f0264d4b0daa6d8b3a3bbc7bde61e2dfbe6",
+  "LegacyProject": {
+    "ScanPeriodMs": 100,
+    "PlannedDurationSeconds": 11,
+    "LagToleranceMs": 250,
+    "InjectedDelayMs": 900,
+    "Builds": {
+      "FactorySim": "factory-sim 0.6.1",
+      "DwsimAssemblySha256": "cd8c49555b49c4224e73739cd6e0ab3c12db313283b8e355737827e7fa73b905",
+      "Nautilus": "nautilus dev"
+    },
+    "Nominal": {
+      "Reads": 108,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 600,
+      "CutoffTemperatureC": 20.08,
+      "MaxSampleAgeMs": 549.247129,
+      "EnableToEffectMs": 1043.903971,
+      "CutoffToEffectMs": 1009.459324,
+      "MaxWorkerReplyMs": 114.199347,
+      "MaxLatenessMs": 114.7077720000002,
+      "MaxEngineStepMs": 113.51740000000001,
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "OverrunCount": 0,
+      "Overruns": [],
+      "AffectedTimingChecks": []
+    },
+    "Delayed": {
+      "Reads": 108,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 660,
+      "CutoffTemperatureC": 20.09,
+      "MaxSampleAgeMs": 1316.186216,
+      "EnableToEffectMs": 838.792354,
+      "CutoffToEffectMs": 606.405554,
+      "MaxWorkerReplyMs": 904.005302,
+      "MaxLatenessMs": 904.4298159999998,
+      "MaxEngineStepMs": 50.638200000000005,
+      "ReadsOfPreviousSampleDuringDelay": 9,
+      "OverrunCount": 2,
+      "Overruns": [
+        {
+          "sample_tick": 600,
+          "late_ms": 904.429816,
+          "from_ms": 5250.0,
+          "to_ms": 5904.429816
+        },
+        {
+          "sample_tick": 660,
+          "late_ms": 425.209357,
+          "from_ms": 5750.0,
+          "to_ms": 5925.209357
+        }
+      ],
+      "AffectedTimingChecks": [
+        "temperature threshold and cutoff"
+      ]
+    },
+    "SynchronizedPace": {
+      "normal": {
+        "WallTimeMs": 2869.547104,
+        "AfterInitializationMs": 178.108485,
+        "InjectedTimePerStepMs": 0
+      },
+      "slow": {
+        "WallTimeMs": 6779.217527,
+        "AfterInitializationMs": 3980.68421,
+        "InjectedTimePerStepMs": 250
+      },
+      "CutoffTick": 600,
+      "FirstTimerOutputTick": 180,
+      "TracesByteIdentical": true
+    }
+  },
+  "StudioProject": {
+    "ScanPeriodMs": 100,
+    "PlannedDurationSeconds": 11,
+    "LagToleranceMs": 250,
+    "InjectedDelayMs": 900,
+    "Builds": {
+      "FactorySim": "factory-sim 0.6.1",
+      "DwsimAssemblySha256": "cd8c49555b49c4224e73739cd6e0ab3c12db313283b8e355737827e7fa73b905",
+      "Nautilus": "nautilus dev"
+    },
+    "Nominal": {
+      "Reads": 108,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 600,
+      "CutoffTemperatureC": 20.08,
+      "MaxSampleAgeMs": 549.583464,
+      "EnableToEffectMs": 942.306959,
+      "CutoffToEffectMs": 915.716347,
+      "MaxWorkerReplyMs": 56.646543,
+      "MaxLatenessMs": 57.07819900000004,
+      "MaxEngineStepMs": 52.035900000000005,
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "OverrunCount": 0,
+      "Overruns": [],
+      "AffectedTimingChecks": []
+    },
+    "Delayed": {
+      "Reads": 108,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 660,
+      "CutoffTemperatureC": 20.09,
+      "MaxSampleAgeMs": 1323.095003,
+      "EnableToEffectMs": 939.830635,
+      "CutoffToEffectMs": 1036.072499,
+      "MaxWorkerReplyMs": 909.048007,
+      "MaxLatenessMs": 909.6882009999999,
+      "MaxEngineStepMs": 60.3643,
+      "ReadsOfPreviousSampleDuringDelay": 9,
+      "OverrunCount": 2,
+      "Overruns": [
+        {
+          "sample_tick": 600,
+          "late_ms": 909.688201,
+          "from_ms": 5250.0,
+          "to_ms": 5909.688201
+        },
+        {
+          "sample_tick": 660,
+          "late_ms": 416.489864,
+          "from_ms": 5750.0,
+          "to_ms": 5916.489864
+        }
+      ],
+      "AffectedTimingChecks": [
+        "temperature threshold and cutoff"
+      ]
+    },
+    "SynchronizedPace": {
+      "normal": {
+        "WallTimeMs": 2770.574273,
+        "AfterInitializationMs": 178.016622,
+        "InjectedTimePerStepMs": 0
+      },
+      "slow": {
+        "WallTimeMs": 6880.329093,
+        "AfterInitializationMs": 4201.6124,
+        "InjectedTimePerStepMs": 250
+      },
+      "CutoffTick": 600,
+      "FirstTimerOutputTick": 180,
+      "TracesByteIdentical": true
+    }
+  },
+  "FullCircuitComparison": {
+    "IdenticalBoundariesIncludingInitial": 17,
+    "MaximumMassResidualKg": 0,
+    "MaximumInflowKgPerSecond": 0.20171514076711627,
+    "MaximumOutflowKgPerSecond": 0.1166516242799677
+  },
+  "HydraulicBalances": {
+    "Steps": 46,
+    "PipeResistanceReducedInletAndOutletRates": true,
+    "FlowLimitsVerified": true,
+    "MaximumMassResidualKg": 0.0,
+    "MaximumEnergyResidualKJ": 0.022782748355894,
+    "InletAtHalfOpeningKgPerSecond": 0.1007774667545519,
+    "InletAtFullOpeningKgPerSecond": 0.16553434809301792,
+    "OutletAt40PercentKgPerSecond": 0.046670722745186626,
+    "OutletAt80PercentKgPerSecond": 0.09291965797514314,
+    "EngineMillisecondsMedian": 9.13525,
+    "EngineMillisecondsMax": 55.386199999999995
+  },
+  "StudioMigrationCheck": {
+    "PumpHeadDefaultM": 4,
+    "SavedCustomPumpHeadM": 6,
+    "PumpHeadDefaultMarkerCleared": true,
+    "PreservedModbusBindings": 12
+  },
+  "AutonomousReference": {
+    "EngineVersion": "11.0.0.0",
+    "RuntimeVersion": "11.0.0",
+    "PropertyPackage": "Steam Tables (IAPWS-IF97)",
+    "VolumeM3": 0.04,
+    "InitialVolumeM3": 0.02,
+    "AmbientTemperatureK": 293.15,
+    "NominalPressurePa": 101325,
+    "DurationSeconds": 60,
+    "HeaterKW": 2,
+    "HeatLossKWPerK": 0.008,
+    "AnalyticalDeltaK": 1.43129378914586,
+    "StepDeltaK": 3.1692125276094885e-05,
+    "Passed": true,
+    "Tolerances": {
+      "temperatureToleranceK": 0.05,
+      "stepToleranceK": 0.01,
+      "massToleranceKg": 1e-08,
+      "energyToleranceKJ": 0.12,
+      "levelToleranceM": 0.005,
+      "pressureTolerancePa": 1
+    }
+  }
+}

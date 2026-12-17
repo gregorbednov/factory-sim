@@ -1,0 +1,28 @@
+{
+  "FactorySimAndAutonomousDwsim": {
+    "ComparedStates": 53,
+    "BottlesDelivered": 2,
+    "DoseL": 0.44999998807907104,
+    "DeliveredIntoBottlesL": 1.3499999642372131,
+    "DoseBalanceResidualL": 0.0,
+    "OneTickFilterReplacementObserved": true,
+    "Balances": {
+      "volumetric_l_s": 1.1243927455772962e-09,
+      "energy_kw": 9.446367421617197e-08,
+      "filter_mg": 2.842170943040401e-14
+    }
+  },
+  "RealtimeFactorySim": {
+    "DurationSeconds": 11,
+    "CompletedBoundaries": 22,
+    "LagToleranceMs": 250,
+    "WorstEngineStepMs": 26.8885,
+    "WorstWorkerReplyLatenessMs": 28.080979000000298,
+    "Overruns": 0
+  },
+  "IndependentExchangerCases": {
+    "Cases": 64,
+    "WorstEnergyResidualKW": 3.552713678800501e-15
+  },
+  "LegacyFactorySimTraceSha256": "394a10a35a9da81429ea5c0ac0a1df3697b8f3650427a8d16fd8a9941cc3a181"
+}

@@ -1,0 +1,25 @@
+{
+  "ToleranceMs": 250,
+  "InjectedDelayMs": 900,
+  "NominalWarnings": 0,
+  "RecoveredLag": {
+    "StartMs": 5241.1,
+    "EndMs": 5911.9,
+    "PeakMs": 918.4,
+    "StartTick": 598,
+    "EndTick": 709,
+    "EndReason": "recovered"
+  },
+  "LagAtRunEnd": {
+    "StartMs": 741.5,
+    "EndMs": 1001.2,
+    "PeakMs": 517.9,
+    "StartTick": 58,
+    "EndTick": 58,
+    "EndReason": "run ended"
+  },
+  "NautilusReadsDuringDelay": 9,
+  "AffectedTimingChecks": [
+    "temperature threshold and cutoff"
+  ]
+}

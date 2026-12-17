@@ -92,10 +92,8 @@ impl Media {
             match part.kind {
                 PartKind::Glycol {
                     device:
-                        GlycolDevice::Buffer {
-                            initial_temperature_c,
-                            ..
-                        },
+                        GlycolDevice::Buffer { initial_temperature_c, .. }
+                        | GlycolDevice::SolutionBuffer { initial_temperature_c, .. },
                     ..
                 } => {
                     media
@@ -204,7 +202,7 @@ impl Media {
         dt: f64,
     ) -> (f64, f64) {
         let PartKind::Glycol {
-            device: GlycolDevice::Buffer { volume_l, .. },
+            device: GlycolDevice::Buffer { volume_l, .. } | GlycolDevice::SolutionBuffer { volume_l, .. },
             ..
         } = ring.buffer.kind
         else {

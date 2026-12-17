@@ -134,6 +134,7 @@ pub fn open(
     backend: Option<Backend>,
     fps_limit: Option<u32>,
     run: bool,
+    dwsim_worker: Option<PathBuf>,
 ) -> Result<()> {
     let path_for_settings = settings_path();
     let settings = path_for_settings
@@ -147,10 +148,15 @@ pub fn open(
         let data=fs::read(&path)?;
         let mut file=crate::factory::Reader::new(&data)?;
         if file.kind()==crate::factory::Kind::Project {
-            let p:Project=serde_json::from_value(file.content()?)?;p.validate()?;(p,Some(path),None)
+            let project = if dwsim_worker.is_some() {
+                Project::load_for_dwsim(&path)?
+            } else {
+                Project::load(&path)?
+            };
+            (project, Some(path), None)
         } else {(Project::empty("Новая линия"),None,Some(path))}
     } else {(Project::demo(),None,None)};
-    let session = Session::new(project.clone(), true)?;
+    let session = Studio::build_session(project.clone(), dwsim_worker.as_deref())?;
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = backend.flags();
     let options = eframe::NativeOptions {
@@ -189,6 +195,7 @@ pub fn open(
                 path_for_settings,
                 gpu,
                 fps_limit,
+                dwsim_worker,
             };
             let mut window=documents::Window::new(
                 config,
@@ -595,6 +602,7 @@ struct Studio {
     clipboard: Option<EquipmentCopy>,
     project: Project,
     session: Session,
+    dwsim_worker: Option<PathBuf>,
     backend: Backend,
     settings: Settings,
     path: Option<PathBuf>,
@@ -723,9 +731,100 @@ impl Studio {
         }
     }
 
+    fn water_solver_controls(&mut self, ui: &mut Ui, frame: &eframe::Frame, running: bool) {
+        let language = self.settings.language;
+        ribbon_group(ui, language.text("Water solver"), |ui| {
+            ui.add_enabled_ui(!running, |ui| {
+                let available = self.dwsim_worker.as_deref().map_or_else(
+                    || crate::sim::dwsim::installed_worker().is_some(),
+                    Path::is_file,
+                );
+                let label = language.text("Select DWSIM worker…");
+                let use_installed = !self.uses_dwsim() && available
+                    && ui.button(language.text("Use DWSIM")).clicked();
+                let button = if self.uses_dwsim() { language.text("Module…") } else { label };
+                let picked = if ui.button(button).on_hover_text(label).clicked() {
+                    file_dialog(frame, label, self.dwsim_worker.as_deref())
+                        .add_filter("DWSIM worker", &["dll"])
+                        .pick_file()
+                } else {
+                    None
+                };
+                if use_installed || picked.is_some() {
+                    if picked.is_some() {
+                        self.dwsim_worker = picked;
+                    }
+                    if !self.project.has_dwsim_water_model() {
+                        use crate::project::water_model::{WaterModel, supported_regions};
+                        self.project.water_model = Some(
+                            supported_regions(&self.project.parts, &self.project.pipes)
+                                .map_or(WaterModel::Dwsim, |(_, model)| model)
+                        );
+                    }
+                    self.edit();
+                }
+                if self.uses_dwsim() {
+                    let mixed = self.project.water_model == Some(crate::project::water_model::WaterModel::Mixed);
+                    if !available {
+                        ui.colored_label(WARN, language.text("DWSIM module not found"))
+                            .on_hover_text(language.text("Install DWSIM or select the worker DLL."));
+                    } else if mixed {
+                        ui.label("DWSIM + FactorySim").on_hover_text(language.text(
+                            "DWSIM calculates supported circuits. Other circuits use the FactorySim solver.",
+                        ));
+                    } else {
+                        let badge = ui.label("DWSIM");
+                        if let Some(path) = &self.dwsim_worker {
+                            badge.on_hover_text(path.display().to_string());
+                        }
+                    }
+                    use crate::project::water_model::{DEFAULT_STEP_MS, SHORT_STEP_MS, WaterModel};
+                    let mut step = self.project.dwsim_step_ms.unwrap_or(DEFAULT_STEP_MS);
+                    let previous = step;
+                    let short = language.text("Step 250 ms");
+                    let normal = language.text("Step 500 ms");
+                    egui::ComboBox::from_id_salt("dwsim-step")
+                        .selected_text(if step == SHORT_STEP_MS { short } else { normal })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut step, DEFAULT_STEP_MS, normal);
+                            ui.selectable_value(&mut step, SHORT_STEP_MS, short);
+                        })
+                        .response
+                        .on_hover_text(language.text("The shorter step updates DWSIM readings more frequently."));
+                    if step != previous {
+                        if !self.project.has_dwsim_water_model() {
+                            self.project.water_model = Some(WaterModel::Dwsim);
+                        }
+                        self.project.dwsim_step_ms = (step != DEFAULT_STEP_MS).then_some(step);
+                        self.edit();
+                    }
+                    if ui.add_enabled(
+                        !self.project.has_configured_coolant(),
+                        egui::Button::new(language.text("Built-in solver")).small(),
+                    ).clicked() {
+                        self.dwsim_worker = None;
+                        self.project.water_model = Some(crate::project::water_model::WaterModel::FactorySim);
+                        self.project.dwsim_step_ms = None;
+                        self.edit();
+                    }
+                }
+            });
+        });
+    }
+
+    fn uses_dwsim(&self) -> bool {
+        self.project.has_configured_coolant() || self.project.has_dwsim_water_model()
+    }
+
+    fn build_session(project: Project, worker: Option<&Path>) -> Result<Session> {
+        let mut simulation = crate::sim::Simulation::new(project)?;
+        simulation.select_dwsim(worker.map(Path::to_owned));
+        Session::from_simulation(simulation, true)
+    }
+
     fn apply_edits(&mut self) -> Result<()> {
         if self.dirty {
-            let session = Session::new(self.project.clone(), true)?;
+            let session = Self::build_session(self.project.clone(), self.dwsim_worker.as_deref())?;
             session
                 .runtime
                 .handle
@@ -777,7 +876,19 @@ impl Studio {
         Ok(())
     }
     fn update_pipes(&mut self, pipes: Vec<Pipe>) {
-        if self.dirty {
+        if self.uses_dwsim() && !self.dirty {
+            let result = (|| {
+                anyhow::ensure!(!self.session.runtime.handle.snapshot().running, "pause the simulation before changing pipes");
+                let mut project = self.project.clone();
+                project.replace_pipes(pipes);
+                project.validate()?;
+                self.project = project;
+                self.dirty = true;
+                self.note_scene_change();
+                Ok(())
+            })();
+            self.set_error(result);
+        } else if self.dirty {
             self.project.replace_pipes(pipes);
         } else {
             let result = self
@@ -1159,6 +1270,12 @@ impl Studio {
                     }
                 });
                 self.edit_tools(ui, snapshot.running);
+                if self.uses_dwsim() || self.project.parts.iter().any(|part| {
+                    crate::project::water_model::is_liquid_apparatus(&part.kind)
+                }) {
+                    self.water_solver_controls(ui, frame, snapshot.running);
+                }
+
             }
             StandRibbon::Experiment => {
                 ribbon_group(ui, language.text("Results"), |ui| {
@@ -1273,7 +1390,7 @@ impl Studio {
                         let mut project = self.project.clone();
                         project.drivers = editor.drivers()?;
                         project.controllers = editor.controllers.clone();
-                        let session = Session::new(project.clone(), true)?;
+                        let session = Self::build_session(project.clone(), self.dwsim_worker.as_deref())?;
                         session
                             .runtime
                             .handle
@@ -1956,7 +2073,7 @@ impl Studio {
         project.instructor_view = self.project.instructor_view;
         project.library_allowlist.clone_from(&self.project.library_allowlist);
         project.validate()?;
-        let session = Session::new(project.clone(), true)?;
+        let session = Self::build_session(project.clone(), self.dwsim_worker.as_deref())?;
         self.history_base = project.clone();
         self.project = project;
         self.session = session;

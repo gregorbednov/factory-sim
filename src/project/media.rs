@@ -24,6 +24,17 @@ pub enum GlycolDevice {
         volume_l: f32,
         initial_temperature_c: f32,
     },
+    SolutionBuffer {
+        volume_l: f32,
+        initial_temperature_c: f32,
+        coolant: CoolantRecipe,
+    },
+    Junction {
+        mixing: bool,
+    },
+    BranchValve {
+        resistance: f32,
+    },
     Pump {
         shutoff_head_m: f32,
         max_flow_l_s: f32,
@@ -35,6 +46,59 @@ pub enum GlycolDevice {
     },
 }
 
+impl GlycolDevice {
+    pub fn coolant(self) -> Option<CoolantRecipe> {
+        match self {
+            Self::SolutionBuffer { coolant, .. } => Some(coolant),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoolantSolute {
+    PropyleneGlycol,
+    EthyleneGlycol,
+    SodiumChloride,
+    Glycerol,
+    CalciumChloride,
+}
+
+impl CoolantSolute {
+    pub fn max_mass_percent(self) -> u8 {
+        match self {
+            Self::PropyleneGlycol | Self::EthyleneGlycol | Self::Glycerol => 60,
+            Self::SodiumChloride => 23,
+            Self::CalciumChloride => 30,
+        }
+    }
+
+    pub fn max_temperature_c(self) -> f32 {
+        match self {
+            Self::PropyleneGlycol | Self::EthyleneGlycol => 95.0,
+            Self::SodiumChloride | Self::Glycerol | Self::CalciumChloride => 40.0,
+        }
+    }
+
+    #[cfg(any(feature = "studio", feature = "web"))]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PropyleneGlycol => "Propylene glycol",
+            Self::EthyleneGlycol => "Ethylene glycol",
+            Self::SodiumChloride => "Sodium chloride brine",
+            Self::Glycerol => "Glycerol solution",
+            Self::CalciumChloride => "Calcium chloride brine",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoolantRecipe {
+    pub solute: CoolantSolute,
+    pub mass_percent: u8,
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AirDevice {

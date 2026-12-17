@@ -1,0 +1,54 @@
+{
+  "name": "FactorySim-DWSIM-thermal-control",
+  "tasks": [
+    {
+      "program": "dwsim-coupled-thermal-control.st",
+      "scan": "100ms"
+    }
+  ],
+  "drivers": [
+    {
+      "type": "modbus",
+      "manifest": "dwsim-coupled-thermal-control-modbus.json",
+      "scan-rate": "100ms"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Temperature",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "SteamHeat",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "CoolerHeat",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "ModelTick",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "SteamValve",
+      "role": "output",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "Cooler",
+      "role": "output",
+      "type": "BOOL",
+      "init": false
+    }
+  ]
+}

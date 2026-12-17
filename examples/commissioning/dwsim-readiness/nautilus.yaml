@@ -1,0 +1,84 @@
+{
+  "name": "FactorySim-DWSIM-temperature",
+  "tasks": [
+    {
+      "program": "tank.st",
+      "scan": "100ms"
+    }
+  ],
+  "drivers": [
+    {
+      "type": "modbus",
+      "manifest": "modbus.json",
+      "scan-rate": "100ms"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Temperature",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "ActualHeat",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "DrainFlow",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "Level",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "Inflow",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "Outflow",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "ValveFlow",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "SnapshotTick",
+      "role": "input",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "Heater",
+      "role": "output",
+      "type": "REAL",
+      "init": 0
+    },
+    {
+      "name": "Mixer",
+      "role": "output",
+      "type": "BOOL",
+      "init": false
+    },
+    {
+      "name": "Ready",
+      "role": "input",
+      "type": "BOOL",
+      "init": false
+    }
+  ]
+}

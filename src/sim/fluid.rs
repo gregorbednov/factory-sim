@@ -148,11 +148,23 @@ impl Curve {
     }
 }
 
+struct HydraulicStep {
+    rates: Vec<f64>,
+    out_heads: Vec<f64>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) struct HydraulicReadings {
+    pub rates: BTreeMap<(String, u8), f64>,
+    pub pressures: BTreeMap<String, (f64, f64)>,
+}
+
 pub(super) struct Network {
     boundaries: Vec<Node>,
     segments: Vec<Segment>,
     services: BTreeMap<String, Service>,
     exchangers: BTreeMap<String, f64>,
+    holds_recirculating_storage: bool,
 }
 
 impl Network {
@@ -172,16 +184,46 @@ impl Network {
             .collect();
         let mut boundaries = Vec::new();
         let mut indexes = BTreeMap::new();
-        // The project validates the directed graph as acyclic. Build its parts in topological order.
-        let mut indegree: BTreeMap<_, _> = parts.keys().map(|&id| (id, 0)).collect();
-        for pipe in pipes.values() {
-            *indegree.get_mut(pipe.to.as_str()).unwrap() += 1;
+        let order = |cut_tanks: bool| {
+            let mut indegree: BTreeMap<_, _> = parts.keys().map(|&id| (id, 0)).collect();
+            let enters_storage = |pipe: &crate::project::Pipe| {
+                cut_tanks
+                    && matches!(&parts[pipe.to.as_str()].kind, PartKind::HeatedTank(tank) if tank.networked)
+            };
+            for pipe in pipes.values().filter(|pipe| !enters_storage(pipe)) {
+                *indegree
+                    .get_mut(pipe.to.as_str())
+                    .expect("validated water inlet") += 1;
+            }
+            let mut ready: BTreeSet<_> = indegree
+                .iter()
+                .filter_map(|(&id, &n)| (n == 0).then_some(id))
+                .collect();
+            let mut ordered = Vec::with_capacity(parts.len());
+            while let Some(id) = ready.pop_first() {
+                ordered.push(id);
+                for port in 0..parts[id].kind.water_port_count(true) {
+                    if let Some(pipe) = pipes.get(&(id, port)).filter(|pipe| !enters_storage(pipe))
+                    {
+                        let remaining = indegree
+                            .get_mut(pipe.to.as_str())
+                            .expect("validated water inlet");
+                        *remaining -= 1;
+                        if *remaining == 0 {
+                            ready.insert(&pipe.to);
+                        }
+                    }
+                }
+            }
+            ordered
+        };
+        // Keep the original ordering for existing acyclic scenes.
+        let mut ordered = order(false);
+        let holds_recirculating_storage = ordered.len() != parts.len();
+        if holds_recirculating_storage {
+            ordered = order(true);
         }
-        let mut ready: BTreeSet<_> = indegree
-            .iter()
-            .filter_map(|(&id, &n)| (n == 0).then_some(id))
-            .collect();
-        while let Some(id) = ready.pop_first() {
+        for id in ordered {
             if let Some(boundary) = Boundary::from_part(parts[id]) {
                 indexes.insert(id, boundaries.len());
                 boundaries.push(Node {
@@ -190,15 +232,6 @@ impl Network {
                     incoming: Vec::new(),
                     outgoing: Vec::new(),
                 });
-            }
-            for port in 0..parts[id].kind.water_port_count(true) {
-                if let Some(pipe) = pipes.get(&(id, port)) {
-                    let remaining = indegree.get_mut(pipe.to.as_str()).unwrap();
-                    *remaining -= 1;
-                    if *remaining == 0 {
-                        ready.insert(&pipe.to);
-                    }
-                }
             }
         }
         let mut segments = Vec::new();
@@ -273,6 +306,7 @@ impl Network {
             segments,
             services,
             exchangers,
+            holds_recirculating_storage,
         }
     }
 
@@ -520,104 +554,13 @@ impl Network {
         ),
     ) -> BTreeMap<String, PortFlows> {
         let (glycol_supply, steam) = secondary;
-        if dt > 0.0 {
-            for (id, service) in &mut self.services {
-                let reset = command(id, "reset_fault") > 0.0 || command(id, "replace") > 0.0;
-                if reset && !service.reset_held {
-                    service.load_mg = 0.0;
-                }
-                service.reset_held = reset;
-            }
-        }
-        let mut in_heads = Vec::new();
-        let mut out_heads = Vec::new();
-        for node in &self.boundaries {
-            let (in_head, out_head) = match node.boundary {
-                Boundary::Source { head, .. } | Boundary::Sink { head, .. } => (head, head),
-                Boundary::Tank {
-                    bottom,
-                    depth,
-                    inlet_height,
-                } => {
-                    let tank = storage(&node.id);
-                    let surface = bottom + depth * (tank.volume_l / tank.capacity_l);
-                    (surface.max(inlet_height), surface)
-                }
-                Boundary::Junction => (0.0, 0.0),
-            };
-            in_heads.push(in_head);
-            out_heads.push(out_head);
-        }
-
-        let mut curves: Vec<_> = self
-            .segments
-            .iter()
-            .map(|s| {
-                let source_cap = match self.boundaries[s.from].boundary {
-                    Boundary::Source { supply, .. } => supply.rate_l_s,
-                    _ => f64::INFINITY,
-                };
-                let sink_cap = match self.boundaries[s.to].boundary {
-                    Boundary::Sink {
-                        max_rate,
-                        container,
-                        ..
-                    } if container => max_rate.min(filler_limit(&self.boundaries[s.to].id)),
-                    Boundary::Sink { max_rate, .. } => max_rate,
-                    _ => f64::INFINITY,
-                };
-                let mut curve = Curve {
-                    boost: 0.0,
-                    resistance: s.pipe_resistance,
-                    limit: source_cap.min(sink_cap),
-                };
-                for device in &s.devices {
-                    let local = Self::device_curve(device, &self.services, &command);
-                    curve.boost += local.boost;
-                    curve.resistance += local.resistance;
-                    curve.limit = curve.limit.min(local.limit);
-                }
-                curve
-            })
-            .collect();
-
-        let mut rates = Vec::new();
-        for _ in 0..(self.boundaries.len() * 2 + 32) {
-            rates = self.calculate_rates(&curves, &mut in_heads, &mut out_heads);
-            let mut changed = false;
-            for node in &self.boundaries {
-                if !matches!(node.boundary, Boundary::Tank { .. }) {
-                    continue;
-                }
-                let tank = storage(&node.id);
-                let inlet = sum_rates(&node.incoming, &rates);
-                let outlet = sum_rates(&node.outgoing, &rates);
-                for (edges, actual, limit) in [
-                    (
-                        &node.outgoing,
-                        outlet,
-                        inlet + volume_rate(tank.volume_l, dt),
-                    ),
-                    (
-                        &node.incoming,
-                        inlet,
-                        outlet + volume_rate(tank.capacity_l - tank.volume_l, dt),
-                    ),
-                ] {
-                    if let Some(&e) = edges.first()
-                        && actual > limit + 1e-12
-                    {
-                        curves[e].limit = limit;
-                        changed = true;
-                    }
-                }
-            }
-            if !changed {
-                break;
-            }
-            // A finite budget also handles poorly conditioned multi-junction networks.
-            rates.fill(0.0);
-        }
+        let HydraulicStep { rates, out_heads } = self.hydraulic(
+            dt,
+            &command,
+            &storage,
+            &filler_limit,
+            self.holds_recirculating_storage,
+        );
         let mut transfer = BTreeMap::new();
         if !self.exchangers.is_empty() {
             let mut inputs = BTreeMap::new();
@@ -673,6 +616,163 @@ impl Network {
             &mut BTreeMap::new(),
             true,
         )
+    }
+
+    pub(super) fn observe_service_controls(&mut self, command: &impl Fn(&str, &str) -> f64) {
+        for (id, service) in &mut self.services {
+            let reset = command(id, "reset_fault") > 0.0 || command(id, "replace") > 0.0;
+            if reset && !service.reset_held {
+                service.load_mg = 0.0;
+            }
+            service.reset_held = reset;
+        }
+    }
+
+    fn hydraulic(
+        &mut self,
+        dt: f64,
+        command: &impl Fn(&str, &str) -> f64,
+        storage: &impl Fn(&str) -> Storage,
+        filler_limit: &impl Fn(&str) -> f64,
+        held_inventory: bool,
+    ) -> HydraulicStep {
+        if dt > 0.0 {
+            self.observe_service_controls(command);
+        }
+        let mut in_heads = Vec::new();
+        let mut out_heads = Vec::new();
+        for node in &self.boundaries {
+            let (in_head, out_head) = match node.boundary {
+                Boundary::Source { head, .. } | Boundary::Sink { head, .. } => (head, head),
+                Boundary::Tank {
+                    bottom,
+                    depth,
+                    inlet_height,
+                } => {
+                    let tank = storage(&node.id);
+                    let surface = bottom + depth * (tank.volume_l / tank.capacity_l);
+                    (surface.max(inlet_height), surface)
+                }
+                Boundary::Junction => (0.0, 0.0),
+            };
+            in_heads.push(in_head);
+            out_heads.push(out_head);
+        }
+
+        let mut curves: Vec<_> = self
+            .segments
+            .iter()
+            .map(|s| {
+                let source_cap = match self.boundaries[s.from].boundary {
+                    Boundary::Source { supply, .. } => supply.rate_l_s,
+                    _ => f64::INFINITY,
+                };
+                let sink_cap = match self.boundaries[s.to].boundary {
+                    Boundary::Sink {
+                        max_rate,
+                        container,
+                        ..
+                    } if container => max_rate.min(filler_limit(&self.boundaries[s.to].id)),
+                    Boundary::Sink { max_rate, .. } => max_rate,
+                    _ => f64::INFINITY,
+                };
+                let mut curve = Curve {
+                    boost: 0.0,
+                    resistance: s.pipe_resistance,
+                    limit: source_cap.min(sink_cap),
+                };
+                for device in &s.devices {
+                    let local = Self::device_curve(device, &self.services, command);
+                    curve.boost += local.boost;
+                    curve.resistance += local.resistance;
+                    curve.limit = curve.limit.min(local.limit);
+                }
+                curve
+            })
+            .collect();
+
+        let mut rates = Vec::new();
+        for _ in 0..(self.boundaries.len() * 2 + 32) {
+            rates = self.calculate_rates(&curves, &mut in_heads, &mut out_heads);
+            let mut changed = false;
+            for node in &self.boundaries {
+                if !matches!(node.boundary, Boundary::Tank { .. }) {
+                    continue;
+                }
+                let tank = storage(&node.id);
+                let inlet = sum_rates(&node.incoming, &rates);
+                let outlet = sum_rates(&node.outgoing, &rates);
+                for (edges, actual, limit) in [
+                    (
+                        &node.outgoing,
+                        outlet,
+                        volume_rate(tank.volume_l, dt) + if held_inventory { 0.0 } else { inlet },
+                    ),
+                    (
+                        &node.incoming,
+                        inlet,
+                        outlet + volume_rate(tank.capacity_l - tank.volume_l, dt),
+                    ),
+                ] {
+                    if let Some(&e) = edges.first()
+                        && actual > limit + 1e-12
+                    {
+                        curves[e].limit = limit;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+            // A finite budget also handles poorly conditioned multi-junction networks.
+            rates.fill(0.0);
+        }
+        HydraulicStep { rates, out_heads }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn external_water_hydraulics(
+        &mut self,
+        dt: f64,
+        command: &impl Fn(&str, &str) -> f64,
+        storage: &impl Fn(&str) -> Storage,
+        filler_limit: &impl Fn(&str) -> f64,
+    ) -> HydraulicReadings {
+        let HydraulicStep { rates, out_heads } =
+            self.hydraulic(dt, command, storage, filler_limit, true);
+        let mut edges = BTreeMap::new();
+        let mut pressures = BTreeMap::new();
+        for (segment, rate) in self.segments.iter().zip(rates) {
+            let origin = &self.boundaries[segment.from];
+            edges.insert((origin.id.clone(), segment.from_port), rate);
+            let mut head = out_heads[segment.from];
+            for device in &segment.devices {
+                edges.insert((device.id.clone(), device.lane), rate);
+                head -= device.preceding_pipe * rate.powi(2);
+                let local = Self::device_curve(device, &self.services, command);
+                let drop = local.resistance * rate.powi(2);
+                if device.lane == 0 {
+                    pressures.insert(
+                        device.id.clone(),
+                        ((head - device.elevation) * KPA_PER_M, drop * KPA_PER_M),
+                    );
+                }
+                head += local.boost - drop;
+            }
+        }
+        HydraulicReadings {
+            rates: edges,
+            pressures,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn apply_external_service(&mut self, id: &str, load_mg: f64, failures: i32) {
+        if let Some(service) = self.services.get_mut(id) {
+            service.load_mg = load_mg;
+            service.failures = failures;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

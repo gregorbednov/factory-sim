@@ -1,0 +1,62 @@
+{
+  "ScanMs": 100,
+  "ConfiguredReadinessHoldMs": 1600,
+  "MixerEnableDelayMs": 1000,
+  "Cases": {
+    "MigratedReference": {
+      "HeldReadyReads": 16,
+      "ValidLevelAndTemperatureReadsWhileHeld": 16,
+      "WorkerInitializedBeforeReady": true,
+      "ReadyToFirstHeaterWriteMs": 1078.488761,
+      "ReadyToFirstMixerWriteMs": 1078.82258,
+      "NormalTankAcceptance": {
+        "Reads": 109,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 780,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 553.05701,
+        "EnableToEffectMs": 836.717247,
+        "CutoffToEffectMs": 891.568846,
+        "MaxWorkerReplyMs": 61.191666,
+        "MaxLatenessMs": 61.81820700000026,
+        "MaxEngineStepMs": 60.8354,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      }
+    },
+    "StudioAssembled": {
+      "HeldReadyReads": 16,
+      "ValidLevelAndTemperatureReadsWhileHeld": 16,
+      "WorkerInitializedBeforeReady": true,
+      "ReadyToFirstHeaterWriteMs": 1075.823677,
+      "ReadyToFirstMixerWriteMs": 1076.726444,
+      "NormalTankAcceptance": {
+        "Reads": 109,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 780,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 536.512532,
+        "EnableToEffectMs": 851.352479,
+        "CutoffToEffectMs": 1004.528148,
+        "MaxWorkerReplyMs": 45.540785,
+        "MaxLatenessMs": 45.898946000000024,
+        "MaxEngineStepMs": 42.0707,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      }
+    }
+  },
+  "StudioLoopback": {
+    "ReadyWhilePaused": false,
+    "ReadyDuringPlayback": true,
+    "MaxActualHeatW": 2000,
+    "FirstUnheatedSampleC": 20.09
+  },
+  "ControlRunWithoutGate": {
+    "FirstHeaterWriteBeforeReadyMs": 537.823235
+  }
+}

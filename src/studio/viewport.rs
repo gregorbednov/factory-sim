@@ -2064,11 +2064,18 @@ impl<'a> Scene<'a> {
             } => {
                 let color = pipe_color(Some(Medium::PropyleneGlycol30));
                 match device {
-                    GlycolDevice::Buffer { .. } => {
+                    GlycolDevice::Buffer { .. } | GlycolDevice::SolutionBuffer { .. } => {
                         cylinder_at(self, [0.0; 3], [x, y, z], Quat::IDENTITY, color, METAL)
                     }
                     GlycolDevice::Pump { .. } => {
                         cylinder_at(self, [0.0; 3], [y, x, z], along_x, DRIVE, METAL)
+                    }
+                    GlycolDevice::Junction { .. } => {
+                        box_at(self, [0.0; 3], [x, y, z], color);
+                    }
+                    GlycolDevice::BranchValve { .. } => {
+                        cylinder_at(self, [0.0; 3], [y * 0.7, x, z], along_x, color, METAL);
+                        box_at(self, [0.0, y * 0.35, 0.0], [x * 0.42, y * 0.32, z * 0.6], DARK);
                     }
                     GlycolDevice::Cooler { .. } => {
                         box_at(self, [0.0; 3], [x, y, z], color);

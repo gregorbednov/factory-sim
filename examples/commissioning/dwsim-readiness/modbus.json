@@ -1,0 +1,111 @@
+{
+  "sources": [
+    {
+      "id": "Tank",
+      "host": "127.0.0.1",
+      "unitid": 1,
+      "port": 1502
+    }
+  ],
+  "tags": [
+    {
+      "name": "Temperature",
+      "source": "Tank",
+      "table": "input",
+      "address": 0,
+      "format": "uint16",
+      "scale": 0.01,
+      "writable": false
+    },
+    {
+      "name": "ActualHeat",
+      "source": "Tank",
+      "table": "input",
+      "address": 1,
+      "format": "uint16",
+      "scale": 1,
+      "writable": false
+    },
+    {
+      "name": "DrainFlow",
+      "source": "Tank",
+      "table": "input",
+      "address": 2,
+      "format": "uint16",
+      "scale": 0.0001,
+      "writable": false
+    },
+    {
+      "name": "Level",
+      "source": "Tank",
+      "table": "input",
+      "address": 3,
+      "format": "uint16",
+      "scale": 0.01,
+      "writable": false
+    },
+    {
+      "name": "Inflow",
+      "source": "Tank",
+      "table": "input",
+      "address": 4,
+      "format": "uint16",
+      "scale": 0.0001,
+      "writable": false
+    },
+    {
+      "name": "Outflow",
+      "source": "Tank",
+      "table": "input",
+      "address": 5,
+      "format": "uint16",
+      "scale": 0.0001,
+      "writable": false
+    },
+    {
+      "name": "ValveFlow",
+      "source": "Tank",
+      "table": "input",
+      "address": 6,
+      "format": "uint16",
+      "scale": 0.0001,
+      "writable": false
+    },
+    {
+      "name": "SnapshotTick",
+      "source": "Tank",
+      "table": "input",
+      "address": 7,
+      "format": "uint16",
+      "scale": 1,
+      "writable": false
+    },
+    {
+      "name": "Heater",
+      "source": "Tank",
+      "table": "holding",
+      "address": 0,
+      "format": "uint16",
+      "scale": 0.01,
+      "writable": true
+    },
+    {
+      "name": "Mixer",
+      "source": "Tank",
+      "table": "coil",
+      "address": 0,
+      "format": "bool",
+      "scale": 1,
+      "writable": true
+    },
+    {
+      "name": "Ready",
+      "source": "Tank",
+      "table": "discrete",
+      "address": 1,
+      "format": "bool",
+      "scale": 1,
+      "writable": false
+    }
+  ]
+}
