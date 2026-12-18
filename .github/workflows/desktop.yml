@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['codex/release-0.8.0']
 
 permissions:
   contents: read
@@ -128,6 +127,7 @@ jobs:
           if f"test {test_name} ... ok" not in result.stdout:
               raise SystemExit("Studio Nautilus test did not pass")
           checks = [
+              "examples::tests::gallery_sample_compares_both_machine_strategies_on_one_plan",
               "studio::model_workspace::route_sync_tests::first_visit_initializes_one_route_and_reopening_keeps_it",
               "des::tests::planning_tests::work_time_only_pauses_when_all_connected_alternatives_are_down",
               "des::tests::planning_tests::switching_route_recalculates_only_relative_deadlines_and_survives_reload",

@@ -211,6 +211,11 @@ mod tests {
         project.validate()?;
         let scenario = project.production_model.unwrap();
         scenario.validate()?;
+        let graph = scenario.technology.as_ref().unwrap();
+        let system = graph.system.as_ref().unwrap();
+        let mappings = system.legacy_material_candidates(graph);
+        assert_eq!(mappings.len(), 2);
+        assert!(mappings.iter().all(|m| m.candidates.len() == 1));
         let mut config = scenario.optimization_preset.clone().unwrap();
         assert_eq!(Some(config.target), scenario.target_good);
         assert_eq!(Some(config.horizon_ms), scenario.horizon_ms);
