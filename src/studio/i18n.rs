@@ -1543,11 +1543,11 @@ impl Language {
             "Release" => "Отпустить",
             "Angle (°)" => "Угол (°)",
             "Add step" => "Добавить шаг",
-            "Left drag: move    Ctrl: bypass snap    Right drag: orbit    Shift + right drag: pan    Scroll: zoom" => {
-                "ЛКМ: переместить · Ctrl: без привязки · ПКМ: вращение · Shift+ПКМ: сдвиг · Колесо: масштаб"
+            "Left drag: move    Ctrl: bypass snap    Right drag: orbit    Shift + left drag: pan    Scroll: zoom" => {
+                "ЛКМ: переместить · Ctrl: без привязки · ПКМ: вращение · Shift+ЛКМ: сдвиг · Колесо: масштаб"
             }
-            "Right drag: orbit    Shift + right drag: pan    Scroll: zoom" => {
-                "ПКМ: вращение    Shift + ПКМ: сдвиг    Колесо: масштаб"
+            "Right drag: orbit    Shift + left drag: pan    Scroll: zoom" => {
+                "ПКМ: вращение    Shift + ЛКМ: сдвиг    Колесо: масштаб"
             }
 
             "Conveyor" => "Ленточный конвейер",
@@ -5180,9 +5180,10 @@ impl Language {
             "Robot motion blocked by guard" => "Движение робота заблокировано ограждением",
             "Highlight access zones" => "Подсветка зон доступа",
             "Advisory only. Not a safety assessment." => "Справочно. Не является оценкой безопасности.",
-            "Accessible" => "Есть проход",
-            "Robot zone with access" => "Есть проход к роботу",
-            "Enclosed, no access found" => "Проход не найден",
+            "Guards and gates only. Not a safety assessment." => "Только ограждения и калитки. Это не оценка безопасности.",
+            "Open to the outside or staff" => "Связь с внешней зоной или персоналом",
+            "Robot zone connected to outside or staff" => "Зона робота без изоляции от людей",
+            "No path through guards found" => "Проход в ограждении не найден",
             "Collaborative robot" => "Коллаборативный робот",
             "Open access to robot work zone" => "Свободный доступ персонала в рабочую зону робота",
             "No route to machine" => "Нет прохода к станку",

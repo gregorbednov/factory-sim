@@ -2017,6 +2017,33 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(feature = "studio", feature = "web"))]
+    fn equipment_blocks_walking_but_does_not_close_a_guard_opening() -> Result<()> {
+        let mut parts = enclosure();
+        parts.retain(|part| part["id"] != "gate");
+        parts.push(json!({"id":"xyz","name":"XYZ","position":[-1.,0.,0.],
+            "kind":"robot","robot":{}}));
+        let mut scene = project(parts);
+        let mut map = ZoneMap::default();
+        let mut exposed = |scene: &Project| {
+            map.update(scene, None, |_| 0., |_| [0.; 2])
+                .iter()
+                .any(|band| band.accessible && band.robot)
+        };
+        assert!(exposed(&scene));
+        assert_eq!(preview_robot_access(&scene), ["xyz"]);
+
+        scene.parts.push(serde_json::from_value(json!({
+            "id":"belt","name":"Belt","kind":"conveyor","position":[0.,0.5,-2.],
+            "size":[2.,0.2,1.2],"speed":1.
+        }))?);
+        assert!(exposed(&scene));
+        assert!(preview_robot_access(&scene).is_empty());
+        assert!(Simulation::new(scene)?.snapshot().robot_access.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn blocked_service_resumes_when_gate_opens() -> Result<()> {
         let mut parts = enclosure();
         let mut machine = center("cnc", 0.);

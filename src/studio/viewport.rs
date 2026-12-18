@@ -113,6 +113,7 @@ const PIPE_DIAMETER_M: f32 = 0.065;
 const FLOW_MARKER: Color32 = Color32::from_rgb(133, 234, 250);
 
 pub struct Camera {
+    pan_start: Option<(Pos2, Vec3)>,
     zones: crate::sim::ZoneMap,
     yaw: f32,
     pitch: f32,
@@ -124,6 +125,7 @@ impl Default for Camera {
     fn default() -> Self {
         Self {
             zones: Default::default(),
+            pan_start: None,
             yaw: 0.43,
             pitch: 0.66,
             zoom: 1.0,
@@ -2336,8 +2338,27 @@ pub fn draw(
         movement: None,
         library_drop: None,
     };
+    let primary = egui::PointerButton::Primary;
+    // Latch the gesture at press so releasing Shift cannot start editing a part.
+    if ui.input(|i| i.pointer.button_pressed(primary)) {
+        camera.pan_start = ui.input(|i| {
+            i.pointer.press_origin()
+                .filter(|p| i.modifiers.shift && rect.contains(*p) && object_drag.is_none())
+                .map(|p| (p, camera.target))
+        });
+    }
+    let panning = camera.pan_start.is_some();
+    if let Some((start, target)) = camera.pan_start
+        && (response.dragged_by(primary) || response.drag_stopped_by(primary))
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        camera.target = target - view.ground_delta(pos - start);
+    }
+    if !ui.input(|i| i.pointer.button_down(primary)) {
+        camera.pan_start = None;
+    }
     let delta = ui.input(|i| i.pointer.delta());
-    if object_drag.is_none() && response.dragged_by(egui::PointerButton::Secondary) {
+    if !panning && object_drag.is_none() && response.dragged_by(egui::PointerButton::Secondary) {
         if ui.input(|i| i.modifiers.shift) {
             camera.target -= view.ground_delta(delta);
         } else {
@@ -2386,21 +2407,21 @@ pub fn draw(
             interaction.library_drop = Some(((*entry).clone(), placement));
         }
     }
-    let primary = egui::PointerButton::Primary;
     #[cfg(target_arch = "wasm32")]
-    let robot_input = false;
+    let pointer_claimed = panning;
     #[cfg(not(target_arch = "wasm32"))]
-    let robot_input = teaching.input(
-        ui,
-        &response,
-        view,
-        project,
-        snapshot,
-        selection,
-        editable,
-        &mut interaction,
-    );
-    if !robot_input && response.clicked_by(primary) {
+    let pointer_claimed = panning
+        || teaching.input(
+            ui,
+            &response,
+            view,
+            project,
+            snapshot,
+            selection,
+            editable,
+            &mut interaction,
+        );
+    if !pointer_claimed && response.clicked_by(primary) {
         response.request_focus();
         let nearest = response
             .interact_pointer_pos()
@@ -2409,7 +2430,7 @@ pub fn draw(
     }
     if !editable || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         *object_drag = None;
-    } else if !robot_input
+    } else if !pointer_claimed
         && response.drag_started_by(primary)
         && let Some(pointer) = ui.input(|i| i.pointer.press_origin())
         && rect.contains(pointer)
@@ -2758,20 +2779,22 @@ pub fn draw(
         ui.ctx().request_repaint();
     }
     if legend {
-        let at = rect.left_bottom() + Vec2::new(12., -120.);
+        let left = rect.left() + 12.;
         let font = egui::FontId::proportional(12.);
         let note = painter.layout(
-            language.text("Advisory only. Not a safety assessment.").into(),
-            font.clone(), Color32::LIGHT_GRAY, (rect.width() - 48.).clamp(120., 345.),
+            language.text("Guards and gates only. Not a safety assessment.").into(),
+            font.clone(), Color32::LIGHT_GRAY, (rect.width() - 48.).clamp(120., 300.),
         );
+        let size = Vec2::new(note.size().x.max(260.) + 22., 65. + note.size().y);
+        let at = Pos2::new(left, rect.bottom() - size.y - 48.);
         painter.rect_filled(
-            Rect::from_min_size(at, Vec2::new(note.size().x.max(210.) + 22., 65. + note.size().y)),
+            Rect::from_min_size(at, size),
             5., Color32::from_black_alpha(206),
         );
         for (i, (color, label)) in [
-            (EXPOSED, "Robot zone with access"),
-            (OPEN, "Accessible"),
-            (ENCLOSED, "Enclosed, no access found"),
+            (EXPOSED, "Robot zone connected to outside or staff"),
+            (OPEN, "Open to the outside or staff"),
+            (ENCLOSED, "No path through guards found"),
         ].into_iter().enumerate() {
             let p = at + Vec2::new(15., 13. + i as f32 * 17.);
             painter.circle_filled(p, 5., color);
@@ -2781,9 +2804,9 @@ pub fn draw(
         painter.galley(at + Vec2::new(10., 57.), note, Color32::LIGHT_GRAY);
     }
     scene_caption(&painter, rect, language.text(if editable {
-        "Left drag: move    Ctrl: bypass snap    Right drag: orbit    Shift + right drag: pan    Scroll: zoom"
+        "Left drag: move    Ctrl: bypass snap    Right drag: orbit    Shift + left drag: pan    Scroll: zoom"
     } else {
-        "Right drag: orbit    Shift + right drag: pan    Scroll: zoom"
+        "Right drag: orbit    Shift + left drag: pan    Scroll: zoom"
     }), false);
     interaction
 }
@@ -2851,5 +2874,102 @@ mod tests {
         assert!(fast.size.x > slow.size.x && fast.size.y > slow.size.y);
         let slow_travel = slow.next_m - start.next_m;
         assert!(slow_travel > 0.0 && (fast.next_m - start.next_m) > 900.0 * slow_travel);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn shift_left_pans_over_equipment_without_editing_or_selecting_it() -> anyhow::Result<()> {
+        let ctx = egui::Context::default();
+        let mut project = Project::empty("Pan");
+        project
+            .parts
+            .push(serde_json::from_value(serde_json::json!({
+                "kind": "crate", "name": "Box", "id": "box",
+                "position": [0., 0.35, 1.], "size": [0.65, 0.65, 0.65], "mass": 1.
+            }))?);
+        let snapshot = crate::sim::Simulation::new(project.clone())?.snapshot();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(960., 720.));
+        let start = screen.center();
+        let end = start + Vec2::new(85., 40.);
+        let mut camera = Camera::default();
+        let mut teach = teach::Teach::default();
+        let mut drag = None;
+        let mut frame = |events, modifiers, editable| {
+            let mut result = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events: std::iter::once(egui::Event::ModifiersChanged(modifiers))
+                        .chain(events)
+                        .collect(),
+                    ..Default::default()
+                },
+                |ui| {
+                    let view = View::new(ui.available_rect_before_wrap(), &camera);
+                    let action = draw(
+                        ui,
+                        Language::English,
+                        &mut camera,
+                        GraphicsQuality::default(),
+                        false,
+                        &project,
+                        &snapshot,
+                        None,
+                        true,
+                        editable,
+                        &mut drag,
+                        &mut teach,
+                    );
+                    let projected = View {
+                        target: camera.target,
+                        ..view
+                    }
+                    .project(Vec3::new(0., 0.35, 1.));
+                    result = Some((action, projected));
+                },
+            );
+            output.textures_delta.clear();
+            result.unwrap()
+        };
+        let button = |pos, pressed, modifiers| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let shift = egui::Modifiers::SHIFT;
+        let plain = egui::Modifiers::NONE;
+        frame(vec![], plain, true);
+        frame(
+            vec![egui::Event::PointerMoved(start), button(start, true, shift)],
+            shift,
+            true,
+        );
+        // Shift may be released before the pointer crosses the drag threshold.
+        let (action, at) = frame(vec![egui::Event::PointerMoved(end)], plain, true);
+        assert!(action.selection.is_none());
+        assert!(at.distance(end) < 0.01);
+        assert!(
+            frame(vec![button(end, false, plain)], plain, true)
+                .0
+                .movement
+                .is_none()
+        );
+
+        // A new unmodified press at the new position should still pick and move the box.
+        frame(vec![button(end, true, plain)], plain, true);
+        let (action, _) = frame(vec![egui::Event::PointerMoved(start)], plain, true);
+        assert_eq!(action.selection.flatten().as_deref(), Some("box"));
+        assert!(
+            frame(vec![button(start, false, plain)], plain, true)
+                .0
+                .movement
+                .is_some()
+        );
+        frame(vec![button(start, true, shift)], shift, false);
+        let (action, at) = frame(vec![egui::Event::PointerMoved(end)], shift, false);
+        assert!(action.selection.is_none());
+        assert!(at.distance(end + (end - start)) < 0.01);
+        Ok(())
     }
 }
