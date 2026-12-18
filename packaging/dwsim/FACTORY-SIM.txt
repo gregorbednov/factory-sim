@@ -14,8 +14,9 @@ for the transformations. The distributed source already contains the edits.
 
 Obtain factory-sim-dwsim-source.tar.gz and factory-sim-dwsim-dependencies.tar
 alongside the binary packages. See sources.json in the dependency archive
-for third-party source versions, origins and checksums. CoolProp binaries
-were imported via DWSIM. See coolprop.json for evidence and limitations.
+for third-party source versions, origins and checksums. CoolProp is built from source by
+Factory Sim. The upstream DWSIM native files are excluded. See coolprop.json
+for source, compiler and output hashes. Runtime notices are included.
 
 Extract the first archive into an empty directory. Use Bash and a .NET SDK
 with net10.0 support (tested with SDK 11.0.100). Restore requires access to
@@ -23,10 +24,18 @@ NuGet or a populated cache. From the extracted root run
 
     bash build-worker.sh linux-x64 ../published
 
-Replace linux-x64 with win-x64, osx-x64 or osx-arm64 as needed. The native
-CoolProp file for each RID is in engine/DWSIM.Thermodynamics.CoolPropInterface/native.
-To replace it with your own build, see build-coolprop.sh in the dependency
-archive and copy the resulting library to the matching RID before publishing.
+Use a RID included in this source archive. Available targets are linux-x64,
+linux-arm64, win-x64, win-arm64, osx-x64 and osx-arm64. To rebuild CoolProp,
+extract the dependencies tar and run this from its root on Linux x86-64
+with Python 3.12+ and Git. Use a fresh output path. The optional download
+retrieves the verified Zig compiler when missing from the cache.
+
+    bash build-coolprop.sh --download . ../native linux-x64
+
+The worker reads engine/DWSIM.Thermodynamics.CoolPropInterface/native/<RID>.
+To use a modified library, update your own local pins in coolprop.json or
+invoke dotnet publish directly with the flags in build-worker.sh.
+
 Keep the entire published directory together. On the target system, install
 the matching .NET runtime and run
 

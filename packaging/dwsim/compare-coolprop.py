@@ -1,15 +1,17 @@
-"""Compare two trusted Linux CoolProp libraries through their exported flat C API."""
+"""Check the native library on its target OS against a trusted reference or measured baseline."""
 import argparse
 import ctypes as ct
 import json
 import math
 from pathlib import Path
 
-from package import COOLPROP, check_coolprop, digest, require
+from package import COOLPROP, TARGETS, check_coolprop, digest, require, verify_native
 
 
 def measure(path):
     library = ct.CDLL(str(path.resolve()))
+    for symbol in ("Props1SI", "set_debug_level", "get_fluid_param_string"):
+        require(hasattr(library, symbol), f"Missing DWSIM entry point: {symbol}")
     record = {"sha256": digest(path).hexdigest(), "values": {}}
     get = library.get_global_param_string
     get.argtypes = [ct.c_char_p, ct.c_char_p, ct.c_int]
@@ -34,12 +36,25 @@ def measure(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("original", type=Path)
+    parser.add_argument("--rid", choices=TARGETS, default="linux-x64")
+    parser.add_argument("--baseline", type=Path, help="Previous audited DWSIM measurement JSON")
+    parser.add_argument("original", type=Path, nargs="?")
     parser.add_argument("rebuilt", type=Path)
     args = parser.parse_args()
-    check_coolprop("linux-x64", args.original.name, args.original.read_bytes())
-    require(not args.original.samefile(args.rebuilt), "Pass two independent files")
-    original, rebuilt = measure(args.original), measure(args.rebuilt)
+    check_coolprop(args.rid, args.rebuilt.name, args.rebuilt.read_bytes())
+    verify_native(args.rebuilt, args.rid)
+    if bool(args.baseline) == bool(args.original):
+        parser.error("Specify either the original library or --baseline")
+    if args.baseline:
+        original = json.loads(args.baseline.read_text())["nativeComparison"]["libraries"][0]
+    else:
+        require(not args.original.samefile(args.rebuilt), "Pass two independent files")
+        original = measure(args.original)
+    rebuilt = measure(args.rebuilt)
+    require(original["gitrevision"] == rebuilt["gitrevision"] and original["version"] == rebuilt["version"],
+            "Different CoolProp versions")
+    require(original["values"].keys() == rebuilt["values"].keys() and
+            all(math.isfinite(x) for x in original["values"].values()), "Invalid reference series")
     diff = max(abs(value - rebuilt["values"][key]) / max(abs(value), 1.0)
                for key, value in original["values"].items())
     print(json.dumps({"libraries": [original, rebuilt], "maxScaledDifference": diff}, indent=2))

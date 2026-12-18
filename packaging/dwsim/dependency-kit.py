@@ -42,7 +42,11 @@ def collect(directory, cache, download):
             member = tarfile.TarInfo("sources.json")
             member.size = len(data)
             tar.addfile(member, io.BytesIO(data))
+            require(digest(HERE / "build_coolprop.py").hexdigest() == COOLPROP["builderSHA256"],
+                    "CoolProp recipe does not match reviewed source")
             tar.add(HERE / "build-coolprop.sh", "build-coolprop.sh")
+            tar.add(HERE / "build_coolprop.py", "build_coolprop.py")
+            tar.add(HERE / "notices/CoolProp-runtime.txt", "CoolProp-runtime.txt")
             tar.add(HERE / "coolprop.json", "coolprop.json")
             tar.add(HERE / "notices/CoolProp-dependencies.txt", "CoolProp-dependencies.txt")
             for group, pins in SOURCES.items():

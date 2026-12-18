@@ -2,41 +2,6 @@
   "repository": "https://github.com/DanWBR/CoolProp",
   "version": "8.0.1dev",
   "revision": "474364faddd16be5b30bf6803b2de701785bcb4d",
-  "sharedLibraryRun": "https://github.com/DanWBR/CoolProp/actions/runs/31238015818",
-  "artifactMatch": "unverified (no retained artifacts returned by GitHub)",
-  "importedBy": "https://github.com/DanWBR/dwsim11/commit/cf96ad2ce496b724ae5a0731256ef839fc50b36f",
-  "binaries": {
-    "linux-arm64": {
-      "filename": "libCoolProp.so",
-      "sha256": "55fb5b7ba49654a8fdf82591e8c0f0afce696a4ca0a39a287a2dd307e23dddce",
-      "gitBlob": "25c38c83c8fdfebb7124fd686309c1979a20f415"
-    },
-    "linux-x64": {
-      "filename": "libCoolProp.so",
-      "sha256": "fca54e5b435c630c16898b773480f8ea65ab32eb1719646933021cb8feaa69df",
-      "gitBlob": "f015d7988344c87b21772b7be7e47679ef4904d6"
-    },
-    "osx-arm64": {
-      "filename": "libCoolProp.dylib",
-      "sha256": "471bcdab5d86a7fe76c9b60c1d9b65dd68cb9358b7e7dbba96703394f9ae4a5f",
-      "gitBlob": "17503b079a1db4c3a8d4798ea3d1bbbf230606b9"
-    },
-    "osx-x64": {
-      "filename": "libCoolProp.dylib",
-      "sha256": "87800f3d61d0bd319d030eb7dffdf526f14d0515204b4601f4113f5bfdf59ab6",
-      "gitBlob": "17ef8c1eb9eded0b1975c3d28ef91455dab6c021"
-    },
-    "win-arm64": {
-      "filename": "CoolProp.dll",
-      "sha256": "693c9172eb5173f47eb690906e88fe5c32661084e39a9eb89f218bce41be4da7",
-      "gitBlob": "35ce1ef90bf1937c4b94bbd469b51598e25cfed1"
-    },
-    "win-x64": {
-      "filename": "CoolProp.dll",
-      "sha256": "f446a16c81e3a9f1f8e7958c899da9345c4ac1af1b7f056cbcb56d61388a9003",
-      "gitBlob": "0a7ca2e544add1fa5d51eaafc89fcde4e916fa6b"
-    }
-  },
   "sources": {
     "Eigen": {
       "url": "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz",
@@ -88,5 +53,43 @@
       "sha256": "678e75c667c58d93a582dbb0548c16850f43db21eb9c72673b9a7163b6391989",
       "revision": "474364faddd16be5b30bf6803b2de701785bcb4d"
     }
-  }
+  },
+  "compiler": {
+    "version": "0.14.1",
+    "url": "https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz",
+    "sha256": "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c"
+  },
+  "binaries": {
+    "linux-x64": {
+      "filename": "libCoolProp.so",
+      "target": "x86_64-linux-gnu.2.28",
+      "sha256": "5fd2b3abded54697d7fc38f1001c29e9b3655afc9f36f0f5def7bc6d6a13636e"
+    },
+    "win-x64": {
+      "filename": "CoolProp.dll",
+      "target": "x86_64-windows-gnu",
+      "sha256": "b4b7770a9f425181ca2287f2efa2394ef295565857875360abeb3d02bfd1445b"
+    },
+    "osx-arm64": {
+      "filename": "libCoolProp.dylib",
+      "target": "aarch64-macos.12.0",
+      "sha256": "f086f96a72fe0f8579c30f998eb9fa2c52005ee3da97ada7a79803acc1c4f03b"
+    },
+    "osx-x64": {
+      "filename": "libCoolProp.dylib",
+      "target": "x86_64-macos.12.0",
+      "sha256": "9fe273b15a7868814610ae5798bffea3c40e42d99a48c8162809ac3323ac59b6"
+    },
+    "linux-arm64": {
+      "filename": "libCoolProp.so",
+      "target": "aarch64-linux-gnu.2.28",
+      "sha256": "21bf3cfae6619a2dfa0991a3e7bc9eabc8819ccffa87a44a7b59a3a6617ae867"
+    },
+    "win-arm64": {
+      "filename": "CoolProp.dll",
+      "target": "aarch64-windows-gnu",
+      "sha256": "d1f5df0ed5817bcfc685ba16229208bff5af41454e38b449a09cb0ffe29edafa"
+    }
+  },
+  "builderSHA256": "b4387e467a7f1e3f64de0a2b63b1819f6c9fdde1644c99dafd76e508b135679d"
 }

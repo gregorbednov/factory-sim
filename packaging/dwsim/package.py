@@ -14,9 +14,11 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 NAME = "DWSIM.WaterTankReference"
 TARGETS = {
+    "win-arm64": ("CoolProp.dll", "libSkiaSharp.dll"),
     "win-x64": ("CoolProp.dll", "libSkiaSharp.dll"),
     "osx-x64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
     "osx-arm64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
+    "linux-arm64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
     "linux-x64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
 }
 GPL_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
@@ -46,21 +48,31 @@ def digest(path, algorithm="sha256"):
 def verify_native(path, rid):
     with path.open("rb") as f:
         header = f.read(4096)
-    if rid == "win-x64":
+    require(rid in TARGETS and len(header) >= 8, f"Bad native target or header: {rid}")
+    if rid.startswith("win-"):
+        require(len(header) >= 64, "Truncated PE header")
+        machine = 0xAA64 if rid == "win-arm64" else 0x8664
         offset = struct.unpack_from("<I", header, 60)[0]
-        valid = header[:2] == b"MZ" and header[offset:offset+6] == b"PE\0\0\x64\x86"
-    elif rid == "linux-x64":
-        valid = header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\x3e\x00"
+        valid = header[:2] == b"MZ" and header[offset:offset+6] == b"PE\0\0" + struct.pack("<H", machine)
+    elif rid.startswith("linux-"):
+        machine = 183 if rid == "linux-arm64" else 62
+        valid = header[:6] == b"\x7fELF\x02\x01" and header[18:20] == struct.pack("<H", machine)
     else:
         cpu = 0x0100000C if rid == "osx-arm64" else 0x01000007
         if header[:4] == bytes.fromhex("cafebabe"):
             count = struct.unpack_from(">I", header, 4)[0]
-            valid = count <= 32 and any(
+            valid = count <= 32 and len(header) >= 8 + count * 20 and any(
                 struct.unpack_from(">I", header, 8 + 20*i)[0] == cpu for i in range(count)
             )
         else:
             valid = header[:4] == bytes.fromhex("cffaedfe") and struct.unpack_from("<I", header, 4)[0] == cpu
     require(valid, f"Wrong native architecture for {rid}: {path.name}")
+
+
+def build_record(rid):
+    return {"builderSHA256": COOLPROP["builderSHA256"], "compiler": COOLPROP["compiler"],
+            "target": COOLPROP["binaries"][rid]["target"],
+            "inputs": {name: pin["sha256"] for name, pin in COOLPROP["sources"].items()}}
 
 
 def check_coolprop(rid, filename, data):
@@ -139,7 +151,7 @@ def assemble(pub, source, cache, rid, folder):
     dest.mkdir(parents=True)
     shutil.copyfile(source / "LICENSE", dest / "DWSIM-GPL-3.0.txt")
     embedded_notices(source, dest)
-    for notice in ("CoolProp.txt", "CoolProp-dependencies.txt", "SOURCES"):
+    for notice in ("CoolProp.txt", "CoolProp-dependencies.txt", "CoolProp-runtime.txt", "SOURCES"):
         shutil.copyfile(HERE / "notices" / notice, dest / notice)
     components = {}
     expected = {NAME + ".deps.json", NAME + ".runtimeconfig.json", TARGETS[rid][0]}
@@ -173,10 +185,13 @@ def assemble(pub, source, cache, rid, folder):
         verify_native(pub / file, rid)
     cp = TARGETS[rid][0]
     original = source / NATIVE_DIR / rid / cp
-    require(digest(pub / cp).digest() == digest(original).digest(), "CoolProp differs from pinned tree")
+    require(digest(pub / cp).digest() == digest(original).digest(), "Published CoolProp differs from the verified build")
     check_coolprop(rid, cp, original.read_bytes())
+    require(digest(source / "build_coolprop.py").hexdigest() == COOLPROP["builderSHA256"],
+            "Unreviewed CoolProp build script")
     components["CoolProp"] = {"type": "native", "files": [cp], "declared": "MIT upstream",
                               "source": COOLPROP["repository"], "revision": COOLPROP["revision"],
+                              "build": build_record(rid),
                               "sha256": COOLPROP["binaries"][rid]["sha256"]}
     for filename in sorted(actual):
         check_profile(filename)
@@ -223,7 +238,7 @@ def verify_archive(archive, rid):
         require(checks.get("licenses/DWSIM-GPL-3.0.txt") == GPL_SHA256, "Missing or changed GPLv3")
         for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py"):
             require(checks.get(name) == digest(HERE / name).hexdigest(), f"Wrong {name}")
-        for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "SOURCES"):
+        for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "CoolProp-runtime.txt", "SOURCES"):
             require(checks.get("licenses/" + name) == digest(HERE / "notices" / name).hexdigest(),
                     f"Missing or changed notice: {name}")
         cp = TARGETS[rid][0]
@@ -231,6 +246,7 @@ def verify_archive(archive, rid):
         require(report.get("revision") == (HERE / "REVISION").read_text().strip(), "Wrong DWSIM revision")
         require(report["components"]["CoolProp"]["files"] == [cp] and
                 report["components"]["CoolProp"]["revision"] == COOLPROP["revision"] and
+                report["components"]["CoolProp"]["build"] == build_record(rid) and
                 report["components"]["CoolProp"]["sha256"] == checks[cp], "Wrong CoolProp metadata")
 
 

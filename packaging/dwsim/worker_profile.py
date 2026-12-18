@@ -150,7 +150,9 @@ def prepare(source, dest):
                     else:
                         pending.append((source / folder / name).resolve().relative_to(source))
         omit = ["obj", "bin"]
-        if folder.name == "DWSIM.Drawing.SkiaSharp":
+        if folder.name == "DWSIM.Thermodynamics.CoolPropInterface":
+            omit.append("native")  # never ship imported binaries from the upstream tree
+        elif folder.name == "DWSIM.Drawing.SkiaSharp":
             omit.extend(["Fonts", "Bitmaps", "Icons"])
         elif folder.name == "DWSIM.UnitOperations":
             omit.extend(["Icons", "Resources"])
@@ -172,9 +174,10 @@ def prepare(source, dest):
         if modified != original:
             file.write_bytes(modified.encode())
     # Keep the original license and file headers. Record the derivative build separately.
-    for name in ("worker_profile.py", "FACTORY-SIM.txt", "build-worker.sh", "coolprop.json", "REVISION"):
+    for name in ("build_coolprop.py", "worker_profile.py", "FACTORY-SIM.txt", "build-worker.sh", "coolprop.json", "REVISION"):
         shutil.copyfile(HERE / name, dest / name)
-    shutil.copyfile(HERE / "notices/CoolProp-dependencies.txt", dest / "CoolProp-dependencies.txt")
+    for name in ("CoolProp-dependencies.txt", "CoolProp-runtime.txt"):
+        shutil.copyfile(HERE / "notices" / name, dest / name)
 
 
 def main():

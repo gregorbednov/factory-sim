@@ -3,12 +3,15 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import tarfile
+import io
 import tempfile
 import unittest
 import zipfile
 from unittest.mock import patch
 
-from package import COOLPROP, HERE, check_coolprop, check_profile, is_notice, verify_archive, verify_native
+from build_coolprop import extract, order_fluid_tables, sha
+from package import TARGETS, COOLPROP, HERE, build_record, check_coolprop, check_profile, is_notice, verify_archive, verify_native
 
 
 class PackageTests(unittest.TestCase):
@@ -33,10 +36,24 @@ class PackageTests(unittest.TestCase):
         pe[64:70] = b"PE\0\0\x64\x86"
         self.path.write_bytes(pe)
         verify_native(self.path, "win-x64")
+        with self.assertRaises(ValueError):
+            verify_native(self.path, "win-arm64")
+        pe[68:70] = b"\x64\xaa"
+        self.path.write_bytes(pe)
+        verify_native(self.path, "win-arm64")
+        with self.assertRaises(ValueError):
+            verify_native(self.path, "win-x64")
         pe[68:70] = b"\x4c\x01"
         self.path.write_bytes(pe)
         with self.assertRaises(ValueError):
             verify_native(self.path, "win-x64")
+
+    def test_linux_targets(self):
+        for rid, machine, other in [("linux-x64", 62, "linux-arm64"), ("linux-arm64", 183, "linux-x64")]:
+            self.path.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + struct.pack("<H", machine))
+            verify_native(self.path, rid)
+            with self.assertRaises(ValueError):
+                verify_native(self.path, other)
 
     def test_excluded_references_and_archives(self):
         for name in ("AutomaticGraphLayout", "Microsoft.Research.Oslo", "CapeOpen",
@@ -54,6 +71,43 @@ class PackageTests(unittest.TestCase):
                                      hashlib.sha256(payload).hexdigest() + "  components.json\n")
                 with self.assertRaisesRegex(ValueError, "Excluded dependency"):
                     verify_archive(self.path, "win-x64")
+
+    def test_source_and_recipe_pins(self):
+        self.assertEqual(COOLPROP["builderSHA256"], sha(HERE / "build_coolprop.py"))
+        self.assertEqual(COOLPROP["revision"], COOLPROP["sources"]["CoolProp"]["revision"])
+        self.assertEqual(TARGETS.keys(), COOLPROP["binaries"].keys())
+        for rid, pin in COOLPROP["binaries"].items():
+            self.assertEqual(pin["filename"], TARGETS[rid][0])
+            self.assertRegex(pin["sha256"], r"^[a-f0-9]{64}$")
+        for pin in [COOLPROP["compiler"], *COOLPROP["sources"].values()]:
+            self.assertRegex(pin["sha256"], r"^[a-f0-9]{64}$")
+
+    def test_deterministic_fluid_tables(self):
+        lines = [
+            "for file in glob.glob(os.path.join(root_dir, 'dev', 'fluids', '*.json')):",
+            "for file in glob.glob(os.path.join(root_dir, 'dev', 'incompressible_liquids', 'json', '*.json')):",
+        ]
+        self.path.write_text("\n".join(lines))
+        order_fluid_tables(self.path)
+        for line, actual in zip(lines, self.path.read_text().splitlines(), strict=True):
+            self.assertEqual(actual, "for file in sorted(" + line[len("for file in "):-1] + "):")
+        self.path.write_text(lines[0])
+        with self.assertRaisesRegex(ValueError, "fluid table generation"):
+            order_fluid_tables(self.path)
+
+    def test_reject_unconfirmed_archive_before_extraction(self):
+        with tarfile.open(self.path, "w", pax_headers={"comment": "revision"}) as archive:
+            member = tarfile.TarInfo("root/file")
+            member.size = 1
+            archive.addfile(member, io.BytesIO(b"x"))
+        dest = self.path.parent / "source"
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            extract(self.path, {"sha256": "0" * 64}, dest)
+        with self.assertRaisesRegex(ValueError, "revision"):
+            extract(self.path, {"sha256": sha(self.path), "revision": "other"}, dest)
+        self.assertFalse(dest.exists())
+        extract(self.path, {"sha256": sha(self.path), "revision": "revision"}, dest)
+        self.assertEqual((dest / "file").read_bytes(), b"x")
 
     def test_notice_names(self):
         for name in ("THIRD-PARTY-NOTICES.TXT", "thirdparty.txt", "COPYING", "LICENSE.md", "Third_Party_Notices"):
@@ -75,7 +129,7 @@ class PackageTests(unittest.TestCase):
             return hashlib.sha256(data).hexdigest()
 
         native = COOLPROP["revision"].encode()
-        record = {"type": "native", "files": ["CoolProp.dll"], "sha256": sha(native),
+        record = {"type": "native", "build": build_record("win-x64"), "files": ["CoolProp.dll"], "sha256": sha(native),
                   "revision": COOLPROP["revision"]}
         report = {"rid": "win-x64", "profile": "factory-headless-v1",
                   "revision": (HERE / "REVISION").read_text().strip(),
@@ -84,13 +138,17 @@ class PackageTests(unittest.TestCase):
                 "licenses/DWSIM-GPL-3.0.txt": b"license"}
         for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py"):
             base[name] = (HERE / name).read_bytes()
-        for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "SOURCES"):
+        for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "CoolProp-runtime.txt", "SOURCES"):
             base["licenses/" + name] = (HERE / "notices" / name).read_bytes()
         with patch("package.GPL_SHA256", sha(b"license")), patch.dict(
                 COOLPROP["binaries"]["win-x64"], sha256=sha(native)):
-            for change in ("none", "tamper", "extra", "CoolProp.dll", "licenses/DWSIM-GPL-3.0.txt",
+            for change in ("none", "recipe", "tamper", "extra", "CoolProp.dll", "licenses/DWSIM-GPL-3.0.txt",
                            "licenses/CoolProp-dependencies.txt", "FACTORY-SIM.txt"):
                 files = dict(base)
+                if change == "recipe":
+                    edited = json.loads(files["components.json"])
+                    edited["components"]["CoolProp"]["build"]["builderSHA256"] = "0" * 64
+                    files["components.json"] = json.dumps(edited).encode()
                 if change in files:
                     files[change] = b"changed"  # regenerate internal hashes as well
                 checks = "".join(f"{sha(data)}  {name}\n" for name, data in files.items())

@@ -1,0 +1,61 @@
+name: DWSIM CoolProp from source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [linux-x64, linux-arm64, win-x64, win-arm64, osx-x64, osx-arm64]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Check release pins and assemble from verified sources
+        env:
+          JOBS: 2
+        run: |
+          python3 -B packaging/dwsim/test_package.py
+          bash packaging/dwsim/build-coolprop.sh --download "$RUNNER_TEMP/inputs" native "${{ matrix.rid }}"
+          cp packaging/dwsim/{coolprop.json,build-coolprop.sh,build_coolprop.py} \
+             packaging/dwsim/notices/CoolProp*.txt "native/${{ matrix.rid }}/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coolprop-${{ matrix.rid }}
+          path: native/${{ matrix.rid }}/
+          if-no-files-found: error
+
+  native:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, runner: ubuntu-24.04, cpu: x64, library: libCoolProp.so }
+          - { rid: linux-arm64, runner: ubuntu-24.04-arm, cpu: arm64, library: libCoolProp.so }
+          - { rid: win-x64, runner: windows-2025, cpu: x64, library: CoolProp.dll }
+          - { rid: win-arm64, runner: windows-11-arm, cpu: arm64, library: CoolProp.dll }
+          - { rid: osx-x64, runner: macos-15-intel, cpu: x64, library: libCoolProp.dylib }
+          - { rid: osx-arm64, runner: macos-15, cpu: arm64, library: libCoolProp.dylib }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.cpu }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: coolprop-${{ matrix.rid }}
+          path: native
+      - name: Check the C ABI, source revision and 45 property values
+        run: >-
+          python -B packaging/dwsim/compare-coolprop.py --rid ${{ matrix.rid }}
+          --baseline docs/commissioning/dwsim-licensing.json native/${{ matrix.library }}
