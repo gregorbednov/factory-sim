@@ -1,0 +1,92 @@
+{
+  "repository": "https://github.com/DanWBR/CoolProp",
+  "version": "8.0.1dev",
+  "revision": "474364faddd16be5b30bf6803b2de701785bcb4d",
+  "sharedLibraryRun": "https://github.com/DanWBR/CoolProp/actions/runs/31238015818",
+  "artifactMatch": "unverified (no retained artifacts returned by GitHub)",
+  "importedBy": "https://github.com/DanWBR/dwsim11/commit/cf96ad2ce496b724ae5a0731256ef839fc50b36f",
+  "binaries": {
+    "linux-arm64": {
+      "filename": "libCoolProp.so",
+      "sha256": "55fb5b7ba49654a8fdf82591e8c0f0afce696a4ca0a39a287a2dd307e23dddce",
+      "gitBlob": "25c38c83c8fdfebb7124fd686309c1979a20f415"
+    },
+    "linux-x64": {
+      "filename": "libCoolProp.so",
+      "sha256": "fca54e5b435c630c16898b773480f8ea65ab32eb1719646933021cb8feaa69df",
+      "gitBlob": "f015d7988344c87b21772b7be7e47679ef4904d6"
+    },
+    "osx-arm64": {
+      "filename": "libCoolProp.dylib",
+      "sha256": "471bcdab5d86a7fe76c9b60c1d9b65dd68cb9358b7e7dbba96703394f9ae4a5f",
+      "gitBlob": "17503b079a1db4c3a8d4798ea3d1bbbf230606b9"
+    },
+    "osx-x64": {
+      "filename": "libCoolProp.dylib",
+      "sha256": "87800f3d61d0bd319d030eb7dffdf526f14d0515204b4601f4113f5bfdf59ab6",
+      "gitBlob": "17ef8c1eb9eded0b1975c3d28ef91455dab6c021"
+    },
+    "win-arm64": {
+      "filename": "CoolProp.dll",
+      "sha256": "693c9172eb5173f47eb690906e88fe5c32661084e39a9eb89f218bce41be4da7",
+      "gitBlob": "35ce1ef90bf1937c4b94bbd469b51598e25cfed1"
+    },
+    "win-x64": {
+      "filename": "CoolProp.dll",
+      "sha256": "f446a16c81e3a9f1f8e7958c899da9345c4ac1af1b7f056cbcb56d61388a9003",
+      "gitBlob": "0a7ca2e544add1fa5d51eaafc89fcde4e916fa6b"
+    }
+  },
+  "sources": {
+    "Eigen": {
+      "url": "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz",
+      "sha256": "e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec",
+      "revision": "bc3b39870ecb690a623a3f49149a358b95c5781d"
+    },
+    "msgpack-c": {
+      "url": "https://codeload.github.com/msgpack/msgpack-c/tar.gz/919908742b4fdbc575e77fe1a8657e70c9573c44",
+      "sha256": "d05fb365d0546323af9748f1f85ab7ff9ef80c103bc052594401ece410018589",
+      "revision": "919908742b4fdbc575e77fe1a8657e70c9573c44"
+    },
+    "nlohmann_json": {
+      "url": "https://codeload.github.com/nlohmann/json/tar.gz/v3.12.0",
+      "sha256": "4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187",
+      "revision": "55f93686c01528224f448c19128836e7df245f72"
+    },
+    "valijson": {
+      "url": "https://codeload.github.com/tristanpenman/valijson/tar.gz/refs/tags/v1.0.6",
+      "sha256": "bf0839de19510ff7792d8a8aca94ea11a288775726b36c4c9a2662651870f8da",
+      "revision": "4edda758546436462da479bb8c8514f8a95c35ad"
+    },
+    "IF97": {
+      "url": "https://codeload.github.com/CoolProp/IF97/tar.gz/7aaced024a702f0985474bf293cdaae9c8d06521",
+      "sha256": "f62207a854293b1814f2619477d71e17ffaf04cf448c2bd79d173336eb4d36f6",
+      "revision": "7aaced024a702f0985474bf293cdaae9c8d06521"
+    },
+    "REFPROP_headers": {
+      "url": "https://codeload.github.com/CoolProp/REFPROP-headers/tar.gz/b4faab1b73911c32c4b69c526c7e92f74edb67de",
+      "sha256": "ca0c32502369c710f3525d704edda329337c0a1b157d93a793de95aa0fe4eabb",
+      "revision": "b4faab1b73911c32c4b69c526c7e92f74edb67de"
+    },
+    "boost_headers": {
+      "url": "https://codeload.github.com/CoolProp/boost-headers/tar.gz/c68104660ca4bd80d0d5cb34c4eba0cf5bab3f73",
+      "sha256": "cacfc88dd8959d0a70988d770a05f1320ecea19cc3159be1be2bea94785221d3",
+      "revision": "c68104660ca4bd80d0d5cb34c4eba0cf5bab3f73"
+    },
+    "multicomplex": {
+      "url": "https://codeload.github.com/usnistgov/multicomplex/tar.gz/39bf9ca52c7882ff0788bb9087c7548ebd8fba4c",
+      "sha256": "4c63ccbe17d7348134825558cc04e8fd4eecee1c6cd56a4138c45f3c6034f9fc",
+      "revision": "39bf9ca52c7882ff0788bb9087c7548ebd8fba4c"
+    },
+    "fmt": {
+      "url": "https://codeload.github.com/fmtlib/fmt/tar.gz/12.0.0",
+      "sha256": "aa3e8fbb6a0066c03454434add1f1fc23299e85758ceec0d7d2d974431481e40",
+      "revision": "e424e3f2e607da02742f73db84873b8084fc714c"
+    },
+    "CoolProp": {
+      "url": "https://codeload.github.com/DanWBR/CoolProp/tar.gz/474364faddd16be5b30bf6803b2de701785bcb4d",
+      "sha256": "678e75c667c58d93a582dbb0548c16850f43db21eb9c72673b9a7163b6391989",
+      "revision": "474364faddd16be5b30bf6803b2de701785bcb4d"
+    }
+  }
+}

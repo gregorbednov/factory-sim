@@ -6,8 +6,9 @@ import struct
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
-from package import check_profile, verify_archive, verify_native
+from package import COOLPROP, HERE, check_coolprop, check_profile, is_notice, verify_archive, verify_native
 
 
 class PackageTests(unittest.TestCase):
@@ -39,7 +40,8 @@ class PackageTests(unittest.TestCase):
 
     def test_excluded_references_and_archives(self):
         for name in ("AutomaticGraphLayout", "Microsoft.Research.Oslo", "CapeOpen",
-                     "Interop.CAPEOPEN110", "EPPlus", "Avalonia.Controls"):
+                     "Interop.CAPEOPEN110", "EPPlus", "Avalonia.Controls",
+                     "DWSIM.MathOps.RandomOps", "DWSIM.MathOps.SwarmOps"):
             with self.subTest(name=name):
                 with self.assertRaises(ValueError):
                     check_profile("runtimes/win-x64/" + name.upper() + ".DLL")
@@ -53,22 +55,61 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Excluded dependency"):
                     verify_archive(self.path, "win-x64")
 
-    def test_wrong_target_unlisted_and_changed_file(self):
-        payload = json.dumps({"rid": "win-x64", "profile": "factory-headless-v1",
-                              "requiresReview": {}, "components": {}}).encode()
-        for change in ("none", "tamper", "extra"):
-            with zipfile.ZipFile(self.path, "w") as archive:
-                archive.writestr("dwsim/components.json", payload if change != "tamper" else b"changed")
-                archive.writestr("dwsim/SHA256SUMS", hashlib.sha256(payload).hexdigest() + "  components.json\n")
+    def test_notice_names(self):
+        for name in ("THIRD-PARTY-NOTICES.TXT", "thirdparty.txt", "COPYING", "LICENSE.md", "Third_Party_Notices"):
+            self.assertTrue(is_notice(name))
+        self.assertFalse(is_notice("something.dll"))
+
+    def test_native_pin_and_revision(self):
+        pin = COOLPROP["binaries"]["win-x64"]
+        for payload in (b"wrong", COOLPROP["revision"].encode()):
+            with self.assertRaisesRegex(ValueError, "Unapproved"):
+                check_coolprop("win-x64", pin["filename"], payload)
+        with patch.dict(pin, sha256=hashlib.sha256(b"wrong").hexdigest()):
+            with self.assertRaisesRegex(ValueError, "revision"):
+                check_coolprop("win-x64", pin["filename"], b"wrong")
+
+    def test_target_inventory_and_pinned_materials(self):
+        # Use small stand-ins for the GPL and DLL, retaining the independent digest checks.
+        def sha(data):
+            return hashlib.sha256(data).hexdigest()
+
+        native = COOLPROP["revision"].encode()
+        record = {"type": "native", "files": ["CoolProp.dll"], "sha256": sha(native),
+                  "revision": COOLPROP["revision"]}
+        report = {"rid": "win-x64", "profile": "factory-headless-v1",
+                  "revision": (HERE / "REVISION").read_text().strip(),
+                  "requiresReview": {}, "components": {"CoolProp": record}}
+        base = {"components.json": json.dumps(report).encode(), "CoolProp.dll": native,
+                "licenses/DWSIM-GPL-3.0.txt": b"license"}
+        for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py"):
+            base[name] = (HERE / name).read_bytes()
+        for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "SOURCES"):
+            base["licenses/" + name] = (HERE / "notices" / name).read_bytes()
+        with patch("package.GPL_SHA256", sha(b"license")), patch.dict(
+                COOLPROP["binaries"]["win-x64"], sha256=sha(native)):
+            for change in ("none", "tamper", "extra", "CoolProp.dll", "licenses/DWSIM-GPL-3.0.txt",
+                           "licenses/CoolProp-dependencies.txt", "FACTORY-SIM.txt"):
+                files = dict(base)
+                if change in files:
+                    files[change] = b"changed"  # regenerate internal hashes as well
+                checks = "".join(f"{sha(data)}  {name}\n" for name, data in files.items())
                 if change == "extra":
-                    archive.writestr("dwsim/other.dll", b"unexpected")
-            if change == "none":
-                verify_archive(self.path, "win-x64")
-                with self.assertRaises(ValueError):
-                    verify_archive(self.path, "osx-x64")
-            else:
-                with self.assertRaises(ValueError):
-                    verify_archive(self.path, "win-x64")
+                    files["other.dll"] = b"unexpected"
+                if change == "tamper":
+                    files["components.json"] = b"changed"
+                with zipfile.ZipFile(self.path, "w") as archive:
+                    for name, payload in files.items():
+                        archive.writestr("dwsim/" + name, payload)
+                    archive.writestr("dwsim/SHA256SUMS", checks)
+                with self.subTest(change=change):
+                    if change == "none":
+                        verify_archive(self.path, "win-x64")
+                        with self.assertRaisesRegex(ValueError, "Incorrect archive target"):
+                            verify_archive(self.path, "osx-x64")
+                    else:
+                        with self.assertRaises(ValueError):
+                            verify_archive(self.path, "win-x64")
 
 
 if __name__ == "__main__":

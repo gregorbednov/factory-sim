@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import tempfile
@@ -18,7 +19,11 @@ TARGETS = {
     "osx-arm64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
     "linux-x64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
 }
-EXCLUDED = {"automaticgraphlayout", "capeopen", "interop.capeopen110", "microsoft.research.oslo",
+GPL_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+NATIVE_DIR = Path("engine/DWSIM.Thermodynamics.CoolPropInterface/native")
+COOLPROP = json.loads((HERE / "coolprop.json").read_text())
+EXCLUDED = {"dwsim.mathops.randomops", "dwsim.mathops.swarmops",
+            "automaticgraphlayout", "capeopen", "interop.capeopen110", "microsoft.research.oslo",
             "epplus", "dwsim.thermodynamics.reaktoropropertypackage", "dwsim.ui.shared.avalonia"}
 
 
@@ -58,6 +63,35 @@ def verify_native(path, rid):
     require(valid, f"Wrong native architecture for {rid}: {path.name}")
 
 
+def check_coolprop(rid, filename, data):
+    pin = COOLPROP["binaries"][rid]
+    require(filename == pin["filename"] and hashlib.sha256(data).hexdigest() == pin["sha256"],
+            f"Unapproved CoolProp binary for {rid}")
+    require(COOLPROP["revision"].encode() in data, f"Missing CoolProp revision for {rid}")
+
+
+def is_notice(name):
+    key = re.sub(r"[-_. ]", "", name.casefold())
+    return key.startswith(("license", "licence", "notice", "thirdparty", "dotnetlibrarylicense", "copying"))
+
+
+def embedded_notices(source, dest):
+    engine = source / "engine"
+    shutil.copyfile(engine / "DWSIM.Thermodynamics/Assets/Databases/Artistic_license_2_0.txt",
+                    dest / "ChemSep-Artistic-2.0.txt")
+    # Verbatim license blocks from this profile's pinned sources, including MINPACK attribution.
+    blocks = []
+    for name, start, stop in [
+        ("DWSIM.MathOps/LM.vb", 7, 59), ("DWSIM.MathOps/MatrixOps.vb", 3, 39),
+        ("DWSIM.MathOps/Interpolation.vb", 5, 35), ("DWSIM.MathOps/GammaF.vb", 1, 38),
+        ("DWSIM.Numerics.Ipopt.Sparse/Qdldl.cs", 1, 11),
+    ]:
+        lines = (engine / name).read_bytes().splitlines()
+        blocks.append(name + "\n" + b"\n".join(lines[start - 1:stop]).decode("utf-8-sig"))
+    (dest / "DWSIM-numerics.txt").write_text("\n\n".join(blocks) + "\n")
+    shutil.copyfile(HERE / "notices/XMLUnit.Core.txt", dest / "QDLDL-Apache-2.0.txt")
+
+
 def nuget_notice(key, spec, cache, dest, pub, assets):
     name, version = key.split("/")
     path = cache / name.lower() / version.lower()
@@ -75,7 +109,7 @@ def nuget_notice(key, spec, cache, dest, pub, assets):
     license_node = root.find(".//{*}license")
     terms = root.findtext(".//{*}licenseUrl")
     files = [p for p in path.iterdir() if p.is_file() and
-             p.name.lower().startswith(("license", "notice", "thirdparty", "dotnet_library_license"))]
+             is_notice(p.name)]
     if license_node is not None:
         terms = license_node.text
         if license_node.get("type") == "file":
@@ -104,7 +138,8 @@ def assemble(pub, source, cache, rid, folder):
     dest = folder / "licenses"
     dest.mkdir(parents=True)
     shutil.copyfile(source / "LICENSE", dest / "DWSIM-GPL-3.0.txt")
-    for notice in ("CoolProp.txt", "SOURCES"):
+    embedded_notices(source, dest)
+    for notice in ("CoolProp.txt", "CoolProp-dependencies.txt", "SOURCES"):
         shutil.copyfile(HERE / "notices" / notice, dest / notice)
     components = {}
     expected = {NAME + ".deps.json", NAME + ".runtimeconfig.json", TARGETS[rid][0]}
@@ -137,10 +172,12 @@ def assemble(pub, source, cache, rid, folder):
     for file in TARGETS[rid]:
         verify_native(pub / file, rid)
     cp = TARGETS[rid][0]
-    original = source / "engine/DWSIM.Thermodynamics.CoolPropInterface/native" / rid / cp
+    original = source / NATIVE_DIR / rid / cp
     require(digest(pub / cp).digest() == digest(original).digest(), "CoolProp differs from pinned tree")
+    check_coolprop(rid, cp, original.read_bytes())
     components["CoolProp"] = {"type": "native", "files": [cp], "declared": "MIT upstream",
-                              "source": "DanWBR/CoolProp binary shipped in the pinned DWSIM tree"}
+                              "source": COOLPROP["repository"], "revision": COOLPROP["revision"],
+                              "sha256": COOLPROP["binaries"][rid]["sha256"]}
     for filename in sorted(actual):
         check_profile(filename)
         (folder / filename).parent.mkdir(parents=True, exist_ok=True)
@@ -153,7 +190,7 @@ def assemble(pub, source, cache, rid, folder):
         "Internal validation only. Not cleared for redistribution. See components.json and licenses/.\n")
     shutil.copyfile(HERE / "REVISION", folder / "REVISION")
     shutil.copyfile(HERE.parents[1] / "docs/dwsim-module.md", folder / "README.md")
-    for name in ("worker_profile.py", "FACTORY-SIM.txt"):
+    for name in ("worker_profile.py", "FACTORY-SIM.txt", "coolprop.json"):
         shutil.copyfile(source / name, folder / name)
     checks = [digest(p).hexdigest() + "  " + p.relative_to(folder).as_posix() + "\n"
               for p in sorted(folder.rglob("*")) if p.is_file()]
@@ -166,6 +203,7 @@ def verify_archive(archive, rid):
         lines = data.read("dwsim/SHA256SUMS").decode().splitlines()
         checks = dict(line.split("  ", 1)[::-1] for line in lines)
         expected = {"dwsim/" + k for k in checks} | {"dwsim/SHA256SUMS"}
+        require(len(checks) == len(lines), "Duplicate checksum entry")
         require(set(members) == expected and len(members) == len(expected), "Unexpected archive contents")
         for path, sha in checks.items():
             check_profile(path)
@@ -181,6 +219,19 @@ def verify_archive(archive, rid):
             for filename in component["files"]:
                 check_profile(filename)
                 require(filename in checks, f"Unlisted component file: {filename}")
+
+        require(checks.get("licenses/DWSIM-GPL-3.0.txt") == GPL_SHA256, "Missing or changed GPLv3")
+        for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py"):
+            require(checks.get(name) == digest(HERE / name).hexdigest(), f"Wrong {name}")
+        for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "SOURCES"):
+            require(checks.get("licenses/" + name) == digest(HERE / "notices" / name).hexdigest(),
+                    f"Missing or changed notice: {name}")
+        cp = TARGETS[rid][0]
+        require(checks.get(cp) == COOLPROP["binaries"][rid]["sha256"], "Unapproved CoolProp binary")
+        require(report.get("revision") == (HERE / "REVISION").read_text().strip(), "Wrong DWSIM revision")
+        require(report["components"]["CoolProp"]["files"] == [cp] and
+                report["components"]["CoolProp"]["revision"] == COOLPROP["revision"] and
+                report["components"]["CoolProp"]["sha256"] == checks[cp], "Wrong CoolProp metadata")
 
 
 def main():

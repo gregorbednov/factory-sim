@@ -1,5 +1,6 @@
 """Inspect the compiled .NET metadata and file manifests of a headless delivery."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -9,7 +10,8 @@ import tarfile
 import tempfile
 import zipfile
 
-from package import HERE, NAME, TARGETS, check_profile, digest, require, verify_archive, verify_native
+from package import (COOLPROP, GPL_SHA256, HERE, NAME, NATIVE_DIR, TARGETS, check_coolprop,
+                     check_profile, digest, require, verify_archive, verify_native)
 
 
 def inspect(scanner, work, archive, rid):
@@ -25,8 +27,13 @@ def inspect(scanner, work, archive, rid):
     for key, record in report["components"].items():
         if record["type"] == "package":
             name = key.split("/")[0]
+            if name.startswith("SkiaSharp") or name == "System.CodeDom":
+                require("third-party-notices.txt" in {n.lower() for n in record["notices"]},
+                        f"Missing third-party notices for {name}")
             require(record["notices"] and all((module / "licenses" / name / n).is_file()
                                                for n in record["notices"]), f"Missing license for {key}")
+    for name in ("ChemSep-Artistic-2.0.txt", "DWSIM-numerics.txt", "QDLDL-Apache-2.0.txt"):
+        require((module / "licenses" / name).stat().st_size > 0, f"Missing notice: {name}")
     assemblies = json.loads(subprocess.check_output(["dotnet", scanner, module]))
     require(NAME + ".dll" in assemblies, "Worker not found in metadata")
     for path, names in assemblies.items():
@@ -45,16 +52,24 @@ def main():
     args = parser.parse_args()
     source = args.directory / "factory-sim-dwsim-source.tar.gz"
     with tarfile.open(source, "r:gz") as files:
+        native = {NATIVE_DIR / rid / record["filename"]: rid for rid, record in COOLPROP["binaries"].items()}
+        require(all(m.isfile() or m.isdir() for m in files), "Unexpected source archive link")
+        require(len(files.getnames()) == len(set(files.getnames())), "Duplicate source entry")
         paths = {Path(entry.name) for entry in files if entry.isfile()}
         for path in paths:
             if path.suffix.lower() in (".dll", ".exe", ".so", ".dylib"):
                 check_profile(path.name)
-                require(path.name in ("CoolProp.dll", "libCoolProp.so", "libCoolProp.dylib"),
-                        f"Unexpected binary in source: {path}")
+                require(path in native, f"Unexpected binary in source: {path}")
+                check_coolprop(native[path], path.name, files.extractfile("./" + str(path)).read())
             require(path.suffix.lower() not in (".ttf", ".otf"), f"Unexpected font: {path}")
         require(Path("tools", NAME, "Program.cs") in paths, "Missing worker source")
-        require(files.extractfile("./worker_profile.py").read() == (HERE / "worker_profile.py").read_bytes(),
-                "Source profile mismatch")
+        require(native.keys() <= paths, "Missing native source-tree assets")
+        require(hashlib.sha256(files.extractfile("./LICENSE").read()).hexdigest() == GPL_SHA256,
+                "Missing or changed GPLv3 in source")
+        for name in ("worker_profile.py", "build-worker.sh", "REVISION", "FACTORY-SIM.txt", "coolprop.json"):
+            require(files.extractfile("./" + name).read() == (HERE / name).read_bytes(), f"Source mismatch: {name}")
+        require(files.extractfile("./CoolProp-dependencies.txt").read() ==
+                (HERE / "notices/CoolProp-dependencies.txt").read_bytes(), "Native notices mismatch")
     result = {"sourceSHA256": digest(source).hexdigest(), "targets": {}}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

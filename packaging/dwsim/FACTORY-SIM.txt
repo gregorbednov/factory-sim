@@ -1,0 +1,39 @@
+DWSIM, Copyright 2008-2026 Daniel Wagner Oliveira de Medeiros and contributors
+Factory Sim water and thermal worker, modified 2026-12-18.
+Based on DWSIM 357a33da035b678686d6deaeca0a2933a5dbcb73.
+The modified DWSIM worker is free software. You can redistribute and modify
+it under version 3 of the GNU General Public License. It comes WITHOUT ANY
+WARRANTY, including merchantability or fitness for a particular purpose.
+See LICENSE in the source, or licenses/DWSIM-GPL-3.0.txt in the binary
+package. Individual third-party notices and permissions remain in effect.
+
+Changes include the Factory Sim protocol and a reduced calculation profile
+for water and coolant. Desktop features, automation, external plugins,
+some solvers and property packages are excluded. See worker_profile.py
+for the transformations. The distributed source already contains the edits.
+
+Obtain factory-sim-dwsim-source.tar.gz and factory-sim-dwsim-dependencies.tar
+alongside the binary packages. See sources.json in the dependency archive
+for third-party source versions, origins and checksums. CoolProp binaries
+were imported via DWSIM. See coolprop.json for evidence and limitations.
+
+Extract the first archive into an empty directory. Use Bash and a .NET SDK
+with net10.0 support (tested with SDK 11.0.100). Restore requires access to
+NuGet or a populated cache. From the extracted root run
+
+    bash build-worker.sh linux-x64 ../published
+
+Replace linux-x64 with win-x64, osx-x64 or osx-arm64 as needed. The native
+CoolProp file for each RID is in engine/DWSIM.Thermodynamics.CoolPropInterface/native.
+To replace it with your own build, see build-coolprop.sh in the dependency
+archive and copy the resulting library to the matching RID before publishing.
+Keep the entire published directory together. On the target system, install
+the matching .NET runtime and run
+
+    dotnet DWSIM.WaterTankReference.dll
+
+The worker uses standard input/output. See README.md in the binary package
+for integration with Factory Sim. No signing key is needed to run this build.
+
+This product includes software developed by the University of Chicago,
+as Operator of Argonne National Laboratory.

@@ -5,6 +5,6 @@ NLog https://raw.githubusercontent.com/NLog/NLog/73d83d3161d31288ca5c554cc50d27b
 OxyPlot.Core https://raw.githubusercontent.com/oxyplot/oxyplot/v2.0.0/LICENSE
 SharpZipLib https://raw.githubusercontent.com/icsharpcode/SharpZipLib/33f64eb0f28cdd2b084cb822fcc224c7c5aba553/LICENSE.txt
 XMLUnit.Core https://raw.githubusercontent.com/xmlunit/xmlunit.net/v2.9.1/LICENSE
-CoolProp https://raw.githubusercontent.com/CoolProp/CoolProp/master/LICENSE
-Mages https://raw.githubusercontent.com/FlorianRappl/Mages/main/LICENSE
-FileHelpers https://github.com/MarcosMeli/FileHelpers/blob/master/LICENSE.txt
+CoolProp https://raw.githubusercontent.com/DanWBR/CoolProp/474364faddd16be5b30bf6803b2de701785bcb4d/LICENSE
+Mages https://raw.githubusercontent.com/FlorianRappl/Mages/409185fdfceb13a9f5444fd4ca5c0640889f2590/LICENSE
+FileHelpers https://raw.githubusercontent.com/MarcosMeli/FileHelpers/913bde8285822ba0252d8d99e28304fe81079708/LICENSE.txt

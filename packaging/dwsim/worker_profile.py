@@ -17,6 +17,7 @@ THERMO = "engine/DWSIM.Thermodynamics/"
 UNITS = "engine/DWSIM.UnitOperations/"
 OMIT = {
     THERMO + name for name in (
+        "FlashAlgorithms/Seawater.vb", "PropertyPackages/SeaWater.vb", "PropertyPackages/Models/Seawater.vb",
         "Interfaces/Thermodynamics.vb", "Interfaces/ExcelNoAttr.vb",
         "FlashAlgorithms/CAPEOPEN_Equilibrium_Server.vb",
         "PropertyPackages/CAPEOPENSocket.vb", "PropertyPackages/CAPEOPENSocketSelection.vb",
@@ -32,6 +33,8 @@ OMIT = {
 # Keep ordinary DWSIM methods shared with the former COM implementations, in particular
 # Initialize, CalcEquilibrium, GetProp, ClearAllProps, GetSinglePhaseProp and the energy API.
 EDITS = {
+    THERMO + "FlashAlgorithms/GibbsMinimization3P.vb": [(1489, 1584)],  # unused SwarmOps adapter
+    THERMO + "PropertyPackages/PropertyPackageFactory.vb": [(86, 88)],
     "engine/DWSIM.Drawing.SkiaSharp/GraphicsSurface/DesignSurface.vb": [
         (9, 12), (158, 178), (183, 199),  # no font loading in a headless flowsheet
         (204, 206, UNSUPPORTED), (210, 212, UNSUPPORTED),
@@ -92,6 +95,7 @@ def transform(path, text):
         text = "".join(lines)
 
     if path.startswith((THERMO, UNITS)):
+        text = text.replace(', "IAPWS-08 Seawater"', '')
         text = text.replace("Imports CapeOpen\n", "")
         text = text.replace(", CapeOpen.ICapeIdentification,", ",")
         text = text.replace("CapeOpen.ECapeRoot.Name, ", "")
@@ -140,7 +144,8 @@ def prepare(source, dest):
                 elif item.tag == "PackageReference" and name in ("AutomaticGraphLayout", "EPPlus"):
                     group.remove(item)
                 elif item.tag == "ProjectReference":
-                    if any(blocked in name for blocked in ("AdvancedEOS", "ReaktoroPropertyPackage", "UI.Shared.Avalonia")):
+                    if any(blocked in name for blocked in ("AdvancedEOS", "ReaktoroPropertyPackage", "UI.Shared.Avalonia",
+                                                           "MathOps.SwarmOps", "MathOps.RandomOps")):
                         group.remove(item)
                     else:
                         pending.append((source / folder / name).resolve().relative_to(source))
@@ -167,13 +172,9 @@ def prepare(source, dest):
         if modified != original:
             file.write_bytes(modified.encode())
     # Keep the original license and file headers. Record the derivative build separately.
-    shutil.copyfile(HERE / "worker_profile.py", dest / "worker_profile.py")
-    (dest / "FACTORY-SIM.txt").write_text(
-        f"Factory Sim headless profile, modified 2026-12-18 from DWSIM {REVISION}.\n"
-        "Includes only the worker project graph. See worker_profile.py for source changes.\n"
-        "Build with the .NET SDK from this directory, replacing linux-x64 with the target RID:\n"
-        "dotnet publish tools/DWSIM.WaterTankReference -c Release -r linux-x64 "
-        "--no-self-contained -p:UseAppHost=false -p:RollForward=Major\n")
+    for name in ("worker_profile.py", "FACTORY-SIM.txt", "build-worker.sh", "coolprop.json", "REVISION"):
+        shutil.copyfile(HERE / name, dest / name)
+    shutil.copyfile(HERE / "notices/CoolProp-dependencies.txt", dest / "CoolProp-dependencies.txt")
 
 
 def main():

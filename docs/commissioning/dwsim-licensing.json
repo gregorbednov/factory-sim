@@ -1,0 +1,220 @@
+{
+  "date": "2026-12-18",
+  "status": "internal-test",
+  "rebuild": {
+    "sourceSHA256": "fd2c622fd7276bd7ed799ed4e1be000f32168ba7b9867ff7fd4af011be147f8b",
+    "sdk": "11.0.100",
+    "targets": {
+      "linux-x64": {
+        "archiveSHA256": "4d3899ff0a758ffc4805b7566841d5eb19f046fd5d1139e67a332ca3e1a1f649",
+        "identicalFiles": 60
+      },
+      "win-x64": {
+        "archiveSHA256": "539a7bf4d0ac21f4f52f9a54ec50a80838a27bf0d694a395953a4deba99b4a77",
+        "identicalFiles": 59
+      },
+      "osx-x64": {
+        "archiveSHA256": "7564864e00e1c04c6dff01fdda6c662f6b82398fa74f6374d0b3f9d7c374575b",
+        "identicalFiles": 60
+      },
+      "osx-arm64": {
+        "archiveSHA256": "143015b1bb06ed716e0e3da8d6006219f3ec33d56017980d1c42196dbc58c2e6",
+        "identicalFiles": 60
+      }
+    }
+  },
+  "dependenciesSHA256": "f866de61be6ef5babc7a6472ff9dc626edb796f3d40ac182c9796942a0b63b98",
+  "gplSHA256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+  "workerComparison": {
+    "workers": [
+      "9ab8053effa77ba70990e9b488f2fcf17458adf25e1b0631f1bf0da98fac9589",
+      "b74843cd2d1af20350b790684554044a67ef33aa6e25e74153bf841ae7e087f1"
+    ],
+    "traces": {
+      "heated-tank": {
+        "ticks": 900,
+        "sha256": "1490547d0b8be068f0fe0d78c712b8cc73efcdbe0cc18ba29898def78a93238c",
+        "project": "cc297414d58ef290b135a064c5df34972e4aa269fd915d9b253c61c40596cddd"
+      },
+      "commissioning/dwsim-temperature-assembled": {
+        "ticks": 900,
+        "sha256": "de636312ab73d51a4fb423dd7669902bf7ec7e5b899ebad599c915d71433c72e",
+        "project": "d7ba499828f9c127e90516d56bc52f01c92ecce4dec17e1d101b137ff880a0ab"
+      },
+      "commissioning/dwsim-temperature-quarter-step": {
+        "ticks": 900,
+        "sha256": "8dd3b1c54a0a7a6fbe81f6135676c6b215f211fce3aafd535df7be790fab4546",
+        "project": "55681b5f4c4ed245adc4685cc6f6c5bed91e120bba6e99ae80025c5c575209a6"
+      },
+      "commissioning/dwsim-water-recirculation": {
+        "ticks": 900,
+        "sha256": "61acb64549a15234a273d30f3b9f28785a9a181fec719fbb57d4704a42464efd",
+        "project": "e6deef83892ba8dbe6bdad69fb23a0c9e0d310267151c52b02fb73e4987ea0fc"
+      },
+      "commissioning/dwsim-coolant-valves": {
+        "ticks": 1440,
+        "sha256": "b07ee0fd4c3865a1121d221cbb7784af25e108ce8225437793ad753bb63705b4",
+        "project": "66128a6b8a89d43cf1663a6628cd1e74ae20bf2d5e197dae5bab4e5d68b9573e"
+      },
+      "commissioning/dwsim-glycerol-cooling": {
+        "ticks": 1440,
+        "sha256": "a2279a7e1bca04e3ba305ee9d653332b7b6cbc8756622d164ac80025ee330035",
+        "project": "3b89c4035aadc587d983a21c96be443c4d76d8b3ad9b6b167d29479fd2e0a898"
+      },
+      "commissioning/dwsim-calcium-chloride-cooling": {
+        "ticks": 1440,
+        "sha256": "275382234f42fe8fa7fdec86fb307745ab698318e19d214f3da4fdcb22b1964f",
+        "project": "b61cbcb5e54e9ebdc338e3b6018f0ca029fd7d747e266949a10a57ace1eb57f1"
+      },
+      "commissioning/dwsim-coupled-glycol": {
+        "ticks": 900,
+        "sha256": "d4082f559f52d64962d306437847a5a9075055382a8aa7411a2195bdf6a59428",
+        "project": "8685a67db0c6a37e3580bfdd1b2732927d8f076a71797cc0ad2036ac4460a8c7"
+      },
+      "commissioning/dwsim-coupled-steam-quarter-step": {
+        "ticks": 900,
+        "sha256": "3e5ae978e6c7e4311d2e9412cf8938e008f8af206140e731a9bfc0f3e03b4dd4",
+        "project": "a22cda032d818d3e850a7e02d7114b530dc5a0bb85a200f1fcbb5855e1246c80"
+      }
+    },
+    "reference": "5e7f25d1e10acbc725e956a0d7ad157049208b27585c5016efd3031a96795ed4"
+  },
+  "nativeComparison": {
+    "libraries": [
+      {
+        "sha256": "fca54e5b435c630c16898b773480f8ea65ab32eb1719646933021cb8feaa69df",
+        "values": {
+          "Water 285 D": 999.517301163144,
+          "Water 285 C": 4192.364836864911,
+          "Water 285 H": 49877.292289710225,
+          "Water 285 V": 0.0012392097267712751,
+          "Water 285 L": 0.5825894618566542,
+          "Water 295 D": 997.8074379396465,
+          "Water 295 C": 4182.869852807766,
+          "Water 295 H": 91746.66945958413,
+          "Water 295 V": 0.0009578107180017569,
+          "Water 295 L": 0.6012363981018366,
+          "Water 305 D": 995.0759048344361,
+          "Water 305 C": 4179.516232345108,
+          "Water 305 H": 133554.87867738446,
+          "Water 305 V": 0.0007667915235587435,
+          "Water 305 L": 0.6171597215538845,
+          "INCOMP::MEG-30% 285 D": 1041.160751279404,
+          "INCOMP::MEG-30% 285 C": 3694.0659543797888,
+          "INCOMP::MEG-30% 285 H": -30204.1531205164,
+          "INCOMP::MEG-30% 285 V": 0.002802407162484934,
+          "INCOMP::MEG-30% 285 L": 0.45725979177995124,
+          "INCOMP::MEG-30% 295 D": 1037.2841883054762,
+          "INCOMP::MEG-30% 295 C": 3723.671766913039,
+          "INCOMP::MEG-30% 295 H": 6883.470466804036,
+          "INCOMP::MEG-30% 295 V": 0.002051400195777172,
+          "INCOMP::MEG-30% 295 L": 0.4666116596703952,
+          "INCOMP::MEG-30% 305 D": 1032.8330970187585,
+          "INCOMP::MEG-30% 305 C": 3752.4970673500025,
+          "INCOMP::MEG-30% 305 H": 44263.30183718643,
+          "INCOMP::MEG-30% 305 V": 0.0015628262688276223,
+          "INCOMP::MEG-30% 305 L": 0.4757494299807297,
+          "INCOMP::MCA-20% 285 D": 1182.6164380122623,
+          "INCOMP::MCA-20% 285 C": 3090.1282789346496,
+          "INCOMP::MCA-20% 285 H": -25269.004252308107,
+          "INCOMP::MCA-20% 285 V": 0.0023173539665737584,
+          "INCOMP::MCA-20% 285 L": 0.5627912168168606,
+          "INCOMP::MCA-20% 295 D": 1179.9701116515985,
+          "INCOMP::MCA-20% 295 C": 3115.4265804446654,
+          "INCOMP::MCA-20% 295 H": 5758.775023357506,
+          "INCOMP::MCA-20% 295 V": 0.0018365804677488527,
+          "INCOMP::MCA-20% 295 L": 0.5773633505366033,
+          "INCOMP::MCA-20% 305 D": 1175.5119302954583,
+          "INCOMP::MCA-20% 305 C": 3137.3523572935233,
+          "INCOMP::MCA-20% 305 H": 37020.34342137724,
+          "INCOMP::MCA-20% 305 V": 0.0014951613212502528,
+          "INCOMP::MCA-20% 305 L": 0.5921095724094546
+        },
+        "version": "8.0.1dev",
+        "gitrevision": "474364faddd16be5b30bf6803b2de701785bcb4d"
+      },
+      {
+        "sha256": "f0d8d460488d98684cc85d363efce1d9f2e7f25d57d7d1f615c1bf728b95db42",
+        "values": {
+          "Water 285 D": 999.517301163144,
+          "Water 285 C": 4192.364836864911,
+          "Water 285 H": 49877.292289710225,
+          "Water 285 V": 0.0012392097267712751,
+          "Water 285 L": 0.5825894618566542,
+          "Water 295 D": 997.8074379396465,
+          "Water 295 C": 4182.869852807766,
+          "Water 295 H": 91746.66945958413,
+          "Water 295 V": 0.0009578107180017569,
+          "Water 295 L": 0.6012363981018366,
+          "Water 305 D": 995.0759048344361,
+          "Water 305 C": 4179.516232345108,
+          "Water 305 H": 133554.87867738446,
+          "Water 305 V": 0.0007667915235587435,
+          "Water 305 L": 0.6171597215538845,
+          "INCOMP::MEG-30% 285 D": 1041.160751279404,
+          "INCOMP::MEG-30% 285 C": 3694.0659543797888,
+          "INCOMP::MEG-30% 285 H": -30204.1531205164,
+          "INCOMP::MEG-30% 285 V": 0.002802407162484934,
+          "INCOMP::MEG-30% 285 L": 0.45725979177995124,
+          "INCOMP::MEG-30% 295 D": 1037.2841883054762,
+          "INCOMP::MEG-30% 295 C": 3723.671766913039,
+          "INCOMP::MEG-30% 295 H": 6883.470466804036,
+          "INCOMP::MEG-30% 295 V": 0.002051400195777172,
+          "INCOMP::MEG-30% 295 L": 0.4666116596703952,
+          "INCOMP::MEG-30% 305 D": 1032.8330970187585,
+          "INCOMP::MEG-30% 305 C": 3752.4970673500025,
+          "INCOMP::MEG-30% 305 H": 44263.30183718643,
+          "INCOMP::MEG-30% 305 V": 0.0015628262688276223,
+          "INCOMP::MEG-30% 305 L": 0.4757494299807297,
+          "INCOMP::MCA-20% 285 D": 1182.6164380122623,
+          "INCOMP::MCA-20% 285 C": 3090.1282789346496,
+          "INCOMP::MCA-20% 285 H": -25269.004252308107,
+          "INCOMP::MCA-20% 285 V": 0.0023173539665737584,
+          "INCOMP::MCA-20% 285 L": 0.5627912168168606,
+          "INCOMP::MCA-20% 295 D": 1179.9701116515985,
+          "INCOMP::MCA-20% 295 C": 3115.4265804446654,
+          "INCOMP::MCA-20% 295 H": 5758.775023357506,
+          "INCOMP::MCA-20% 295 V": 0.0018365804677488527,
+          "INCOMP::MCA-20% 295 L": 0.5773633505366033,
+          "INCOMP::MCA-20% 305 D": 1175.5119302954583,
+          "INCOMP::MCA-20% 305 C": 3137.3523572935233,
+          "INCOMP::MCA-20% 305 H": 37020.34342137724,
+          "INCOMP::MCA-20% 305 V": 0.0014951613212502528,
+          "INCOMP::MCA-20% 305 L": 0.5921095724094546
+        },
+        "version": "8.0.1dev",
+        "gitrevision": "474364faddd16be5b30bf6803b2de701785bcb4d"
+      }
+    ],
+    "maxScaledDifference": 0.0
+  },
+  "coolprop": {
+    "commit": "474364faddd16be5b30bf6803b2de701785bcb4d",
+    "import": "https://github.com/DanWBR/dwsim11/commit/cf96ad2ce496b724ae5a0731256ef839fc50b36f",
+    "gitBlobs": {
+      "linux-arm64": "25c38c83c8fdfebb7124fd686309c1979a20f415",
+      "linux-x64": "f015d7988344c87b21772b7be7e47679ef4904d6",
+      "osx-arm64": "17503b079a1db4c3a8d4798ea3d1bbbf230606b9",
+      "osx-x64": "17ef8c1eb9eded0b1975c3d28ef91455dab6c021",
+      "win-arm64": "35ce1ef90bf1937c4b94bbd469b51598e25cfed1",
+      "win-x64": "0a7ca2e544add1fa5d51eaafc89fcde4e916fa6b"
+    },
+    "archiveBlobs": 1801,
+    "normalizedCRLF": 39,
+    "attested": false,
+    "runs": [
+      {
+        "url": "https://github.com/DanWBR/CoolProp/actions/runs/31239104769",
+        "conclusion": "success",
+        "head": "474364faddd16be5b30bf6803b2de701785bcb4d",
+        "availableArtifacts": 0
+      },
+      {
+        "url": "https://github.com/DanWBR/CoolProp/actions/runs/31238015818",
+        "conclusion": "success",
+        "head": "474364faddd16be5b30bf6803b2de701785bcb4d",
+        "availableArtifacts": 0
+      }
+    ]
+  }
+}

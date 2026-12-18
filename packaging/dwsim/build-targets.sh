@@ -25,9 +25,7 @@ cd "$work/source"
 tar -czf "$work/$source_archive" .
 export NUGET_PACKAGES="${NUGET_PACKAGES:-${DOTNET_CLI_HOME:-$HOME}/.nuget/packages}"
 for rid in "$@"; do
-    dotnet publish -m:1 --disable-build-servers tools/DWSIM.WaterTankReference \
-        -c Release -r "$rid" --no-self-contained -p:UseAppHost=false -p:RollForward=Major \
-        -p:CoolPropRid="$rid" -o "$work/$rid"
+    bash build-worker.sh "$rid" "$work/$rid"
     python3 "$here/package.py" "$rid" "$work/$rid" "$work/source" \
         "$NUGET_PACKAGES" "$work/factory-sim-dwsim-$rid.zip"
 done
