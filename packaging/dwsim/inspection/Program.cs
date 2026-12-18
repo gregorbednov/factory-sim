@@ -9,9 +9,18 @@ foreach (var path in Directory.EnumerateFiles(args[0], "*.dll", SearchOption.All
 {
     using var stream = File.OpenRead(path);
     using var pe = new PEReader(stream);
-    if (!pe.HasMetadata) continue; // CoolProp and SkiaSharp on Windows
+    if (!pe.HasMetadata) continue; // CoolProp on Windows
     var reader = pe.GetMetadataReader();
     var name = reader.GetString(reader.GetAssemblyDefinition().Name);
+    if (name.StartsWith("DWSIM.", StringComparison.Ordinal))
+    {
+        foreach (var handle in reader.ManifestResources)
+        {
+            var resource = reader.GetString(reader.GetManifestResource(handle).Name);
+            if (!resource.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Unexpected embedded DWSIM data: {name} / {resource}");
+        }
+    }
     var references = reader.AssemblyReferences
         .Select(handle => reader.GetString(reader.GetAssemblyReference(handle).Name))
         .OrderBy(reference => reference, StringComparer.Ordinal).ToArray();

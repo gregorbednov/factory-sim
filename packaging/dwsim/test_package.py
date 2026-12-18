@@ -1,6 +1,7 @@
 """Regression checks for release archive integrity, CPU selection and native isolation."""
 import hashlib
 import json
+import runpy
 from pathlib import Path
 import struct
 import tarfile
@@ -11,7 +12,7 @@ import zipfile
 from unittest.mock import patch
 
 from build_coolprop import extract, order_fluid_tables, sha
-from package import TARGETS, COOLPROP, HERE, build_record, check_coolprop, check_profile, is_notice, verify_archive, verify_native
+from package import MANAGED, NUGET, TARGETS, COOLPROP, HERE, build_record, check_coolprop, check_profile, is_notice, verify_archive, verify_native
 
 
 class PackageTests(unittest.TestCase):
@@ -56,13 +57,16 @@ class PackageTests(unittest.TestCase):
                 verify_native(self.path, other)
 
     def test_excluded_references_and_archives(self):
-        for name in ("AutomaticGraphLayout", "Microsoft.Research.Oslo", "CapeOpen",
+        for name in ("FileHelpers", "LiteDB", "OxyPlot", "OxyPlot.Core", "HtmlAgilityPack", "IronPython",
+                     "SkiaSharp.NativeAssets.macOS", "libSkiaSharp.so", "libMono.Unix.dylib", "Mono.Unix",
+                     "Python.Runtime", "NLog", "XMLUnit.Core", "Microsoft.Scripting", "Mages.Core", "SharpZipLib",
+                     "AutomaticGraphLayout", "Microsoft.Research.Oslo", "CapeOpen",
                      "Interop.CAPEOPEN110", "EPPlus", "Avalonia.Controls",
                      "DWSIM.MathOps.RandomOps", "DWSIM.MathOps.SwarmOps"):
             with self.subTest(name=name):
                 with self.assertRaises(ValueError):
                     check_profile("runtimes/win-x64/" + name.upper() + ".DLL")
-                report = {"rid": "win-x64", "profile": "factory-headless-v1", "requiresReview": {},
+                report = {"rid": "win-x64", "profile": "factory-headless-v2", "requiresReview": {},
                           "components": {name + "/1.0": {"type": "package", "files": []}}}
                 payload = json.dumps(report).encode()
                 with zipfile.ZipFile(self.path, "w") as archive:
@@ -131,24 +135,53 @@ class PackageTests(unittest.TestCase):
         native = COOLPROP["revision"].encode()
         record = {"type": "native", "build": build_record("win-x64"), "files": ["CoolProp.dll"], "sha256": sha(native),
                   "revision": COOLPROP["revision"]}
-        report = {"rid": "win-x64", "profile": "factory-headless-v1",
+        report = {"rid": "win-x64", "profile": "factory-headless-v2",
                   "revision": (HERE / "REVISION").read_text().strip(),
                   "requiresReview": {}, "components": {"CoolProp": record}}
         base = {"components.json": json.dumps(report).encode(), "CoolProp.dll": native,
                 "licenses/DWSIM-GPL-3.0.txt": b"license"}
-        for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py"):
+        for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py", "worker_reduction.py", "managed-sources.json"):
             base[name] = (HERE / name).read_bytes()
         for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "CoolProp-runtime.txt", "SOURCES"):
             base["licenses/" + name] = (HERE / "notices" / name).read_bytes()
+        for name, source in MANAGED.items():
+            if "project" in source:
+                report["components"][source["project"]] = {
+                    "type": "project", "declared": "MIT", "revision": source["revision"], "files": [],
+                    "csSHA256": source["csSHA256"]}
+                base["licenses/MathNet.Numerics.txt"] = b"MIT"
+            else:
+                for key, pin in source["packages"].items():
+                    report["components"][key] = {
+                        "type": "package", "declared": "MIT", "revision": source["revision"], "files": [],
+                        "nugetContentHash": pin["nugetContentHash"], "notices": ["LICENSE"]}
+                    base[f"licenses/{name}/LICENSE"] = b"MIT"
+            ctx = patch.dict(source, licenseSHA256=sha(b"MIT"))
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        for name in ("DotNumerics.txt", "QDLDL-Apache-2.0.txt", "DWSIM-numerics.txt",
+                     "SkiaSharp/THIRD-PARTY-NOTICES.txt"):
+            base["licenses/" + name] = b"notice"
+        base["components.json"] = json.dumps(report).encode()
         with patch("package.GPL_SHA256", sha(b"license")), patch.dict(
                 COOLPROP["binaries"]["win-x64"], sha256=sha(native)):
-            for change in ("none", "recipe", "tamper", "extra", "CoolProp.dll", "licenses/DWSIM-GPL-3.0.txt",
+            for change in ("none", "recipe", "unapproved", "wrong-source", "lost-notice",
+                           "licenses/SkiaSharp/LICENSE", "licenses/MathNet.Numerics.txt", "licenses/Newtonsoft.Json/LICENSE", "tamper", "extra", "CoolProp.dll", "licenses/DWSIM-GPL-3.0.txt",
                            "licenses/CoolProp-dependencies.txt", "FACTORY-SIM.txt"):
                 files = dict(base)
                 if change == "recipe":
                     edited = json.loads(files["components.json"])
                     edited["components"]["CoolProp"]["build"]["builderSHA256"] = "0" * 64
                     files["components.json"] = json.dumps(edited).encode()
+                if change in ("unapproved", "wrong-source"):
+                    edited = json.loads(files["components.json"])
+                    if change == "unapproved":
+                        edited["components"]["Unexpected/1"] = {"type": "package", "files": []}
+                    else:
+                        edited["components"][next(iter(NUGET))]["revision"] = "0" * 40
+                    files["components.json"] = json.dumps(edited).encode()
+                if change == "lost-notice":
+                    del files["licenses/DotNumerics.txt"]
                 if change in files:
                     files[change] = b"changed"  # regenerate internal hashes as well
                 checks = "".join(f"{sha(data)}  {name}\n" for name, data in files.items())
@@ -168,6 +201,30 @@ class PackageTests(unittest.TestCase):
                     else:
                         with self.assertRaises(ValueError):
                             verify_archive(self.path, "win-x64")
+
+
+class HostNoticeTests(unittest.TestCase):
+    def test_paho_edl_collected_and_changed_sources_rejected(self):
+        audit = runpy.run_path(str(HERE / "audit-host.py"))
+        host = runpy.run_path(str(HERE / "supplement-notices.py"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "edl-v10").write_text("EDL")
+            self.assertEqual(audit["notices"](root, root / "copy"), ["edl-v10"])
+            self.assertEqual((root / "copy/edl-v10").read_text(), "EDL")
+            module, version = host["PAHO"].split("@")
+            path = root / "cache/download" / module / "@v" / (version + ".zip")
+            path.parent.mkdir(parents=True)
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr(host["PAHO"] + "/LICENSE", b"changed")
+            inventory = {"cargo": {}, "go": {"naut": {"dependencies": {host["PAHO"]: []}}}}
+            with self.assertRaisesRegex(ValueError, "Go checksum database"):
+                host["collect_sources"](root, inventory, {}, root, root)
+            key = "async-opcua-0.19.0"
+            inventory["cargo"][key] = {"license": "MPL-2.0"}
+            (root / (key + ".crate")).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Review MPL source"):
+                host["collect_sources"](root, inventory, {key: "0" * 64}, root, root)
 
 
 if __name__ == "__main__":

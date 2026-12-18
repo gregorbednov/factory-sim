@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from package import (COOLPROP, GPL_SHA256, HERE, NAME, NATIVE_DIR, TARGETS, check_coolprop,
+from package import (MATHNET, NUGET, COOLPROP, GPL_SHA256, HERE, NAME, NATIVE_DIR, TARGETS, check_coolprop,
                      check_profile, digest, require, verify_archive, verify_native)
 
 
@@ -27,12 +27,16 @@ def inspect(scanner, work, archive, rid):
     for key, record in report["components"].items():
         if record["type"] == "package":
             name = key.split("/")[0]
-            if name.startswith("SkiaSharp") or name == "System.CodeDom":
+            if name == "SkiaSharp":
                 require("third-party-notices.txt" in {n.lower() for n in record["notices"]},
                         f"Missing third-party notices for {name}")
             require(record["notices"] and all((module / "licenses" / name / n).is_file()
                                                for n in record["notices"]), f"Missing license for {key}")
-    for name in ("ChemSep-Artistic-2.0.txt", "DWSIM-numerics.txt", "QDLDL-Apache-2.0.txt"):
+    require({k for k, v in report["components"].items() if v["type"] == "package"} == NUGET.keys(),
+            "Unexpected set of managed packages")
+    require(report["components"][MATHNET["project"]]["csSHA256"] == MATHNET["csSHA256"],
+            "Math.NET source mismatch")
+    for name in ("MathNet.Numerics.txt", "DotNumerics.txt", "DWSIM-numerics.txt", "QDLDL-Apache-2.0.txt"):
         require((module / "licenses" / name).stat().st_size > 0, f"Missing notice: {name}")
     assemblies = json.loads(subprocess.check_output(["dotnet", scanner, module]))
     require(NAME + ".dll" in assemblies, "Worker not found in metadata")
@@ -64,6 +68,16 @@ def main():
                 require(path in native, f"Unexpected binary in source: {path}")
                 check_coolprop(native[path], path.name, files.extractfile("./" + str(path)).read())
             require(path.suffix.lower() not in (".ttf", ".otf"), f"Unexpected font: {path}")
+        numerics = Path("third-party/MathNet.Numerics")
+        snapshot = hashlib.sha256()
+        for path in sorted((p for p in paths if numerics in p.parents and p.suffix == ".cs"), key=str):
+            data = files.extractfile("./" + str(path)).read()
+            snapshot.update(path.relative_to(numerics).as_posix().encode() + b"\0" + hashlib.sha256(data).digest())
+        require(snapshot.hexdigest() == MATHNET["csSHA256"], "Math.NET C# sources differ from upstream")
+        for path in paths:
+            if path.parts[0] == "engine":
+                require(not set(path.parts) & {"Assets", "IronPythonSnippets", "ProcessCatalog", "Samples"},
+                        f"Unexpected catalogue: {path}")
         require(Path("tools", NAME, "Program.cs") in paths, "Missing worker source")
         require(all(path in native for path in paths if NATIVE_DIR in path.parents), "Unknown native file")
         require(requested <= {rid for path, rid in native.items() if path in paths}, "Missing native assets")
@@ -71,7 +85,7 @@ def main():
                 "Wrong CoolProp recipe")
         require(hashlib.sha256(files.extractfile("./LICENSE").read()).hexdigest() == GPL_SHA256,
                 "Missing or changed GPLv3 in source")
-        for name in ("build_coolprop.py", "worker_profile.py", "build-worker.sh", "REVISION", "FACTORY-SIM.txt", "coolprop.json"):
+        for name in ("build_coolprop.py", "worker_profile.py", "worker_reduction.py", "managed-sources.json", "build-worker.sh", "REVISION", "FACTORY-SIM.txt", "coolprop.json"):
             require(files.extractfile("./" + name).read() == (HERE / name).read_bytes(), f"Source mismatch: {name}")
         for name in ("CoolProp-dependencies.txt", "CoolProp-runtime.txt"):
             require(files.extractfile("./" + name).read() == (HERE / "notices" / name).read_bytes(),

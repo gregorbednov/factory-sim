@@ -1,196 +1,37 @@
 {
-  "DynamicLanguageRuntime": {
-    "packages": {
-      "DynamicLanguageRuntime/1.3.5": {
-        "basis": "release tag",
-        "nugetContentHash": "HHCVAlsIe8eBuj0bxh+0zCflYPeu+WSmP5iJ2J+oqd9wa1j7kcw70hiGPxoDPSoLM/RRLGXUdvj7ISkelxLpNw=="
-      }
-    },
-    "revision": "7e887d9848dbfeca268814aeb237c83dc1244c8a",
-    "sha256": "7be51c4c39a6c4c69bab19f9616285d7d188044e3b7657a0c85666099792b698",
-    "url": "https://codeload.github.com/IronLanguages/dlr/tar.gz/v1.3.5"
-  },
-  "FileHelpers": {
-    "packages": {
-      "FileHelpers/3.5.1": {
-        "basis": "release tag",
-        "nugetContentHash": "+JCzv1mlFL/jthFQgLZj4Zo2hTDzPvue+Knpp+kPYL/Wcf6ROQBiT7Horyv4s6RW69Bcokm3mDYo67fz+/e2Vw=="
-      }
-    },
-    "revision": "913bde8285822ba0252d8d99e28304fe81079708",
-    "sha256": "d05253d6bbe4f4bd88535951f6a1b8f627a258855d8cf6ca8e31edd025f7d102",
-    "url": "https://codeload.github.com/MarcosMeli/FileHelpers/tar.gz/913bde8285822ba0252d8d99e28304fe81079708"
-  },
-  "HtmlAgilityPack": {
-    "packages": {
-      "HtmlAgilityPack/1.11.70": {
-        "basis": "release tag and embedded revision",
-        "nugetContentHash": "lwCgdq4H+WXH+lkM7TvJhyEs5uNGzoTud1VmXz2jr30/yOTRtG/oMCour5JMTN0t0fU4uFwFYIrDd98FH2RKsQ=="
-      }
-    },
-    "revision": "97f984c7cfa026760ed999290596fa9cf84232e9",
-    "sha256": "1ea057fef6b217cb597fcd62037c4e2339d12b23e7f3fd2ca1e510a2218fbef6",
-    "url": "https://codeload.github.com/zzzprojects/html-agility-pack/tar.gz/v1.11.70"
-  },
-  "IronPython": {
-    "packages": {
-      "IronPython/3.4.2": {
-        "basis": "release tag",
-        "nugetContentHash": "OPYemSbwfDtgWU24GELr0/ud7uHbNSMAPaTzatWk7Ab7X5xWquDHfQtdiFJ+3j/CoGtj7eOFhkeRYs1o3uZEmQ=="
-      }
-    },
-    "revision": "f5bb69b2d4c613e92a457cf474c0ce6b51c170a1",
-    "sha256": "f19a558823a74ebe6bbab03bb11149bf2d8d09ea420f3fbc31ed2bc693682c54",
-    "url": "https://codeload.github.com/IronLanguages/ironpython3/tar.gz/v3.4.2"
-  },
-  "LiteDB": {
-    "packages": {
-      "LiteDB/5.0.21": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "ykJ7ffFl7P9YQKR/PLci6zupiLrsSCNkOTiw6OtzntH7d2kCYp5L1+3a/pksKgTEHcJBoPXFtg7VZSGVBseN9w=="
-      }
-    },
-    "revision": "391cc9318c5be6e56cb71b3ce14b1ed9cb324763",
-    "sha256": "5bda50f24bde85ce2b7bbb96527f3abd71aad1a533f78e332be595410ca40648",
-    "url": "https://codeload.github.com/mbdavid/LiteDB/tar.gz/391cc9318c5be6e56cb71b3ce14b1ed9cb324763"
-  },
-  "Mages": {
-    "packages": {
-      "Mages/2.0.2": {
-        "basis": "release tag and embedded revision",
-        "nugetContentHash": "PjgA4tLvI0detSPNoQPiHFNCWw441MxZpHxWiov38lMaiwC2ioXyRD0DsMPSL6crgfFNxdNe67nqtXXn+7H/jA=="
-      }
-    },
-    "revision": "409185fdfceb13a9f5444fd4ca5c0640889f2590",
-    "sha256": "82421165490b11bd95cafb3b10d4ab8f125cac29d635741af7651236504056e2",
-    "url": "https://codeload.github.com/FlorianRappl/Mages/tar.gz/409185fdfceb13a9f5444fd4ca5c0640889f2590"
-  },
   "MathNet.Numerics": {
-    "packages": {
-      "MathNet.Numerics/5.0.0": {
-        "basis": "release tag",
-        "nugetContentHash": "pg1W2VwaEQMAiTpGK840hZgzavnqjlCMTVSbtVCXVyT+7AX4mc1o89SPv4TBlAjhgCOo9c1Y+jZ5m3ti2YgGgA=="
-      }
-    },
     "revision": "4435308e1b0efcb40dc483140059a4e3a2204044",
     "sha256": "c7aa39c11fff1847318a137021cbaad97d5281b516e0abcaf02d1f767613b0d6",
-    "url": "https://codeload.github.com/mathnet/mathnet-numerics/tar.gz/v5.0.0"
-  },
-  "Mono.Unix": {
-    "packages": {
-      "Mono.Unix/7.1.0-final.1.21458.1": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "Rhxz4A7By8Q0wEgDqR+mioDsYXGrcYMYPiWE9bSaUKMpG8yAGArhetEQV5Ms6KhKCLdQTlPYLBKPZYoKbAvT/g=="
-      }
-    },
-    "revision": "58686c26e7f5b6234a87ccd05ca0448015933564",
-    "sha256": "c3e0e0dec68b699f64bd81bc8607399dcb0cd406667bd3d3da65955974cd2511",
-    "url": "https://codeload.github.com/mono/mono.posix/tar.gz/58686c26e7f5b6234a87ccd05ca0448015933564"
-  },
-  "NLog": {
-    "packages": {
-      "NLog/5.3.4": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "gLy7+O1hEYJXIlcTr1/VWjGXrZTQFZzYNO18IWasD64pNwz0BreV+nHLxWKXWZzERRzoKnsk2XYtwLkTVk7J1A=="
-      }
-    },
-    "revision": "73d83d3161d31288ca5c554cc50d27b6bed5f28b",
-    "sha256": "487cc5f7d53ed3d951eba2b6d01ffffe78342545878a492bc98322e9cacb684b",
-    "url": "https://codeload.github.com/NLog/NLog/tar.gz/73d83d3161d31288ca5c554cc50d27b6bed5f28b"
+    "url": "https://codeload.github.com/mathnet/mathnet-numerics/tar.gz/v5.0.0",
+    "basis": "Built from verified src/Numerics C# sources for net10.0",
+    "project": "MathNet.Numerics/5.0.0",
+    "csSHA256": "2f3e5f220c06386f2466b9c0c98199fe2111fe7cbb7ed11382f4e9029f400b19",
+    "licenseSHA256": "3f87fb0bec6467d87760555e3cb246646a51912b0e97f432c159ba6baf5738f2"
   },
   "Newtonsoft.Json": {
     "packages": {
       "Newtonsoft.Json/13.0.3": {
         "basis": "nuspec commit",
-        "nugetContentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+        "nugetContentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ==",
+        "archiveSHA256": "872fc189e638ab1056555b03aaa38f68bcb54286e221aa646eb1129babf63c77"
       }
     },
     "revision": "0a2e291c0d9c0c7675d445703e51750363a549ef",
     "sha256": "d88190702cc9b27c51dd1075b2773479f5f91e8256e73579beaa6cedf659a388",
-    "url": "https://codeload.github.com/JamesNK/Newtonsoft.Json/tar.gz/0a2e291c0d9c0c7675d445703e51750363a549ef"
-  },
-  "OxyPlot.Core": {
-    "packages": {
-      "OxyPlot.Core/2.0.0": {
-        "basis": "release tag",
-        "nugetContentHash": "gAbLVa+DxMNk1qtfzDQVU+lZ7XKRCKqQu6oYRFB1f6wVqseHL2EMk5Nlmw2rqkYEGHhxUxsPdjjAgJtzKVDacA=="
-      }
-    },
-    "revision": "95708e44538c735896099c59295faa18ac8c31b6",
-    "sha256": "ee3dddb46bcd3781d00ed2fb0ad9fe31cdcd302cf059b02d03319269cd7b69d7",
-    "url": "https://codeload.github.com/oxyplot/oxyplot/tar.gz/v2.0.0"
-  },
-  "SharpZipLib": {
-    "packages": {
-      "SharpZipLib/1.4.2": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "yjj+3zgz8zgXpiiC3ZdF/iyTBbz2fFvMxZFEBPUcwZjIvXOf37Ylm+K58hqMfIBt5JgU/Z2uoUS67JmTLe973A=="
-      }
-    },
-    "revision": "33f64eb0f28cdd2b084cb822fcc224c7c5aba553",
-    "sha256": "c8e4861eea365c7b58ab88c08759532b79055731fd763cf2b7075ddbecba02e4",
-    "url": "https://codeload.github.com/icsharpcode/SharpZipLib/tar.gz/33f64eb0f28cdd2b084cb822fcc224c7c5aba553"
+    "url": "https://codeload.github.com/JamesNK/Newtonsoft.Json/tar.gz/0a2e291c0d9c0c7675d445703e51750363a549ef",
+    "licenseSHA256": "b98a397897ff55f76cddc380041507a95a896b2946e0188703bf0496793d6516"
   },
   "SkiaSharp": {
     "packages": {
-      "SkiaSharp.NativeAssets.Linux/2.88.9": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "cWSaJKVPWAaT/WIn9c8T5uT/l4ETwHxNJTkEOtNKjphNo8AW6TF9O32aRkxqw3l8GUdUo66Bu7EiqtFh/XG0Zg=="
-      },
-      "SkiaSharp.NativeAssets.Win32/2.88.9": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "wb2kYgU7iy84nQLYZwMeJXixvK++GoIuECjU4ECaUKNuflyRlJKyiRhN1MAHswvlvzuvkrjRWlK0Za6+kYQK7w=="
-      },
-      "SkiaSharp.NativeAssets.macOS/2.88.9": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "Nv5spmKc4505Ep7oUoJ5vp3KweFpeNqxpyGDWyeEPTX2uR6S6syXIm3gj75dM0YJz7NPvcix48mR5laqs8dPuA=="
-      },
       "SkiaSharp/2.88.9": {
         "basis": "nuspec commit",
-        "nugetContentHash": "3MD5VHjXXieSHCleRLuaTXmL2pD0mB7CcOB1x2kA1I4bhptf4e3R27iM93264ZYuAq6mkUyX5XbcxnZvMJYc1Q=="
+        "nugetContentHash": "3MD5VHjXXieSHCleRLuaTXmL2pD0mB7CcOB1x2kA1I4bhptf4e3R27iM93264ZYuAq6mkUyX5XbcxnZvMJYc1Q==",
+        "archiveSHA256": "8d9ff89d55d826daf3f5205feac61cfecd05c52ed178860ce24324ae1652fb6e"
       }
     },
     "revision": "9699cdf046a989423a5e5eca68e7fd813486d81c",
     "sha256": "5490a714cf26031724a9c771b3e76e0d27ac3243da538d4b83dcdd1cedd4c96d",
-    "url": "https://codeload.github.com/mono/SkiaSharp/tar.gz/9699cdf046a989423a5e5eca68e7fd813486d81c"
-  },
-  "System.CodeDom": {
-    "packages": {
-      "System.CodeDom/8.0.0": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "WTlRjL6KWIMr/pAaq3rYqh0TJlzpouaQ/W1eelssHgtlwHAH25jXTkUphTYx9HaIIf7XA6qs/0+YhtLEQRkJ+Q=="
-      }
-    },
-    "revision": "5535e31a712343a63f5d7d796cd874e563e5ac14",
-    "sha256": "3adbd0c8521e7594a8c112bca84e3e4753481111df8f6eba937f8b00d073f1cc",
-    "url": "https://codeload.github.com/dotnet/runtime/tar.gz/5535e31a712343a63f5d7d796cd874e563e5ac14"
-  },
-  "XMLUnit.Core": {
-    "packages": {
-      "XMLUnit.Core/2.9.1": {
-        "basis": "release tag",
-        "nugetContentHash": "wLCiZozwgiIvz4r9LwGwpJhNyunmCY21xDI/FXlNP60G8ZwKmTxUI+SLlitMjY/Sdp0TxFS8eh62/OxkJcpSYA=="
-      }
-    },
-    "revision": "24b72328655351c95d3973dfecd09b3d8698d262",
-    "sha256": "59f170d03a8d739c309c5c2f06fa34e35b4e4f4746c3c449f42a2d49b33bec6b",
-    "url": "https://codeload.github.com/xmlunit/xmlunit.net/tar.gz/v2.9.1"
-  },
-  "pythonnet": {
-    "packages": {
-      "pythonnet/3.1.0": {
-        "basis": "nuspec commit",
-        "nugetContentHash": "JPu5xzgJ2wuCRg7K7Q3E/TP5bmUdYvSDCj1/hO5v50S3FFUzwa0YYAouW/u8WGyO94pHJRCXM4zIWUVbHIrJ+A=="
-      }
-    },
-    "revision": "3d76836e80284aae8abcac92e1676d7d83178ec1",
-    "sha256": "30e5d1d24e51ec37008e920503fcfd82b18a082416904e7504b24eea288d826a",
-    "url": "https://codeload.github.com/pythonnet/pythonnet/tar.gz/3d76836e80284aae8abcac92e1676d7d83178ec1"
-  },
-  "skia": {
-    "basis": "SkiaSharp gitlink externals/skia",
-    "revision": "4bed689c9c9eb77a120c6a9d54af6a572c85d1c2",
-    "sha256": "4dee89bef1406efd0f0c35ef24ec801a8f18ad37d6033d4360c2120eb858da0e",
-    "url": "https://codeload.github.com/mono/skia/tar.gz/4bed689c9c9eb77a120c6a9d54af6a572c85d1c2"
+    "url": "https://codeload.github.com/mono/SkiaSharp/tar.gz/9699cdf046a989423a5e5eca68e7fd813486d81c",
+    "licenseSHA256": "89101e35a8c66fd4d6dffc1763259161d35cb564c169714ec227a768c89f2938"
   }
 }

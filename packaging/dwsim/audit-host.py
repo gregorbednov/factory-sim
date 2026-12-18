@@ -15,7 +15,7 @@ def notices(source, destination):
     files = []
     for path in sorted(source.iterdir()):
         if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "NOTICE",
-                                                             "COPYING", "COPYRIGHT", "UNLICENSE")):
+                                                             "COPYING", "COPYRIGHT", "UNLICENSE", "EDL-V")):
             destination.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, destination / path.name)
             files.append(path.name)

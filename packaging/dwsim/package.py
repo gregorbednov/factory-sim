@@ -14,24 +14,34 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 NAME = "DWSIM.WaterTankReference"
 TARGETS = {
-    "win-arm64": ("CoolProp.dll", "libSkiaSharp.dll"),
-    "win-x64": ("CoolProp.dll", "libSkiaSharp.dll"),
-    "osx-x64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
-    "osx-arm64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
-    "linux-arm64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
-    "linux-x64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
+    "win-arm64": ("CoolProp.dll",),
+    "win-x64": ("CoolProp.dll",),
+    "osx-x64": ("libCoolProp.dylib",),
+    "osx-arm64": ("libCoolProp.dylib",),
+    "linux-arm64": ("libCoolProp.so",),
+    "linux-x64": ("libCoolProp.so",),
 }
 GPL_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
 NATIVE_DIR = Path("engine/DWSIM.Thermodynamics.CoolPropInterface/native")
 COOLPROP = json.loads((HERE / "coolprop.json").read_text())
-EXCLUDED = {"dwsim.mathops.randomops", "dwsim.mathops.swarmops",
+MANAGED = json.loads((HERE / "managed-sources.json").read_text())
+NUGET = {key: (source, pin) for source in MANAGED.values() for key, pin in source.get("packages", {}).items()}
+MATHNET = MANAGED["MathNet.Numerics"]
+EXCLUDED = {"ironpython", "dynamiclanguageruntime", "microsoft.dynamic", "microsoft.scripting",
+            "htmlagilitypack", "mages", "mages.core", "xmlunit.core", "xmlunit-core", "filehelpers",
+            "python.runtime", "pythonnet", "litedb", "nlog", "system.codedom", "oxyplot", "oxyplot.core",
+            "sharpziplib", "icsharpcode.sharpziplib", "mono.unix", "dwsim.filestorage", "dwsim.reports",
+            "dwsim.drawingtools.skiasharp.extended",
+            "dwsim.mathops.randomops", "dwsim.mathops.swarmops",
             "automaticgraphlayout", "capeopen", "interop.capeopen110", "microsoft.research.oslo",
             "epplus", "dwsim.thermodynamics.reaktoropropertypackage", "dwsim.ui.shared.avalonia"}
 
 
 def check_profile(name):
     key = name.replace(chr(92), "/").split("/")[-1].casefold().removesuffix(".dll")
-    require(key not in EXCLUDED and key != "avalonia" and not key.startswith("avalonia."),
+    require(key not in EXCLUDED and key != "avalonia" and not key.startswith(
+        ("avalonia.", "ironpython.", "microsoft.scripting.", "skiasharp.nativeassets.", "libskiasharp.", "libmono.unix."))
+        and key not in ("libskiasharp", "libmono.unix"),
             f"Excluded dependency in the worker: {name}")
 
 
@@ -89,8 +99,16 @@ def is_notice(name):
 
 def embedded_notices(source, dest):
     engine = source / "engine"
-    shutil.copyfile(engine / "DWSIM.Thermodynamics/Assets/Databases/Artistic_license_2_0.txt",
-                    dest / "ChemSep-Artistic-2.0.txt")
+    math_license = source / "third-party/MathNet.Numerics/LICENSE.md"
+    require(digest(math_license).hexdigest() == MATHNET["licenseSHA256"], "Wrong Math.NET license")
+    shutil.copyfile(math_license, dest / "MathNet.Numerics.txt")
+    dot = engine / "DWSIM.MathOps.DotNumerics"
+    notices = sorted(dot.rglob("readme.txt"))
+    require(len(notices) == 8, "Review DotNumerics licenses")
+    text = ["DotNumerics, Copyright 2009 Jose Antonio De Santiago-Castillo"]
+    for notice in notices:
+        text.extend([notice.relative_to(dot).as_posix(), notice.read_text(encoding="utf-8-sig")])
+    (dest / "DotNumerics.txt").write_text("\n\n".join(text) + "\n", encoding="utf-8")
     # Verbatim license blocks from this profile's pinned sources, including MINPACK attribution.
     blocks = []
     for name, start, stop in [
@@ -101,23 +119,31 @@ def embedded_notices(source, dest):
         lines = (engine / name).read_bytes().splitlines()
         blocks.append(name + "\n" + b"\n".join(lines[start - 1:stop]).decode("utf-8-sig"))
     (dest / "DWSIM-numerics.txt").write_text("\n\n".join(blocks) + "\n")
-    shutil.copyfile(HERE / "notices/XMLUnit.Core.txt", dest / "QDLDL-Apache-2.0.txt")
+    shutil.copyfile(HERE / "notices/Apache-2.0.txt", dest / "QDLDL-Apache-2.0.txt")
 
 
 def nuget_notice(key, spec, cache, dest, pub, assets):
+    require(key in NUGET, f"Unreviewed NuGet package: {key}")
+    source, pin = NUGET[key]
     name, version = key.split("/")
     path = cache / name.lower() / version.lower()
     archive, = path.glob("*.nupkg")
+    require(digest(archive).hexdigest() == pin["archiveSHA256"], f"Unapproved package archive: {key}")
     actual = base64.b64encode(digest(archive, "sha512").digest()).decode()
     # NuGet records the package content hash separately from the signed ZIP file hash.
     content = json.loads((path / ".nupkg.metadata").read_text(encoding="utf-8-sig"))["contentHash"]
+    require(content == pin["nugetContentHash"], f"Unapproved NuGet content: {key}")
     require(spec["sha512"] == "sha512-" + content, f"NuGet content mismatch for {key}")
     require(actual == (path / spec["hashPath"]).read_text().strip(), f"NuGet archive mismatch for {key}")
     with zipfile.ZipFile(archive) as package:
         for asset, relative in assets:
             require(package.read(asset) == (pub / relative).read_bytes(),
                     f"Published asset differs from {key}: {asset}")
-    root = ET.parse(next(path.glob("*.nuspec")))
+        root = ET.fromstring(package.read(name + ".nuspec"))
+        require(root.find(".//{*}repository").get("commit") == source["revision"], f"Source mismatch: {key}")
+        for filename in package.namelist():
+            if "/" not in filename and is_notice(filename):
+                require(package.read(filename) == (path / filename).read_bytes(), f"Changed notice: {filename}")
     license_node = root.find(".//{*}license")
     terms = root.findtext(".//{*}licenseUrl")
     files = [p for p in path.iterdir() if p.is_file() and
@@ -135,7 +161,9 @@ def nuget_notice(key, spec, cache, dest, pub, assets):
     for src in set(files):
         require(src.resolve().is_relative_to(path.resolve()) or src == extra, f"Unexpected path {src}")
         shutil.copyfile(src, target / src.name)
-    return {"declared": terms, "copyright": root.findtext(".//{*}copyright"),
+    require(terms == "MIT" and any(digest(f).hexdigest() == source["licenseSHA256"] for f in files),
+            f"Unexpected license: {key}")
+    return {"source": source["url"], "revision": source["revision"], "declared": terms, "copyright": root.findtext(".//{*}copyright"),
             "notices": sorted(p.name for p in target.iterdir()), "archiveSHA512": actual, "nugetContentHash": content}
 
 
@@ -174,7 +202,10 @@ def assemble(pub, source, cache, rid, folder):
             record.update(nuget_notice(key, spec, cache, dest, pub, assets))
             if not record["notices"]:
                 issues[name] = "License text missing"
-        elif spec["type"] == "project":
+        elif spec["type"] == "project" and key == MATHNET["project"]:
+            record.update(declared="MIT", revision=MATHNET["revision"], source=MATHNET["url"],
+                          csSHA256=MATHNET["csSHA256"], notices=["MathNet.Numerics.txt"])
+        elif spec["type"] == "project" and name.startswith("DWSIM."):
             record["declared"] = "DWSIM repository GPL v3 (check embedded third-party sources)"
         else:
             raise ValueError(f"Unreviewed binary reference: {key}")
@@ -198,18 +229,40 @@ def assemble(pub, source, cache, rid, folder):
         (folder / filename).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(pub / filename, folder / filename)
     require(not issues, f"Missing license texts: {issues}")
-    report = {"profile": "factory-headless-v1", "rid": rid, "revision": revision, "runtime": runtime, "distribution": "internal-test",
+    report = {"profile": "factory-headless-v2", "rid": rid, "revision": revision, "runtime": runtime, "distribution": "internal-test",
               "requiresReview": issues, "components": components}
     (folder / "components.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     (folder / "INTERNAL-ONLY.txt").write_text(
         "Internal validation only. Not cleared for redistribution. See components.json and licenses/.\n")
     shutil.copyfile(HERE / "REVISION", folder / "REVISION")
     shutil.copyfile(HERE.parents[1] / "docs/dwsim-module.md", folder / "README.md")
-    for name in ("worker_profile.py", "FACTORY-SIM.txt", "coolprop.json"):
+    for name in ("worker_profile.py", "worker_reduction.py", "managed-sources.json", "FACTORY-SIM.txt", "coolprop.json"):
         shutil.copyfile(source / name, folder / name)
     checks = [digest(p).hexdigest() + "  " + p.relative_to(folder).as_posix() + "\n"
               for p in sorted(folder.rglob("*")) if p.is_file()]
     (folder / "SHA256SUMS").write_text("".join(checks), newline="\n")
+
+
+def verify_managed(components, checks):
+    packages = {key for key, component in components.items() if component["type"] == "package"}
+    require(packages == NUGET.keys(), "Unexpected NuGet inventory")
+    for key, (source, pin) in NUGET.items():
+        name = key.split("/")[0]
+        record = components[key]
+        require(record.get("revision") == source["revision"] and
+                record.get("nugetContentHash") == pin["nugetContentHash"] and
+                record.get("declared") == "MIT", f"Unconfirmed package: {key}")
+        notices = record.get("notices", [])
+        require(source["licenseSHA256"] in [checks.get(f"licenses/{name}/{f}") for f in notices],
+                f"Missing or changed package license: {key}")
+    math = components.get(MATHNET["project"], {})
+    require(math.get("type") == "project" and math.get("declared") == "MIT" and
+            math.get("csSHA256") == MATHNET["csSHA256"] and math.get("revision") == MATHNET["revision"] and
+            checks.get("licenses/MathNet.Numerics.txt") == MATHNET["licenseSHA256"],
+            "Missing Math.NET sources or license")
+    for notice in ("DotNumerics.txt", "QDLDL-Apache-2.0.txt", "DWSIM-numerics.txt",
+                   "SkiaSharp/THIRD-PARTY-NOTICES.txt"):
+        require("licenses/" + notice in checks, f"Missing notice: {notice}")
 
 
 def verify_archive(archive, rid):
@@ -226,7 +279,7 @@ def verify_archive(archive, rid):
             require(hashlib.sha256(data.read("dwsim/" + path)).hexdigest() == sha, f"Corrupt {path}")
         report = json.loads(data.read("dwsim/components.json"))
         require(report["rid"] == rid, "Incorrect archive target")
-        require(report.get("profile") == "factory-headless-v1", "Incorrect worker profile")
+        require(report.get("profile") == "factory-headless-v2", "Incorrect worker profile")
         require(not report["requiresReview"], "Unresolved dependency review")
         for key, component in report["components"].items():
             check_profile(key.split("/")[0])
@@ -235,8 +288,9 @@ def verify_archive(archive, rid):
                 check_profile(filename)
                 require(filename in checks, f"Unlisted component file: {filename}")
 
+        verify_managed(report["components"], checks)
         require(checks.get("licenses/DWSIM-GPL-3.0.txt") == GPL_SHA256, "Missing or changed GPLv3")
-        for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py"):
+        for name in ("REVISION", "FACTORY-SIM.txt", "coolprop.json", "worker_profile.py", "worker_reduction.py", "managed-sources.json"):
             require(checks.get(name) == digest(HERE / name).hexdigest(), f"Wrong {name}")
         for name in ("CoolProp.txt", "CoolProp-dependencies.txt", "CoolProp-runtime.txt", "SOURCES"):
             require(checks.get("licenses/" + name) == digest(HERE / "notices" / name).hexdigest(),

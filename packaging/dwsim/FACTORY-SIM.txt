@@ -10,7 +10,15 @@ package. Individual third-party notices and permissions remain in effect.
 Changes include the Factory Sim protocol and a reduced calculation profile
 for water and coolant. Desktop features, automation, external plugins,
 some solvers and property packages are excluded. See worker_profile.py
-for the transformations. The distributed source already contains the edits.
+and worker_reduction.py for the transformations. The distributed source already contains the edits.
+
+The headless v2 profile has no general DWSIM compound databases or pipe
+catalogues. It registers only water and five protocol solutes, and uses the
+Steam Tables and CoolProp models. Scripting, plotting, report generation,
+embedded file storage and native Skia are excluded. System.IO handles logs.
+Math.NET Numerics is built from the included sources for net10.0 under MIT.
+The only published NuGet libraries are Newtonsoft.Json and managed SkiaSharp.
+See managed-sources.json for the pinned revisions and licenses/ for notices.
 
 Obtain factory-sim-dwsim-source.tar.gz and factory-sim-dwsim-dependencies.tar
 alongside the binary packages. See sources.json in the dependency archive

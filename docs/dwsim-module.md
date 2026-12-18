@@ -48,13 +48,17 @@ export COOLPROP_CACHE="$PWD/target/coolprop-inputs"
 export COOLPROP_BUILDS="$PWD/target/coolprop-native"
 bash packaging/dwsim/build-coolprop.sh --download "$COOLPROP_CACHE" "$COOLPROP_BUILDS" \
     linux-x64 linux-arm64 win-x64 win-arm64 osx-x64 osx-arm64
-packaging/dwsim/build-targets.sh ../dwsim11 target/dwsim-candidates
+DWSIM_DOWNLOAD=1 packaging/dwsim/build-targets.sh ../dwsim11 target/dwsim-candidates
 python3 packaging/dwsim/dependency-kit.py target/dwsim-candidates "$COOLPROP_CACHE" --download
 ```
 
+Сборка v2 компилирует Math.NET Numerics из проверенного архива исходников. Переменная `DWSIM_DOWNLOAD=1` разрешает загрузить его при первом запуске. Для отдельного кэша укажите `DWSIM_SOURCE_CACHE`, по умолчанию используется `COOLPROP_CACHE`. В поставку входят только две готовые библиотеки NuGet, Newtonsoft.Json и управляемая часть SkiaSharp. Для сборки из основного архива исходники Math.NET уже включены.
+
+Модуль работает с водой, пропиленгликолем, этиленгликолем, глицерином, хлоридом натрия и хлоридом кальция в пределах рецептур Factory Sim. Общие базы веществ, импорт произвольных схем DWSIM, Python, отчёты, графики и нативная отрисовка Skia исключены из профиля.
+
 Если кэш уже заполнен, достаточно задать `COOLPROP_CACHE` и запустить `build-targets.sh` без переменной `COOLPROP_BUILDS`. Тогда компиляция CoolProp выполняется автоматически, без сетевых запросов к поставщикам исходников. Для NuGet необходим собственный кэш или сеть. Для повторной сборки выберите новый каталог результата.
 
-Для частичной сборки укажите нужные идентификаторы после выходного каталога. Исходный коммит должен быть доступен в локальном репозитории DWSIM. Сборщик извлекает его по `packaging/dwsim/REVISION` и формирует отдельные архивы. Профиль `factory-headless-v1` собирает только проекты, необходимые процессу расчёта. В нём отключены внешние компоненты CAPE-OPEN, автоматическая раскладка схем, редакторы Avalonia, таблицы Excel, реактор Reaktoro и вариант RK45 из Oslo. Для Factory Sim зарегистрированы Steam Tables (IAPWS-IF97) и CoolProp (Incompressible Mixtures). Этот профиль предназначен только для протокола Factory Sim. Для пересмотра закреплённой версии необходимо проверить преобразования в `worker_profile.py` и повторить сравнение результатов. Старый комплект пусконаладки с Nautilus проверяется отдельно.
+Для частичной сборки укажите нужные идентификаторы после выходного каталога. Исходный коммит должен быть доступен в локальном репозитории DWSIM. Сборщик извлекает его по `packaging/dwsim/REVISION` и формирует отдельные архивы. Профиль `factory-headless-v2` собирает только проекты, необходимые процессу расчёта. В нём отключены внешние компоненты CAPE-OPEN, автоматическая раскладка схем, редакторы Avalonia, таблицы Excel, реактор Reaktoro и вариант RK45 из Oslo. Для Factory Sim зарегистрированы Steam Tables (IAPWS-IF97) и CoolProp (Incompressible Mixtures). Этот профиль предназначен только для протокола Factory Sim. Для пересмотра закреплённой версии необходимо проверить преобразования в `worker_profile.py` и повторить сравнение результатов. Старый комплект пусконаладки с Nautilus проверяется отдельно.
 
 На целевой ОС из корня Factory Sim запустите проверку с подходящим исполняемым файлом и архивом. Пример для Windows
 

@@ -174,7 +174,9 @@ def prepare(source, dest):
         if modified != original:
             file.write_bytes(modified.encode())
     # Keep the original license and file headers. Record the derivative build separately.
-    for name in ("build_coolprop.py", "worker_profile.py", "FACTORY-SIM.txt", "build-worker.sh", "coolprop.json", "REVISION"):
+    from worker_reduction import reduce_tree
+    reduce_tree(dest)
+    for name in ("build_coolprop.py", "worker_profile.py", "worker_reduction.py", "managed-sources.json", "FACTORY-SIM.txt", "build-worker.sh", "coolprop.json", "REVISION"):
         shutil.copyfile(HERE / name, dest / name)
     for name in ("CoolProp-dependencies.txt", "CoolProp-runtime.txt"):
         shutil.copyfile(HERE / "notices" / name, dest / name)
