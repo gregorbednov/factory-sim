@@ -112,6 +112,10 @@ const WATER_PIPE: Color32 = Color32::from_rgb(75, 144, 222);
 const PIPE_DIAMETER_M: f32 = 0.065;
 const FLOW_MARKER: Color32 = Color32::from_rgb(133, 234, 250);
 
+#[path = "viewport/checks.rs"]
+mod checks;
+pub use checks::Layers;
+
 pub struct Camera {
     pan_start: Option<(Pos2, Vec3)>,
     zones: crate::sim::ZoneMap,
@@ -1119,7 +1123,7 @@ impl<'a> Scene<'a> {
                             _ => 0,
                         };
                         for i in 0..8 {
-                            if highlight || (mask & (1 << i)) != 0 {
+                            if highlight || active("staff_present") || (mask & (1 << i)) != 0 {
                                 box_at(
                                     self,
                                     [0.0, height * (i as f32 / 7.0 - 0.5), 0.0],
@@ -1177,6 +1181,28 @@ impl<'a> Scene<'a> {
                     }
                     RfidReader | VisionSensor | Encoder | Elevator | Palletizer | StackerCrane => {
                         catalog::render(self, part, snapshot, preview, highlight);
+                    }
+                    GuardTunnel => {
+                        for (offset, dims) in
+                            crate::production::tunnel_boxes([length, height, width])
+                        {
+                            box_at(
+                                self,
+                                offset,
+                                dims,
+                                if offset[0] == 0. { yellow } else { STEEL },
+                            );
+                        }
+                        for side in [-1., 1.] {
+                            for end in [-1., 1.] {
+                                box_at(
+                                    self,
+                                    [side * (length * 0.5 - 0.02), 0., end * width * 0.48],
+                                    [0.045, height, 0.045],
+                                    yellow,
+                                );
+                            }
+                        }
                     }
                     Fence | SafetyDoor => {
                         let angle = if equipment == SafetyDoor {
@@ -2320,7 +2346,7 @@ pub fn draw(
     language: Language,
     camera: &mut Camera,
     quality: GraphicsQuality,
-    show_zones: bool,
+    layers: Layers,
     project: &Project,
     snapshot: &Snapshot,
     selection: Option<&str>,
@@ -2497,6 +2523,27 @@ pub fn draw(
     const EXPOSED: Color32 = Color32::from_rgb(227, 84, 58);
     const ENCLOSED: Color32 = Color32::from_rgb(48, 165, 142);
     let mut legend = false;
+    // The paused draft can be newer than the simulation, including during a drag.
+    let draft;
+    let preview_report;
+    let report = if preview || moved_part.is_some() {
+        let scene = if let Some(moved) = &moved_part {
+            draft = {
+                let mut scene = project.clone();
+                if let Some(part) = scene.parts.iter_mut().find(|p| p.id == moved.id) {
+                    *part = moved.clone();
+                }
+                scene
+            };
+            &draft
+        } else {
+            project
+        };
+        preview_report = crate::sim::preview_checks(scene);
+        &preview_report
+    } else {
+        &snapshot.stand_checks
+    };
     let painter = ui.painter_at(rect);
     if rect.is_positive() {
         let mut scene = Scene {
@@ -2580,7 +2627,7 @@ pub fn draw(
             0.0,
             false,
         );
-        if show_zones {
+        if layers.zones {
             let signal = |id: &str, name: &str| {
                 if preview { 0. } else { float(snapshot, id, name) }
             };
@@ -2588,13 +2635,14 @@ pub fn draw(
                 project,
                 moved_part.as_ref(),
                 |id| signal(id, "angle"),
-                |id| [signal(id, "offset_x"), signal(id, "offset_z")],
+                |p| [signal(&p.id, "offset_x"), signal(&p.id, "offset_z")],
             );
             legend = !bands.is_empty();
             for band in bands {
                 let color = match (band.accessible, band.robot) {
                     (true, true) => EXPOSED,
                     (true, false) => OPEN,
+                    (false, _) if !report.conflicts.is_empty() => Color32::from_rgb(110, 113, 132),
                     (false, _) => ENCLOSED,
                 };
                 scene.block(
@@ -2722,15 +2770,26 @@ pub fn draw(
         scene_caption(&painter, rect, &part.name, true);
     }
 
-    // While editing, the runtime snapshot may still refer to the previous layout.
-    let preview_access;
-    let access = if preview {
-        preview_access = crate::sim::preview_robot_access(project);
-        &preview_access
-    } else {
-        &snapshot.robot_access
-    };
+    let access = report.robot_access();
     let mut alerts = Vec::new();
+    if layers.layout && !report.conflicts.is_empty() {
+        let mut conflicts = report.conflicts.iter().collect::<Vec<_>>();
+        conflicts.sort_by_key(|c| selection != Some(&c.guard) && selection != Some(&c.equipment));
+        let mut pairs = conflicts
+            .iter()
+            .take(6)
+            .map(|c| format!("{} × {}", c.guard, c.equipment))
+            .collect::<Vec<_>>();
+        if conflicts.len() > pairs.len() {
+            pairs.push(format!("+{}", conflicts.len() - pairs.len()));
+        }
+        alerts.push(format!(
+            "{} ({})  ·  {}",
+            language.text("Guard intersections"),
+            conflicts.len(),
+            pairs.join(", ")
+        ));
+    }
     if !access.is_empty() {
         alerts.push(format!(
             "⚠  {} — {}",
@@ -2778,31 +2837,18 @@ pub fn draw(
         interaction.movement = Some((drag.id, placement));
         ui.ctx().request_repaint();
     }
-    if legend {
-        let left = rect.left() + 12.;
-        let font = egui::FontId::proportional(12.);
-        let note = painter.layout(
-            language.text("Guards and gates only. Not a safety assessment.").into(),
-            font.clone(), Color32::LIGHT_GRAY, (rect.width() - 48.).clamp(120., 300.),
-        );
-        let size = Vec2::new(note.size().x.max(260.) + 22., 65. + note.size().y);
-        let at = Pos2::new(left, rect.bottom() - size.y - 48.);
-        painter.rect_filled(
-            Rect::from_min_size(at, size),
-            5., Color32::from_black_alpha(206),
-        );
-        for (i, (color, label)) in [
-            (EXPOSED, "Robot zone connected to outside or staff"),
-            (OPEN, "Open to the outside or staff"),
-            (ENCLOSED, "No path through guards found"),
-        ].into_iter().enumerate() {
-            let p = at + Vec2::new(15., 13. + i as f32 * 17.);
-            painter.circle_filled(p, 5., color);
-            painter.text(p + Vec2::new(12., 0.), egui::Align2::LEFT_CENTER,
-                language.text(label), font.clone(), Color32::WHITE);
-        }
-        painter.galley(at + Vec2::new(10., 57.), note, Color32::LIGHT_GRAY);
-    }
+    checks::paint(
+        &painter,
+        view,
+        rect,
+        language,
+        report,
+        layers,
+        legend.then(|| camera.zones.exposed()),
+        selection,
+        snapshot,
+        preview,
+    );
     scene_caption(&painter, rect, language.text(if editable {
         "Left drag: move    Ctrl: bypass snap    Right drag: orbit    Shift + left drag: pan    Scroll: zoom"
     } else {
@@ -2911,7 +2957,7 @@ mod tests {
                         Language::English,
                         &mut camera,
                         GraphicsQuality::default(),
-                        false,
+                        Layers::default(),
                         &project,
                         &snapshot,
                         None,

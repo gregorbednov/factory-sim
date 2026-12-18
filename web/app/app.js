@@ -270,9 +270,11 @@ async function projectAction(action) {
 }
 
 let preferredQuality;
-byId("access-zones").addEventListener("change", ({currentTarget}) => {
-  physicalDemo?.set_access_zones(currentTarget.checked);
-});
+const checkLayers = ["layout-conflicts", "staff-routes", "access-zones"].map(id => byId(id));
+function updateCheckLayers() {
+  physicalDemo?.set_check_layers(...checkLayers.map(input => input.checked));
+}
+for (const input of checkLayers) input.addEventListener("change", updateCheckLayers);
 byId("settings").addEventListener("click", () => {
   byId("settings-dialog").showModal();
 });
@@ -791,7 +793,7 @@ async function boot() {
   }
   physicalDemo = demo;
   restoreRequestedView(demo, activeTab);
-  demo.set_access_zones(byId("access-zones").checked);
+  updateCheckLayers();
   if (preferredQuality) demo.set_graphics_quality(preferredQuality);
   else byId("graphics-quality").value = demo.graphics_quality();
   byId("reset-view").disabled = false;

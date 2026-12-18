@@ -232,6 +232,10 @@ pub(super) fn describe(kind: Option<&PartKind>, role: &str) -> TagDescription {
             "Scale output in volts. 10 V corresponds to the configured capacity.",
             "Выход весов в вольтах. 10 В соответствует настроенному пределу взвешивания.",
         ),
+        (_, "staff_present") => (
+            "A worker overlaps the curtain opening. Monitoring only, no automatic stop.",
+            "Сотрудник в проёме завесы. Только контроль присутствия, без автоматической остановки.",
+        ),
         (_, "aligned") => (
             "The emitter and receiver of the light curtain are aligned.",
             "Излучатель и приёмник световой завесы совмещены.",

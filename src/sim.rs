@@ -1,6 +1,17 @@
 mod cell;
+
+/// Check the initial layout without starting controllers, network drivers or physics.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn stand_checks(project: &Project) -> cell::StandChecks {
+    let mut report = cell::preview_checks(project);
+    let mut map = cell::ZoneMap::default();
+    map.update(project, None, |_| 0., |_| [0.; 2]);
+    report.exposed_robots.clone_from(map.exposed());
+    report
+}
+
 #[cfg(any(feature = "studio", feature = "web"))]
-pub(crate) use cell::{preview_robot_access, ZoneMap};
+pub(crate) use cell::{preview_checks, StandChecks, ZoneMap};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backend;
 #[cfg(not(target_arch = "wasm32"))]
@@ -8,7 +19,7 @@ pub(crate) mod dwsim;
 #[cfg(feature = "studio")]
 pub(crate) fn teach_guard_blocked(project: &Project, snapshot: &Snapshot,
     robot: &crate::project::stand_robot::StandRobot, from: &[f64], to: &[f64]) -> bool {
-    let guards: Vec<_> = project.parts.iter().filter_map(|p| guards::Guard::from_part(p, ||
+    let guards: Vec<_> = project.parts.iter().flat_map(|p| guards::Guard::from_part(p, ||
         snapshot.tags.get(&tag_id(&p.id, "angle")).and_then(|tag| {
             if let Value::Float(value) = tag.physical_value() { Some(value) } else { None }
         }).unwrap_or(0.))).collect();
@@ -141,6 +152,7 @@ pub struct Snapshot {
     /// Non-collaborative robots with work zones accessible to staff.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub robot_access: Vec<String>,
+    pub stand_checks: cell::StandChecks,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub guard_blocked: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -1759,7 +1771,8 @@ impl Simulation {
             state.value = fault.apply(&state.tag, state.value, self.tick);
         }
         Snapshot {
-            robot_access: self.cells.robot_access.clone(),
+            robot_access: self.cells.checks.robot_access(),
+            stand_checks: self.cells.checks.clone(),
             guard_blocked: self.guard_blocked.clone(),
             robots: self.robots.clone(),
             project: self.project.name.clone(),

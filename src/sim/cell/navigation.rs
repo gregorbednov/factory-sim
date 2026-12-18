@@ -7,9 +7,9 @@ pub(super) type Xz = Vector2<f32>;
 const CLEARANCE: f32 = 0.32;
 const CORNER_MARGIN: f32 = 0.002;
 
-#[cfg(any(feature = "studio", feature = "web"))]
+mod checks;
+pub(crate) use checks::StandChecks;
 mod zones;
-#[cfg(any(feature = "studio", feature = "web"))]
 pub(crate) use zones::ZoneMap;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -67,6 +67,104 @@ impl Rect {
     }
 }
 
+fn part_boxes(
+    part: &Part,
+    angle: impl Fn(&str) -> f32,
+    mut add: impl FnMut(Isometry<Real>, [f32; 3]),
+) {
+    let base = pose(part.position, part.yaw);
+    match &part.kind {
+        PartKind::Barrier { size } | PartKind::Conveyor { size, .. } => add(base, *size),
+        PartKind::Equipment {
+            equipment: Equipment::SafetyDoor,
+            size,
+            ..
+        } => {
+            add(base * door_transform(size[0], angle(&part.id)), *size);
+        }
+        PartKind::Equipment {
+            equipment: Equipment::GuardTunnel,
+            size,
+            ..
+        } => {
+            for ([x, y, z], dims) in production::tunnel_boxes(*size) {
+                add(base * Isometry::translation(x, y, z), dims);
+            }
+        }
+        PartKind::Equipment {
+            equipment: Equipment::LightArray,
+            size: [span, h, d],
+            ..
+        } => {
+            // A light curtain is a sensor. Only its two posts impede walking.
+            let t = (span * 0.11).min(0.075);
+            for sign in [-1., 1.] {
+                add(
+                    base * Isometry::translation(sign * (span + t) * 0.5, 0., 0.),
+                    [t, h + 0.1, *d],
+                );
+            }
+        }
+        PartKind::Equipment {
+            equipment: Equipment::ReinforcedTable,
+            size,
+            ..
+        } => {
+            for ([x, y, z], dims) in production::reinforced_table_boxes(*size) {
+                add(base * Isometry::translation(x, y, z), dims);
+            }
+        }
+        PartKind::Equipment { size, .. } => add(base, *size),
+        PartKind::Machine { machine } => {
+            add(base, [1.1, 1.8, 1.1]);
+            for port in [machine.intake, machine.outlet, machine.reject]
+                .into_iter()
+                .take(if machine.unload_robot.is_some() { 1 } else { 3 })
+            {
+                add(base * pose(port, 0.), [0.45, 0.076, 0.45]);
+            }
+        }
+        PartKind::Robot { robot } => {
+            for x in [-0.08, robot.reach()[0] + 0.08] {
+                add(
+                    base * Isometry::translation(x, 0., -0.09),
+                    [0.085, 1.8, 0.10],
+                );
+            }
+        }
+        PartKind::FlowGuide {
+            length,
+            height,
+            inlet,
+            outlet,
+        } => {
+            for rail in production::guide_rails(*length, *height, *inlet, *outlet) {
+                add(base * pose(rail.position, rail.yaw), rail.size);
+            }
+        }
+        PartKind::Pusher { stroke, .. } => {
+            add(
+                base * Isometry::translation(0., 0., stroke * 0.5),
+                [0.65, 0.32, stroke + 0.1],
+            );
+        }
+        kind => {
+            if let Some(size) = kind.water_size() {
+                add(base, size);
+            }
+        }
+    }
+}
+
+pub(super) fn curtain_interrupted(
+    base: Isometry<Real>,
+    size: [f32; 3],
+    walkers: &BTreeMap<String, Walker>,
+) -> bool {
+    let y = base.translation.y;
+    y - size[1] * 0.5 < 1.8 && y + size[1] * 0.5 > 0. && door_hits_worker(base, size, walkers)
+}
+
 #[derive(Default)]
 pub(super) struct Floor {
     obstacles: Vec<Rect>,
@@ -86,40 +184,7 @@ impl Floor {
     pub(super) fn build(project: &Project, angle: impl Fn(&str) -> f32) -> Self {
         let mut floor = Self::default();
         for part in &project.parts {
-            let base = pose(part.position, part.yaw);
-            match &part.kind {
-                PartKind::Barrier { size } | PartKind::Conveyor { size, .. } => floor.add(base, *size),
-                PartKind::Equipment { equipment: Equipment::SafetyDoor, size, .. } => {
-                    floor.add(base * door_transform(size[0], angle(&part.id)), *size);
-                }
-                PartKind::Equipment { size, .. } => floor.add(base, *size),
-                PartKind::Machine { machine } => {
-                    floor.add(base, [1.1, 1.8, 1.1]);
-                    for port in [machine.intake, machine.outlet, machine.reject]
-                        .into_iter().take(if machine.unload_robot.is_some() { 1 } else { 3 })
-                    {
-                        floor.add(base * pose(port, 0.), [0.45, 0.076, 0.45]);
-                    }
-                }
-                PartKind::Robot { robot } => {
-                    for x in [-0.08, robot.reach()[0] + 0.08] {
-                        floor.add(base * Isometry::translation(x, 0., -0.09), [0.085, 1.8, 0.10]);
-                    }
-                }
-                PartKind::FlowGuide { length, height, inlet, outlet } => {
-                    for rail in production::guide_rails(*length, *height, *inlet, *outlet) {
-                        floor.add(base * pose(rail.position, rail.yaw), rail.size);
-                    }
-                }
-                PartKind::Pusher { stroke, .. } => {
-                    floor.add(base * Isometry::translation(0., 0., stroke * 0.5), [0.65, 0.32, stroke + 0.1]);
-                }
-                kind => {
-                    if let Some(size) = kind.water_size() {
-                        floor.add(base, size);
-                    }
-                }
-            }
+            part_boxes(part, &angle, |at, size| floor.add(at, size));
         }
         for robot in project.robots.values() {
             floor.add(pose(robot.base, robot.yaw), [0.4, 0.4, 0.4]);
@@ -192,28 +257,31 @@ impl Floor {
         }
     }
 
-    // Flood all accessible corners once, starting on the actual side of the
-    // guards occupied by each worker. A partial fence is not an enclosure.
-    pub(super) fn warnings(&self, project: &Project, mut reachable: Vec<Xz>) -> Vec<String> {
+    // Keep the visible predecessor of each corner as a witness for the operator.
+    fn robot_paths(&self, project: &Project, start: Xz) -> BTreeMap<String, Vec<[f32; 2]>> {
+        let mut reachable = vec![start];
+        let mut parents = vec![0];
         let mut zones = Vec::new();
         for part in &project.parts {
-            if let PartKind::Robot { robot } = &part.kind && !robot.collaborative {
+            if let PartKind::Robot { robot } = &part.kind
+                && !robot.collaborative
+            {
                 let [x, _, z] = robot.reach();
-                let frame = pose(part.position, part.yaw) * Isometry::translation(x / 2., 0., z / 2.);
+                let frame =
+                    pose(part.position, part.yaw) * Isometry::translation(x / 2., 0., z / 2.);
                 zones.push((&part.id, Rect::new(&frame, x, z), CLEARANCE));
             }
         }
         for (id, robot) in &project.robots {
-            if !robot.collaborative && let Ok(kin) = robot.arm.kin() {
+            if !robot.collaborative
+                && let Ok(kin) = robot.arm.kin()
+            {
                 let base = pose(robot.base, robot.yaw);
                 zones.push((id, Rect::new(&base, 0., 0.), kin.reach + CLEARANCE));
             }
         }
-        if zones.is_empty() {
-            return Vec::new();
-        }
         let mut unseen = None;
-        let mut warnings = Vec::new();
+        let mut paths = BTreeMap::new();
         let mut i = 0;
         while i < reachable.len() && !zones.is_empty() {
             let p = reachable[i];
@@ -225,8 +293,25 @@ impl Floor {
                     local.y.clamp(-rect.half.y, rect.half.y),
                 ));
                 let d = nearest - p;
-                if d.norm() <= radius || self.clear(p, nearest - d.normalize() * radius) {
-                    warnings.push(id.clone());
+                let goal = if d.norm() <= radius {
+                    p
+                } else {
+                    nearest - d.normalize() * radius
+                };
+                if goal == p || self.clear(p, goal) {
+                    let mut path = vec![<[f32; 2]>::from(goal)];
+                    let mut j = i - 1;
+                    loop {
+                        if path.last() != Some(&reachable[j].into()) {
+                            path.push(reachable[j].into());
+                        }
+                        if j == 0 {
+                            break;
+                        }
+                        j = parents[j];
+                    }
+                    path.reverse();
+                    paths.insert(id.clone(), path);
                     false
                 } else {
                     true
@@ -235,17 +320,19 @@ impl Floor {
             if zones.is_empty() {
                 break;
             }
-            unseen.get_or_insert_with(|| self.corners().to_vec()).retain(|&q| {
-                if self.clear(p, q) {
-                    reachable.push(q);
-                    false
-                } else {
-                    true
-                }
-            });
+            unseen
+                .get_or_insert_with(|| self.corners().to_vec())
+                .retain(|&q| {
+                    if self.clear(p, q) {
+                        parents.push(i - 1);
+                        reachable.push(q);
+                        false
+                    } else {
+                        true
+                    }
+                });
         }
-        warnings.sort();
-        warnings
+        paths
     }
 }
 
@@ -281,7 +368,6 @@ impl Walker {
             false
         }
     }
-
 }
 
 pub(super) fn door_hits_worker(

@@ -2,10 +2,14 @@ use super::*;
 
 const WALK_SPEED: f32 = 1.4;
 
+pub(super) fn service_point(frame: &Isometry<Real>) -> Xz {
+    let p = frame * Point::new(0., 0., -0.95);
+    Xz::new(p.x, p.z)
+}
+
 impl Center {
     fn service_point(&self) -> Xz {
-        let p = self.frame * Point::new(0., 0., -0.95);
-        Xz::new(p.x, p.z)
+        service_point(&self.frame)
     }
 
     pub(super) fn request(&self) -> Option<(u64, StaffRole)> {
@@ -82,6 +86,7 @@ impl Simulation {
                 self.publish(machine, "path_blocked", Value::Bool(true));
             }
         }
+        let mut moved = false;
         for part in parts {
             let Some(worker) = cells.walkers.get_mut(&part.id) else { continue };
             let [x, _, z] = part.position;
@@ -89,10 +94,12 @@ impl Simulation {
             let home = Xz::new(x, z);
             let travelling = target.is_some()
                 || (worker.position != home && worker.route(&cells.floor, home));
+            let before = worker.position;
             let heading = self.traffic.walk(
                 &part.id, worker, &cells.floor, travelling, WALK_SPEED / HZ as f32,
             );
             let pos = worker.position;
+            moved |= pos != before;
             let turn = if let Some(yaw) = heading {
                 yaw - part.yaw
             } else if let Some(center) = target {
@@ -107,6 +114,9 @@ impl Simulation {
             self.publish(&part.id, "walking", Value::Bool(heading.is_some()));
             self.publish(&part.id, "offset_x", Value::Float(pos.x - x));
             self.publish(&part.id, "offset_z", Value::Float(pos.y - z));
+        }
+        if moved {
+            cells.checks.routes(&self.project, &cells.floor, |p| cells.walkers[&p.id].position);
         }
         assigned
     }

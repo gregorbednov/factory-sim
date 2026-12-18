@@ -615,7 +615,7 @@ struct Studio {
     selection: Option<String>,
     testbed_selection: editor_ui::TestbedSelection,
     camera: viewport::Camera,
-    show_zones: bool,
+    layers: viewport::Layers,
     process: process_ui::View,
     object_drag: Option<viewport::ObjectDrag>,
     dirty: bool,
@@ -1304,7 +1304,9 @@ impl Studio {
             StandRibbon::View => {
                 self.panel_tools(ui);
                 ribbon_group(ui, language.text("View"), |ui| {
-                    ui.checkbox(&mut self.show_zones, language.text("Highlight access zones"))
+                    ui.checkbox(&mut self.layers.layout, language.text("Layout conflicts"));
+                    ui.checkbox(&mut self.layers.routes, language.text("Staff routes"));
+                    ui.checkbox(&mut self.layers.zones, language.text("Guard perimeter"))
                         .on_hover_text(language.text("Advisory only. Not a safety assessment."));
                 });
             }
@@ -2323,7 +2325,7 @@ impl Studio {
                     self.settings.language,
                     &mut self.camera,
                     self.settings.graphics_quality,
-                    self.show_zones,
+                    self.layers,
                     &self.project,
                     &snapshot,
                     self.selection.as_deref(),

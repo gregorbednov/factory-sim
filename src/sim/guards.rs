@@ -7,23 +7,28 @@ pub(super) struct Guard {
 }
 
 impl Guard {
-    pub(super) fn from_part(part: &Part, angle: impl FnOnce() -> f32) -> Option<Self> {
-        let PartKind::Equipment {
-            equipment, size, ..
-        } = &part.kind
-        else {
-            return None;
-        };
-        let base = pose(part.position, part.yaw);
-        let pose = match equipment {
-            production::Equipment::Fence => base,
-            production::Equipment::SafetyDoor => base * cell::door_transform(size[0], angle()),
-            _ => return None,
-        };
-        Some(Self {
-            pose,
-            shape: Cuboid::new(Vector::from(*size) * 0.5),
-        })
+    pub(super) fn from_part(part: &Part, angle: impl FnOnce() -> f32) -> impl Iterator<Item = Self> {
+        let mut boxes = [None, None, None];
+        if let PartKind::Equipment { equipment, size, .. } = part.kind {
+            let base = pose(part.position, part.yaw);
+            let solid = |pose, dims: [f32; 3]| Some(Self {
+                pose,
+                shape: Cuboid::new(Vector::from(dims) * 0.5),
+            });
+            match equipment {
+                production::Equipment::Fence => boxes[0] = solid(base, size),
+                production::Equipment::SafetyDoor => {
+                    boxes[0] = solid(base * cell::door_transform(size[0], angle()), size);
+                }
+                production::Equipment::GuardTunnel => {
+                    boxes = production::tunnel_boxes(size).map(|([x, y, z], dims)| {
+                        solid(base * Isometry::translation(x, y, z), dims)
+                    });
+                }
+                _ => {}
+            }
+        }
+        boxes.into_iter().flatten()
     }
 
     pub fn clearance(&self, shape: &dyn Shape, at: &Isometry<Real>) -> Real {

@@ -2910,7 +2910,7 @@ fn stand_start_binds_only_selected_ids_even_with_identical_names() -> Result<()>
     let mut project = crate::project::Project::from_factory(include_bytes!(
         "../../examples/production-cell.factory"
     ))?;
-    assert_eq!(project.parts.len(), 17);
+    assert_eq!(project.parts.len(), 27);
     for part in &mut project.parts {
         if matches!(part.id.as_str(), "good_exit" | "reject_exit") {
             part.name = "Выход".into();

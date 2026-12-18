@@ -1,8 +1,7 @@
 mod catalog;
 mod service;
 mod navigation;
-#[cfg(any(feature = "studio", feature = "web"))]
-pub(crate) use navigation::ZoneMap;
+pub(crate) use navigation::{ZoneMap, StandChecks};
 pub(super) use navigation::Traffic;
 use navigation::{Floor, Walker, Xz};
 
@@ -23,35 +22,40 @@ pub(super) struct Cells {
     machines: BTreeMap<String, Center>,
     walkers: BTreeMap<String, Walker>,
     floor: Floor,
-    pub(super) robot_access: Vec<String>,
+    pub(super) checks: StandChecks,
+    zones: ZoneMap,
     robots: BTreeMap<String, Arm>,
     catalog: BTreeMap<String, catalog::Device>,
 }
 
 impl Cells {
     pub(super) fn refresh_navigation(&mut self, project: &Project) {
-        if self.walkers.is_empty() {
-            return;
-        }
-        self.floor = Floor::build(project, |id| self.equipment[id].position);
-        let starts = self.walkers.values_mut().map(|worker| {
+        let angle = |id: &str| self.equipment[id].position;
+        self.floor = Floor::build(project, angle);
+        self.checks = StandChecks::layout(project, angle);
+        for worker in self.walkers.values_mut() {
             worker.reset_path();
-            worker.position
-        }).collect();
-        self.robot_access = self.floor.warnings(project, starts);
+        }
+        self.zones.update(project, None, angle, |p| {
+            (self.walkers[&p.id].position - Xz::new(p.position[0], p.position[2])).into()
+        });
+        self.checks.exposed_robots.clone_from(self.zones.exposed());
+        self.checks
+            .routes(project, &self.floor, |p| self.walkers[&p.id].position);
     }
 }
 
-#[cfg(any(feature = "studio", feature = "web"))]
-pub(crate) fn preview_robot_access(project: &Project) -> Vec<String> {
-    let starts: Vec<_> = project.parts.iter()
-        .filter(|p| matches!(p.kind, PartKind::Staff { .. }))
-        .map(|p| Xz::new(p.position[0], p.position[2]))
-        .collect();
-    if starts.is_empty() {
-        return Vec::new();
-    }
-    Floor::build(project, |_| 0.).warnings(project, starts)
+pub(crate) fn preview_checks(project: &Project) -> StandChecks {
+    let mut checks = StandChecks::layout(project, |_| 0.);
+    checks.routes(project, &Floor::build(project, |_| 0.), |p| {
+        Xz::new(p.position[0], p.position[2])
+    });
+    checks
+}
+
+#[cfg(all(test, any(feature = "studio", feature = "web")))]
+fn preview_robot_access(project: &Project) -> Vec<String> {
+    preview_checks(project).robot_access()
 }
 
 struct Mechanism {
@@ -361,6 +365,15 @@ impl Simulation {
                             );
                         }
                     }
+                    GuardTunnel => {
+                        for ([x, y, z], dims) in production::tunnel_boxes(*size) {
+                            self.world.fixed_box(
+                                dims,
+                                base * Isometry::translation(x, y, z),
+                                ContactMaterial::Default,
+                            );
+                        }
+                    }
                     Fence => {
                         self.world.fixed_box(*size, base, ContactMaterial::Default);
                     }
@@ -443,7 +456,7 @@ impl Simulation {
             }
         }
         self.guards.clear();
-        self.guards.extend(parts.iter().filter_map(|p|
+        self.guards.extend(parts.iter().flat_map(|p|
             guards::Guard::from_part(p, || cells.equipment[&p.id].position)));
         if door_moved {
             cells.refresh_navigation(&self.project);
@@ -716,6 +729,8 @@ impl Simulation {
                     self.publish(id, "distance_v", Value::Float(50.0 * hit.unwrap_or(0.2)));
                 }
                 Equipment::LightArray => {
+                    let present = navigation::curtain_interrupted(base, size, &self.cells.walkers);
+                    self.publish(id, "staff_present", Value::Bool(present));
                     let mut mask = 0u8;
                     for (index, role) in [
                         "beam_1", "beam_2", "beam_3", "beam_4", "beam_5", "beam_6", "beam_7",
@@ -2040,6 +2055,130 @@ mod tests {
         assert!(exposed(&scene));
         assert!(preview_robot_access(&scene).is_empty());
         assert!(Simulation::new(scene)?.snapshot().robot_access.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn tunnel_allows_a_conveyor_but_rejects_intruding_guards() -> Result<()> {
+        let mut parts = enclosure();
+        parts.retain(|p| p["id"] != "gate");
+        parts.push(
+            json!({"id":"xyz","name":"XYZ","kind":"robot","position":[-1.,0.,0.],"robot":{}}),
+        );
+        parts.push(
+            json!({"id":"portal","name":"Tunnel","kind":"equipment","equipment":"guard_tunnel",
+            "position":[0.,0.55,-2.],"size":[1.6,1.1,0.7]}),
+        );
+        parts.push(
+            json!({"id":"belt","name":"Belt","kind":"conveyor","position":[0.,0.55,-2.],
+            "size":[3.,0.2,0.8],"yaw":90.,"speed":1.}),
+        );
+        let scene = project(parts.clone());
+        let state = Simulation::new(scene)?.snapshot();
+        assert!(state.stand_checks.conflicts.is_empty());
+        assert!(state.stand_checks.exposed_robots.is_empty());
+        assert!(state.robot_access.is_empty());
+
+        // A narrower opening intrudes on both sides but is one conflicting pair.
+        let idx = parts.len() - 2;
+        parts[idx]["size"][0] = json!(0.7);
+        let checks = Simulation::new(project(parts.clone()))?
+            .snapshot()
+            .stand_checks;
+        assert_eq!(checks.conflicts.len(), 1);
+        assert_eq!(checks.conflicts[0].equipment, "belt");
+        assert_eq!(checks.conflicts[0].guard, "portal");
+
+        // A high overhead hood cannot close the perimeter at floor level.
+        parts[idx]["size"] = json!([1.6, 2.1, 0.7]);
+        parts[idx]["position"][1] = json!(1.05);
+        let checks = Simulation::new(project(parts.clone()))?
+            .snapshot()
+            .stand_checks;
+        assert!(checks.exposed_robots.contains("xyz"));
+        parts[idx]["equipment"] = json!("fence");
+        let checks = Simulation::new(project(parts))?.snapshot().stand_checks;
+        assert_eq!(checks.conflicts.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn curtain_reports_staff_without_sealing_the_opening() -> Result<()> {
+        let mut parts = enclosure();
+        parts.retain(|p| p["id"] != "gate");
+        parts.push(
+            json!({"id":"xyz","name":"XYZ","kind":"robot","position":[-1.,0.,0.],"robot":{}}),
+        );
+        parts.push(
+            json!({"id":"beam","name":"Beam","kind":"equipment","equipment":"light_array",
+            "position":[0.,0.9,-2.],"size":[1.4,1.8,0.08]}),
+        );
+        let mut sim = Simulation::new(project(parts))?;
+        sim.step();
+        let state = sim.snapshot();
+        assert!(state.stand_checks.exposed_robots.contains("xyz"));
+        assert_eq!(state.robot_access, ["xyz"]);
+        let points = &state.stand_checks.routes[0].points;
+        assert_eq!(points.first(), Some(&[0., -4.]));
+        assert!(points.len() >= 2);
+        assert!(!flag(&sim.tags, "beam", "staff_present"));
+        sim.cells.walkers.get_mut("op").unwrap().position = Xz::new(0., -2.);
+        sim.cell_sensors();
+        assert!(flag(&sim.tags, "beam", "staff_present"));
+        assert_eq!(sim.signal("beam.mask")?, Value::Int(0));
+        Ok(())
+    }
+
+    #[test]
+    fn production_cell_roundtrip_and_service_access() -> Result<()> {
+        let project =
+            Project::from_factory(include_bytes!("../../examples/production-cell.factory"))?;
+        let bytes = crate::factory::encode_typed(crate::factory::Kind::Project, &project)?;
+        let mut sim = Simulation::new(Project::from_factory(&bytes)?)?;
+        let state = sim.snapshot();
+        assert_eq!(state.stand_checks.tunnels.len(), 3);
+        assert!(state.stand_checks.conflicts.is_empty());
+        assert!(state.stand_checks.exposed_robots.is_empty());
+        assert_eq!(state.stand_checks.routes.len(), 4);
+        assert!(
+            state
+                .stand_checks
+                .routes
+                .iter()
+                .all(|r| r.points.is_empty())
+        );
+
+        sim.tick = u64::from(HZ) * 3;
+        sim.cells.machines.get_mut("cnc").unwrap().fault_tick = Some(sim.tick);
+        let mut serviced = false;
+        let mut closed_after_service = false;
+        for _ in 0..1000 {
+            sim.controlled_step()?;
+            if !flag(&sim.tags, "gate", "closed") {
+                assert!(flag(&sim.tags, "cnc", "interlock"));
+            }
+            if flag(&sim.tags, "cnc", "repairing") {
+                serviced = true;
+                let report = &sim.cells.checks;
+                assert!(report.conflicts.is_empty());
+                assert!(report.exposed_robots.contains("gantry"));
+                assert!(report.routes.iter().any(|r| r.worker == "technician"
+                    && r.target == "cnc"
+                    && !r.points.is_empty()));
+                assert!(report.robot_access().is_empty());
+            }
+            if serviced && flag(&sim.tags, "gate", "closed") {
+                assert!(!flag(&sim.tags, "cnc", "fault"));
+                assert_eq!(number(&sim.tags, "technician", "offset_z"), 0.);
+                assert!(sim.cells.checks.exposed_robots.is_empty());
+                closed_after_service = true;
+                break;
+            }
+        }
+        assert!(
+            serviced && closed_after_service,
+            "repair and exit must complete"
+        );
         Ok(())
     }
 

@@ -76,7 +76,7 @@ pub(super) fn placement_height(kind: &PartKind, spec: Option<ProductSpec<'_>>) -
     spec.map_or_else(
         || match *kind {
             PartKind::Equipment {
-                equipment: Equipment::Fence | Equipment::SafetyDoor | Equipment::StackLight,
+                equipment: Equipment::Fence | Equipment::GuardTunnel | Equipment::SafetyDoor | Equipment::StackLight,
                 size,
                 ..
             } => size[1] * 0.5,
@@ -167,7 +167,7 @@ impl Category {
                 | Equipment::VisionSensor
                 | Equipment::Encoder => Self::Sensors,
                 Equipment::StopBlade => Self::Flow,
-                Equipment::Fence | Equipment::SafetyDoor => Self::Guards,
+                Equipment::Fence | Equipment::GuardTunnel | Equipment::SafetyDoor => Self::Guards,
                 Equipment::StackLight
                 | Equipment::ReinforcedTable
                 | Equipment::Elevator
@@ -999,7 +999,7 @@ mod tests {
                             Language::English,
                             &mut viewport::Camera::default(),
                             GraphicsQuality::Performance,
-                            true,
+                            viewport::Layers::default(),
                             project,
                             &snapshot,
                             None,

@@ -21,6 +21,7 @@ pub enum Equipment {
     LightArray,
     StackLight,
     Fence,
+    GuardTunnel,
     ReinforcedTable,
     SafetyDoor,
     Turntable,
@@ -35,7 +36,7 @@ pub enum Equipment {
 
 impl Equipment {
     #[cfg(any(feature = "studio", feature = "web"))]
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Roller,
         Self::FreeRoller,
         Self::Chute,
@@ -45,6 +46,7 @@ impl Equipment {
         Self::LightArray,
         Self::StackLight,
         Self::Fence,
+        Self::GuardTunnel,
         Self::ReinforcedTable,
         Self::SafetyDoor,
         Self::Turntable,
@@ -81,6 +83,7 @@ impl Equipment {
             Self::LightArray => "Light array",
             Self::StackLight => "Stack light",
             Self::Fence => "Fence panel",
+            Self::GuardTunnel => "Conveyor guard tunnel",
             Self::ReinforcedTable => "Reinforced table",
             Self::SafetyDoor => "Safety door",
             Self::Turntable => "Turntable",
@@ -105,6 +108,7 @@ impl Equipment {
             Self::Capacitive => [0.10, 0.12, 0.10],
             Self::LightArray => [1.5, 0.75, 0.08],
             Self::StackLight => [0.16, 0.6, 0.16],
+            Self::GuardTunnel => [1.1, 1.15, 0.8],
             Self::Fence | Self::SafetyDoor => [1.2, 1.8, 0.08],
             Self::ReinforcedTable => [1.6, 0.85, 1.0],
             Self::RfidReader => [0.18, 0.24, 0.22],
@@ -115,6 +119,18 @@ impl Equipment {
             Self::StackerCrane => [5.8, 3.8, 2.65],
         }
     }
+}
+
+/// Local X spans the outer width, Z follows the conveyor. The sides and
+/// roof are solids. The central channel stays open to material transport.
+pub fn tunnel_boxes([w, h, depth]: [f32; 3]) -> [([f32; 3], [f32; 3]); 3] {
+    let t = 0.04_f32.min(0.2 * w.min(h));
+    let side = (w - t) * 0.5;
+    [
+        ([-side, -t * 0.5, 0.], [t, h - t, depth]),
+        ([side, -t * 0.5, 0.], [t, h - t, depth]),
+        ([0., (h - t) * 0.5, 0.], [w, t, depth]),
+    ]
 }
 
 pub fn emitter_opening(product_width: f32) -> f32 {

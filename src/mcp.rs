@@ -251,7 +251,7 @@ impl Server {
         }
     }
 
-    #[tool(description = "Read simulation state, positions, driver state, and the current tags")]
+    #[tool(description = "Read simulation state, guard conflicts, staff routes, exposed robot zones, positions, drivers and tags")]
     fn state(&self) -> Reply {
         encode(&*self.live_handle()?.snapshot())
     }
@@ -605,7 +605,7 @@ impl Server {
     }
 
 
-    #[tool(description = "Validate a physical project and report its object, port and tag counts")]
+    #[tool(description = "Validate a physical project and report object, port and tag counts, guard conflicts, staff routes and perimeter exposure")]
     fn physical_validate(&self, Parameters(args): Parameters<SceneInput>) -> Reply {
         let provided;
         let project = if let Some(scene) = &args.scene {
@@ -618,6 +618,7 @@ impl Server {
         encode(&json!({
             "name": project.name,
             "parts": project.parts.len(),
+            "stand_checks": crate::sim::stand_checks(project),
             "tags": project.tags().len(),
             "material_ports": project.materials.ports.len(),
             "material_links": project.materials.links.len(),
@@ -798,6 +799,12 @@ mod tests {
     fn stand_start_uses_loaded_project_and_rejects_missing_equipment() -> Result<()> {
         let project = Project::from_factory(include_bytes!("../examples/production-cell.factory"))?;
         let server = Server::new(None, Some(project));
+        let validation = server.physical_validate(Parameters(SceneInput { scene: None })).unwrap();
+        let report = &validation.structured_content.unwrap()["stand_checks"];
+        assert_eq!(report["tunnels"].as_array().unwrap().len(), 3);
+        assert_eq!(report["conflicts"], json!([]));
+        assert_eq!(report["exposed_robots"], json!([]));
+        assert_eq!(report["routes"].as_array().unwrap().len(), 4);
         let request = |id: &str| {
             serde_json::from_value::<DesEdit>(json!({
                 "actions": [{"kind": "add_from_stand", "equipment": [id]}]

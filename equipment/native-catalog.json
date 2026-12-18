@@ -252,6 +252,18 @@
   },
   {
     "behavior": {
+      "equipment": "guard_tunnel",
+      "kind": "equipment",
+      "scale_capacity": 20,
+      "size": [1.1, 1.15, 0.8]
+    },
+    "id": "factory-guard-tunnel",
+    "name": "Conveyor guard tunnel",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
       "equipment": "safety_door",
       "kind": "equipment",
       "scale_capacity": 20,

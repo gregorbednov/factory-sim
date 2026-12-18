@@ -134,7 +134,12 @@ enum Commands {
     /// List built-in examples, or write a .factory document to stdout.
     Examples { id: Option<String> },
     /// Check a project and its symbol mappings.
-    Validate { project: PathBuf },
+    Validate {
+        project: PathBuf,
+        /// Print guard intersections, worker paths and perimeter diagnostics as JSON.
+        #[arg(long)]
+        stand_checks: bool,
+    },
     /// Save a migrated water project as a separate .factory file.
     MigrateWater {
         project: PathBuf,
@@ -574,12 +579,13 @@ fn main() -> Result<()> {
             file.write_all(&data)?;
             Ok(())
         }
-        Commands::Validate { project } => {
+        Commands::Validate { project, stand_checks } => {
             let data = fs::read(&project)?;
             let mut reader = factory::Reader::new(&data)?;
             let kind = reader.kind();
             let value = reader.content()?;
             if kind != factory::Kind::Project {
+                anyhow::ensure!(!stand_checks, "--stand-checks requires a physical project");
                 match kind {
                     factory::Kind::RobotSeries => serde_json::from_value::<robotics::series::Series>(value)?.validate()?,
                     factory::Kind::RobotCell => serde_json::from_value::<robotics::RobotCell>(value)?.validate()?,
@@ -613,6 +619,10 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             let project = validate_project_document(value)?;
+            if stand_checks {
+                println!("{}", serde_json::to_string_pretty(&sim::stand_checks(&project))?);
+                return Ok(());
+            }
             println!(
                 "{}: {} parts, {} tags, {} enabled drivers",
                 project.name,

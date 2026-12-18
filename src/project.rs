@@ -1842,9 +1842,9 @@ impl Project {
                         Roller | Scale => (&["forward", "reverse"], &[]),
                         StopBlade => (&["raise"], &["raised"]),
                         Capacitive => (&[], &["detected"]),
-                        LightArray => (&[], &["aligned"]),
+                        LightArray => (&[], &["aligned", "staff_present"]),
                         StackLight => (&["red", "yellow", "green"], &[]),
-                        Fence | ReinforcedTable | FreeRoller | Chute => (&[], &[]),
+                        Fence | GuardTunnel | ReinforcedTable | FreeRoller | Chute => (&[], &[]),
                         SafetyDoor => (&["open"], &["closed", "obstructed"]),
                         Turntable => (
                             &["forward", "reverse", "turn"],

@@ -705,7 +705,7 @@ pub struct WebApp {
     demo: Rc<RefCell<Demo>>,
     runner: eframe::WebRunner,
     quality: Rc<Cell<render::GraphicsQuality>>,
-    show_zones: Rc<Cell<bool>>,
+    check_layers: Rc<Cell<viewport::Layers>>,
 }
 
 #[wasm_bindgen]
@@ -805,7 +805,12 @@ impl WebApp {
     }
 
     pub fn set_access_zones(&self, enabled: bool) {
-        self.show_zones.set(enabled);
+        self.check_layers.set(viewport::Layers { zones: enabled, ..self.check_layers.get() });
+        self.demo.borrow().context.request_repaint();
+    }
+
+    pub fn set_check_layers(&self, layout: bool, routes: bool, zones: bool) {
+        self.check_layers.set(viewport::Layers { layout, routes, zones });
         self.demo.borrow().context.request_repaint();
     }
 
@@ -1239,7 +1244,7 @@ impl WebApp {
 struct WebStudio {
     demo: Rc<RefCell<Demo>>,
     quality: Rc<Cell<render::GraphicsQuality>>,
-    show_zones: Rc<Cell<bool>>,
+    check_layers: Rc<Cell<viewport::Layers>>,
 }
 
 impl eframe::App for WebStudio {
@@ -1334,7 +1339,7 @@ impl eframe::App for WebStudio {
                     Language::Russian,
                     camera,
                     self.quality.get(),
-                    self.show_zones.get(),
+                    self.check_layers.get(),
                     demo.project(),
                     &demo.snapshot,
                     demo.selection.as_deref(),
@@ -1473,8 +1478,8 @@ pub async fn start_app(
         render::GraphicsQuality::Balanced
     }));
     let shared_quality = quality.clone();
-    let show_zones = Rc::new(Cell::new(true));
-    let shared_zones = show_zones.clone();
+    let check_layers = Rc::new(Cell::new(viewport::Layers::default()));
+    let shared_layers = check_layers.clone();
     let runner = eframe::WebRunner::new();
     runner
         .start(
@@ -1498,7 +1503,7 @@ pub async fn start_app(
                 Ok(Box::new(WebStudio {
                     demo: state,
                     quality: shared_quality,
-                    show_zones: shared_zones,
+                    check_layers: shared_layers,
                 }))
             }),
         )
@@ -1507,7 +1512,7 @@ pub async fn start_app(
         demo,
         runner,
         quality,
-        show_zones,
+        check_layers,
     })
 }
 

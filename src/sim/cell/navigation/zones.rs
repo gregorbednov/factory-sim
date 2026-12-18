@@ -7,12 +7,14 @@ struct Layout {
     guards: Vec<Rect>,
     work: Vec<(Rect, f32)>,
     staff: Vec<Xz>,
+    robots: Vec<String>,
 }
 
 #[derive(Default)]
 pub(crate) struct ZoneMap {
     layout: Layout,
     bands: Vec<Band>,
+    exposed: BTreeSet<String>,
 }
 
 pub(crate) struct Band {
@@ -23,19 +25,27 @@ pub(crate) struct Band {
 }
 
 impl ZoneMap {
+    pub(crate) fn exposed(&self) -> &BTreeSet<String> {
+        &self.exposed
+    }
+
     pub fn update(
         &mut self,
         project: &Project,
         moved: Option<&Part>,
         angle: impl Fn(&str) -> f32,
-        offset: impl Fn(&str) -> [f32; 2],
+        offset: impl Fn(&Part) -> [f32; 2],
     ) -> &[Band] {
         let mut layout = Layout::default();
         for original in &project.parts {
             let p = moved.filter(|p| p.id == original.id).unwrap_or(original);
             let mut frame = pose(p.position, p.yaw);
             match &p.kind {
-                PartKind::Equipment { equipment: e @ (Equipment::Fence | Equipment::SafetyDoor), size, .. } => {
+                PartKind::Equipment {
+                    equipment: e @ (Equipment::Fence | Equipment::SafetyDoor),
+                    size,
+                    ..
+                } => {
                     if *e == Equipment::SafetyDoor {
                         frame *= door_transform(size[0], angle(&p.id));
                     }
@@ -43,38 +53,62 @@ impl ZoneMap {
                         layout.guards.push(Rect::new(&frame, size[0], size[2]));
                     }
                 }
+                PartKind::Equipment {
+                    equipment: Equipment::GuardTunnel,
+                    ..
+                } => {
+                    // The roof excludes an upright walker only if it is below head height.
+                    part_boxes(p, &angle, |at, size| {
+                        if at.translation.y - size[1] * 0.5 < 1.8
+                            && at.translation.y + size[1] * 0.5 > 0.
+                        {
+                            layout.guards.push(Rect::new(&at, size[0], size[2]));
+                        }
+                    });
+                }
                 PartKind::Staff { .. } => {
-                    let [dx, dz] = offset(&p.id);
-                    layout.staff.push(Xz::new(p.position[0] + dx, p.position[2] + dz));
+                    let [dx, dz] = offset(p);
+                    layout
+                        .staff
+                        .push(Xz::new(p.position[0] + dx, p.position[2] + dz));
                 }
                 PartKind::Robot { robot } if !robot.collaborative => {
                     let [x, _, z] = robot.reach();
                     frame *= Isometry::translation(x / 2., 0., z / 2.);
+                    layout.robots.push(p.id.clone());
                     layout.work.push((Rect::new(&frame, x, z), CLEARANCE));
                 }
                 _ => {}
             }
         }
-        for robot in project.robots.values() {
-            if !robot.collaborative && let Ok(kin) = robot.arm.kin() {
+        for (id, robot) in &project.robots {
+            if !robot.collaborative
+                && let Ok(kin) = robot.arm.kin()
+            {
+                layout.robots.push(id.clone());
                 let frame = pose(robot.base, robot.yaw);
-                layout.work.push((Rect::new(&frame, 0., 0.), kin.reach + CLEARANCE));
+                layout
+                    .work
+                    .push((Rect::new(&frame, 0., 0.), kin.reach + CLEARANCE));
             }
         }
         // Walking within one connected component does not change the map.
         // An edit can move a person through a fence, unlike an ordinary step.
         let changed = layout.guards != self.layout.guards
+            || layout.robots != self.layout.robots
             || layout.work != self.layout.work
             || layout.staff.len() != self.layout.staff.len()
             || layout.staff.iter().zip(&self.layout.staff).any(|(&a, &b)| {
-                a != b && layout.guards.iter().any(|r| {
-                    let mut wall = *r;
-                    wall.half.add_scalar_mut(CLEARANCE);
-                    wall.intersects(a, b)
-                })
+                a != b
+                    && layout.guards.iter().any(|r| {
+                        let mut wall = *r;
+                        wall.half.add_scalar_mut(CLEARANCE);
+                        wall.intersects(a, b)
+                    })
             });
         if changed {
-            self.bands = layout.raster();
+            self.exposed.clear();
+            self.bands = layout.raster(&mut self.exposed);
         }
         self.layout = layout;
         &self.bands
@@ -82,10 +116,13 @@ impl ZoneMap {
 }
 
 impl Layout {
-    fn raster(&self) -> Vec<Band> {
+    fn raster(&self, exposed: &mut BTreeSet<String>) -> Vec<Band> {
         let mut lo = Xz::repeat(f32::INFINITY);
         let mut hi = Xz::repeat(f32::NEG_INFINITY);
-        for (r, margin) in self.guards.iter().map(|r| (r, 0.))
+        for (r, margin) in self
+            .guards
+            .iter()
+            .map(|r| (r, 0.))
             .chain(self.work.iter().map(|(r, m)| (r, *m)))
         {
             let radius = Xz::repeat(r.half.norm() + margin + 1.);
@@ -120,7 +157,8 @@ impl Layout {
         // clearance envelope. Coarse resolution should err toward open access.
         for guard in &self.guards {
             let mut r = *guard;
-            r.half.add_scalar_mut(CLEARANCE - step * std::f32::consts::FRAC_1_SQRT_2);
+            r.half
+                .add_scalar_mut(CLEARANCE - step * std::f32::consts::FRAC_1_SQRT_2);
             let (columns, rows) = coverage(*guard, CLEARANCE);
             for z in rows {
                 for x in columns.clone() {
@@ -155,13 +193,21 @@ impl Layout {
                 }
             }
         }
-        for (r, radius) in &self.work {
+        for (id, (r, radius)) in self.robots.iter().zip(&self.work) {
+            let mut open = false;
             let (columns, rows) = coverage(*r, *radius);
             for z in rows {
                 for x in columns.clone() {
                     let distance = (r.local(point(x, z)).abs() - r.half).sup(&Xz::zeros());
-                    work[z * width + x] |= distance.norm_squared() <= radius * radius;
+                    if distance.norm_squared() <= radius * radius {
+                        let i = z * width + x;
+                        work[i] = true;
+                        open |= accessible[i] && !walls[i];
+                    }
                 }
+            }
+            if open {
+                exposed.insert(id.clone());
             }
         }
         let mut bands = Vec::new();

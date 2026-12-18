@@ -269,7 +269,20 @@ pub(super) fn properties(
                 size,
                 scale_capacity,
             } => {
-                if *equipment == Equipment::ReinforcedTable {
+                if *equipment == Equipment::GuardTunnel {
+                    let bottom = part.position[1] - size[1] * 0.5;
+                    for (axis, label) in [(0, "Width (m)"), (1, "Height (m)"), (2, "Length (m)")] {
+                        if parameter(ui, language.text(label), &mut size[axis], 0.02..=1000., 0.01) {
+                            changed = true;
+                            if axis == 1 {
+                                part.position[1] = bottom + size[1] * 0.5;
+                            }
+                        }
+                    }
+                    let [(_, side), _, (_, roof)] = crate::production::tunnel_boxes(*size);
+                    ui.label(format!("{}   {:.3} × {:.3} {}", language.text("Clear opening"),
+                        size[0] - 2. * side[0], size[1] - roof[1], language.text("m")));
+                } else if *equipment == Equipment::ReinforcedTable {
                     for (axis, label) in [(1, "Height (m)"), (2, "Width (m)"), (0, "Length (m)")] {
                         changed |= parameter(ui, language.text(label), &mut size[axis], 0.02..=1000.0, 0.01);
                     }
@@ -277,6 +290,8 @@ pub(super) fn properties(
                     changed |= dimensions(ui, size, 0.02..=1000.0);
                 }
                 let installation = match equipment {
+                    Equipment::GuardTunnel => Some("X spans the tunnel, Y is its outer height, Z follows the conveyor."),
+                    Equipment::LightArray => Some("Staff detection only monitors the opening. It does not stop the robot."),
                     Equipment::RfidReader => Some("Aim the antenna along local +X at the path of tagged loads."),
                     Equipment::VisionSensor => Some("Aim local +X at the inspection zone with a clear line of sight."),
                     Equipment::Encoder => Some("Place the encoder beside a belt or driven roller conveyor."),

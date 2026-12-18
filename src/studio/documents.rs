@@ -72,7 +72,7 @@ impl Config {
             testbed_selection: Default::default(),
             clipboard: None,
             camera: viewport::Camera::default(),
-            show_zones: true,
+            layers: viewport::Layers::default(),
             process: process_ui::View::default(),
             object_drag: None,
             dirty: false,
