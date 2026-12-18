@@ -40,17 +40,28 @@ pub(crate) fn installed_worker() -> Option<std::path::PathBuf> {
             return Some(adjacent);
         }
     }
-    #[cfg(target_os = "linux")]
-    {
-        let data = env::var_os("XDG_DATA_HOME")
+    let absolute = |key: &str| {
+        env::var_os(key)
             .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))?;
-        let worker = data.join("factory-sim/modules/dwsim").join(ASSEMBLY);
-        return (worker.is_absolute() && worker.is_file()).then_some(worker);
+            .filter(|p| p.is_absolute())
+    };
+    #[cfg(target_os = "linux")]
+    let base = absolute("XDG_DATA_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".local/share")))?;
+    #[cfg(target_os = "windows")]
+    let base = absolute("LOCALAPPDATA")?;
+    #[cfg(target_os = "macos")]
+    let base = absolute("HOME")?.join("Library/Application Support");
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    {
+        let worker = base.join("factory-sim/modules/dwsim").join(ASSEMBLY);
+        worker.is_file().then_some(worker)
     }
-    #[cfg(not(target_os = "linux"))]
-    None
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = absolute;
+        None
+    }
 }
 
 const TANK: &str = "tank";

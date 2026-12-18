@@ -1,0 +1,571 @@
+{
+  "Builds": {
+    "FactorySim": "factory-sim 0.6.1",
+    "Nautilus": "nautilus dev"
+  },
+  "VerifiedBundleFiles": 229,
+  "AutomaticWorkerSelection": true,
+  "Cases": {
+    "LegacyCommissioning": {
+      "ScanPeriodMs": 100,
+      "PlannedDurationSeconds": 11,
+      "LagToleranceMs": 250,
+      "InjectedDelayMs": 900,
+      "Builds": {
+        "FactorySim": "factory-sim 0.6.1",
+        "DwsimAssemblySha256": "1912af7d2896390f90deccd68667d03c8b744d9c672c09feee36d011afc81c74",
+        "Nautilus": "nautilus dev"
+      },
+      "Nominal": {
+        "Reads": 109,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 600,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 536.425988,
+        "EnableToEffectMs": 938.041559,
+        "CutoffToEffectMs": 1001.762003,
+        "MaxWorkerReplyMs": 43.509668,
+        "MaxLatenessMs": 43.97324000000003,
+        "MaxEngineStepMs": 38.959599999999995,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      },
+      "Delayed": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 720,
+        "CutoffTemperatureC": 20.1,
+        "MaxSampleAgeMs": 1397.701387,
+        "EnableToEffectMs": 1033.476061,
+        "CutoffToEffectMs": 1116.692859,
+        "MaxWorkerReplyMs": 958.943105,
+        "MaxLatenessMs": 959.4031640000003,
+        "MaxEngineStepMs": 75.1763,
+        "ReadsOfPreviousSampleDuringDelay": 9,
+        "OverrunCount": 2,
+        "Overruns": [
+          {
+            "sample_tick": 600,
+            "late_ms": 959.403164,
+            "from_ms": 5250.0,
+            "to_ms": 5959.403164
+          },
+          {
+            "sample_tick": 660,
+            "late_ms": 463.018073,
+            "from_ms": 5750.0,
+            "to_ms": 5963.018073
+          }
+        ],
+        "AffectedTimingChecks": [
+          "temperature threshold and cutoff"
+        ]
+      },
+      "SynchronizedPace": {
+        "normal": {
+          "WallTimeMs": 2770.616407,
+          "AfterInitializationMs": 220.071036,
+          "InjectedTimePerStepMs": 0,
+          "ScansVerified": 15
+        },
+        "slow": {
+          "WallTimeMs": 6479.21669,
+          "AfterInitializationMs": 4056.313807,
+          "InjectedTimePerStepMs": 250,
+          "ScansVerified": 15
+        },
+        "CutoffTick": 600,
+        "FirstTimerOutputTick": 180,
+        "TracesByteIdentical": true,
+        "ScanLogsByteIdentical": true
+      }
+    },
+    "StudioAssembled": {
+      "ScanPeriodMs": 100,
+      "PlannedDurationSeconds": 11,
+      "LagToleranceMs": 250,
+      "InjectedDelayMs": 900,
+      "Builds": {
+        "FactorySim": "factory-sim 0.6.1",
+        "DwsimAssemblySha256": "1912af7d2896390f90deccd68667d03c8b744d9c672c09feee36d011afc81c74",
+        "Nautilus": "nautilus dev"
+      },
+      "Nominal": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 600,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 540.660415,
+        "EnableToEffectMs": 933.871054,
+        "CutoffToEffectMs": 899.861333,
+        "MaxWorkerReplyMs": 42.66447,
+        "MaxLatenessMs": 43.06903699999998,
+        "MaxEngineStepMs": 41.0422,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      },
+      "Delayed": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 600,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 1304.337942,
+        "EnableToEffectMs": 939.538416,
+        "CutoffToEffectMs": 1026.453226,
+        "MaxWorkerReplyMs": 914.77909,
+        "MaxLatenessMs": 915.3846890000004,
+        "MaxEngineStepMs": 40.5907,
+        "ReadsOfPreviousSampleDuringDelay": 9,
+        "OverrunCount": 2,
+        "Overruns": [
+          {
+            "sample_tick": 600,
+            "late_ms": 915.384689,
+            "from_ms": 5250.0,
+            "to_ms": 5915.384689
+          },
+          {
+            "sample_tick": 660,
+            "late_ms": 430.912549,
+            "from_ms": 5750.0,
+            "to_ms": 5930.912549
+          }
+        ],
+        "AffectedTimingChecks": [
+          "temperature threshold and cutoff"
+        ]
+      },
+      "SynchronizedPace": {
+        "normal": {
+          "WallTimeMs": 2719.834626,
+          "AfterInitializationMs": 167.841563,
+          "InjectedTimePerStepMs": 0,
+          "ScansVerified": 15
+        },
+        "slow": {
+          "WallTimeMs": 6780.705749,
+          "AfterInitializationMs": 4058.019433,
+          "InjectedTimePerStepMs": 250,
+          "ScansVerified": 15
+        },
+        "CutoffTick": 600,
+        "FirstTimerOutputTick": 180,
+        "TracesByteIdentical": true,
+        "ScanLogsByteIdentical": true
+      }
+    },
+    "StudioQuarterStep": {
+      "ScanPeriodMs": 100,
+      "PlannedDurationSeconds": 11,
+      "LagToleranceMs": 250,
+      "InjectedDelayMs": 900,
+      "Builds": {
+        "FactorySim": "factory-sim 0.6.1",
+        "DwsimAssemblySha256": "1912af7d2896390f90deccd68667d03c8b744d9c672c09feee36d011afc81c74",
+        "Nautilus": "nautilus dev"
+      },
+      "Nominal": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 570,
+        "CutoffTemperatureC": 20.08,
+        "MaxSampleAgeMs": 262.153228,
+        "EnableToEffectMs": 424.34794,
+        "CutoffToEffectMs": 491.116805,
+        "MaxWorkerReplyMs": 76.8735,
+        "MaxLatenessMs": 77.47089,
+        "MaxEngineStepMs": 61.060700000000004,
+        "ReadsOfPreviousSampleDuringDelay": 0,
+        "OverrunCount": 0,
+        "Overruns": [],
+        "AffectedTimingChecks": []
+      },
+      "Delayed": {
+        "Reads": 108,
+        "FinalFactoryTick": 1320,
+        "CutoffSampleTick": 660,
+        "CutoffTemperatureC": 20.1,
+        "MaxSampleAgeMs": 1108.8325,
+        "EnableToEffectMs": 421.204867,
+        "CutoffToEffectMs": 303.949716,
+        "MaxWorkerReplyMs": 914.360129,
+        "MaxLatenessMs": 914.9460300000001,
+        "MaxEngineStepMs": 71.58019999999999,
+        "ReadsOfPreviousSampleDuringDelay": 9,
+        "OverrunCount": 3,
+        "Overruns": [
+          {
+            "sample_tick": 570,
+            "late_ms": 914.94603,
+            "from_ms": 5000.0,
+            "to_ms": 5664.94603
+          },
+          {
+            "sample_tick": 600,
+            "late_ms": 679.965589,
+            "from_ms": 5250.0,
+            "to_ms": 5679.965589
+          },
+          {
+            "sample_tick": 630,
+            "late_ms": 437.903126,
+            "from_ms": 5500.0,
+            "to_ms": 5687.903126
+          }
+        ],
+        "AffectedTimingChecks": [
+          "temperature threshold and cutoff"
+        ]
+      },
+      "SynchronizedPace": {
+        "normal": {
+          "WallTimeMs": 2970.841157,
+          "AfterInitializationMs": 390.888004,
+          "InjectedTimePerStepMs": 0,
+          "ScansVerified": 15
+        },
+        "slow": {
+          "WallTimeMs": 10434.34995,
+          "AfterInitializationMs": 7805.611565,
+          "InjectedTimePerStepMs": 250,
+          "ScansVerified": 15
+        },
+        "CutoffTick": 600,
+        "FirstTimerOutputTick": 180,
+        "TracesByteIdentical": true,
+        "ScanLogsByteIdentical": true
+      }
+    }
+  },
+  "MixedMigration": {
+    "WaterApparatus": 6,
+    "OtherApparatus": 6,
+    "PreservedConnections": 9,
+    "PreservedPlcBindings": 20,
+    "SampledBoundaries": 4,
+    "NativePneumaticTraceUnchanged": true,
+    "WaterTagsMatchIsolatedDwsim": true,
+    "ReopenIdempotent": true
+  },
+  "LegacyWaterDiagnostic": {
+    "ExplicitRunRefusalVerified": true,
+    "ExplicitMigrateRefusalVerified": true,
+    "NativeFallbackTraceUnchanged": true,
+    "MigratedDwsimCircuits": 2,
+    "ReopenedTraceByteIdentical": true,
+    "PreservedCustomPumpHeadM": 6.5,
+    "SampledBoundaries": 4,
+    "CombinedTagsMatchSeparateDwsimRuns": true,
+    "PreservedPlcBindings": 24,
+    "MixedProjectMatchesIndependentSolvers": true,
+    "MixedProjectStepMsVerified": [
+      250,
+      500
+    ],
+    "MixedProjectBoundariesPerRun": 4,
+    "MixedReopenedTraceByteIdentical": true
+  },
+  "LegacyMediaMigration": {
+    "glycol": {
+      "StepMsVerified": [
+        250,
+        500
+      ],
+      "SavedTraceByteIdentical": true,
+      "PreservedBindings": 7,
+      "DefaultedApparatus": [
+        "buffer",
+        "circulator",
+        "cooler",
+        "exchanger",
+        "heater",
+        "water"
+      ]
+    },
+    "steam": {
+      "StepMsVerified": [
+        250,
+        500
+      ],
+      "SavedTraceByteIdentical": true,
+      "PreservedBindings": 10,
+      "DefaultedApparatus": [
+        "exchanger",
+        "pump",
+        "water"
+      ]
+    },
+    "mixed": {
+      "NativeCoolantOutsideDwsimRange": true,
+      "BothCircuitsMatchSeparateRuns": true,
+      "PreservedBindings": 17
+    }
+  },
+  "LegacyNetworkMigration": {
+    "TreatmentAndFilling": {
+      "StepMsVerified": [
+        250,
+        500
+      ],
+      "SavedTraceByteIdentical": true,
+      "PreservedBindings": 22
+    },
+    "Recirculation": {
+      "StepMsVerified": [
+        250,
+        500
+      ],
+      "SavedTraceByteIdentical": true,
+      "PreservedBindings": 9
+    },
+    "Mixed": {
+      "SeparateSolversMatch": true,
+      "PreservedBindings": 31
+    }
+  },
+  "FullWaterCircuit": {
+    "AutonomousTraceBitwiseIdentical": true,
+    "FactoryTagsMatchSinglePrecision": true,
+    "FillHeatDrainSteps": 16,
+    "EmptyInterlockSteps": 2,
+    "MixerInterlockVerified": true,
+    "MaxMassResidualKg": 0.0,
+    "MassToleranceKg": 1e-09,
+    "MaxEnergyResidualKJ": 0.011278493838744907,
+    "EnergyToleranceKJ": 0.1
+  },
+  "ModbusClient": {
+    "FactorySimRole": "modbus_client",
+    "LoopbackUnitId": 7,
+    "PollMs": 100,
+    "InitialRegisterTemperatureC": 20.0,
+    "HeatingPowerW": 1500.0,
+    "CutoffRegisterTemperatureC": 20.0859375,
+    "DisconnectResetVerified": true,
+    "FirstResetTick": 967,
+    "FinalModelTick": 1320,
+    "LagToleranceMs": 250,
+    "LagWarnings": 0
+  },
+  "PlcReadyGate": {
+    "HeldReadyReads": 16,
+    "ValidLevelAndTemperatureReadsWhileHeld": 16,
+    "WorkerInitializedBeforeReady": true,
+    "ReadyToFirstHeaterWriteMs": 1066.947663,
+    "ReadyToFirstMixerWriteMs": 1067.415087,
+    "NormalTankAcceptance": {
+      "Reads": 109,
+      "FinalFactoryTick": 1320,
+      "CutoffSampleTick": 780,
+      "CutoffTemperatureC": 20.08,
+      "MaxSampleAgeMs": 527.614142,
+      "EnableToEffectMs": 872.716098,
+      "CutoffToEffectMs": 911.151774,
+      "MaxWorkerReplyMs": 57.419231,
+      "MaxLatenessMs": 57.907645,
+      "MaxEngineStepMs": 46.6252,
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "OverrunCount": 0,
+      "Overruns": [],
+      "AffectedTimingChecks": []
+    }
+  },
+  "ModbusCommandTiming": {
+    "ModelStepMs": 500,
+    "FactorySimPollMs": 100,
+    "ObserverPollMs": 100,
+    "WorkerInitializationRoundTripMs": 1978.750028,
+    "ProcessLaunchToFirstDwsimStepMs": 2574.196024,
+    "Commands": [
+      {
+        "HeatingPercent": 75,
+        "PowerW": 1500,
+        "EffectTick": 180,
+        "CommandRegisterAckMs": 0.2056,
+        "UntilFactorySimReadMs": 16.618402,
+        "UntilDwsimRequestAfterReadMs": 920.210417,
+        "DwsimRoundTripMs": 23.857264,
+        "DwsimEngineMs": 23.6141,
+        "UntilMeasurementWriteAfterDwsimMs": 57.054942,
+        "UntilPeerObservationAfterWriteMs": 91.587977,
+        "EndToEndMs": 1109.329002
+      },
+      {
+        "HeatingPercent": 0,
+        "PowerW": 0,
+        "EffectTick": 300,
+        "CommandRegisterAckMs": 1.211745,
+        "UntilFactorySimReadMs": 77.975609,
+        "UntilDwsimRequestAfterReadMs": 518.970209,
+        "DwsimRoundTripMs": 4.262486,
+        "DwsimEngineMs": 4.023,
+        "UntilMeasurementWriteAfterDwsimMs": 76.030441,
+        "UntilPeerObservationAfterWriteMs": 31.045414,
+        "EndToEndMs": 708.284159
+      },
+      {
+        "HeatingPercent": 50,
+        "PowerW": 1000,
+        "EffectTick": 420,
+        "CommandRegisterAckMs": 1.243307,
+        "UntilFactorySimReadMs": 19.675055,
+        "UntilDwsimRequestAfterReadMs": 818.86051,
+        "DwsimRoundTripMs": 17.318954,
+        "DwsimEngineMs": 16.6791,
+        "UntilMeasurementWriteAfterDwsimMs": 62.589823,
+        "UntilPeerObservationAfterWriteMs": 93.130796,
+        "EndToEndMs": 1011.575138
+      },
+      {
+        "HeatingPercent": 0,
+        "PowerW": 0,
+        "EffectTick": 600,
+        "CommandRegisterAckMs": 1.17032,
+        "UntilFactorySimReadMs": 98.151797,
+        "UntilDwsimRequestAfterReadMs": 918.14424,
+        "DwsimRoundTripMs": 20.476196,
+        "DwsimEngineMs": 19.805,
+        "UntilMeasurementWriteAfterDwsimMs": 59.833151,
+        "UntilPeerObservationAfterWriteMs": 17.991039,
+        "EndToEndMs": 1114.596423
+      }
+    ]
+  },
+  "RealTimeLagLogging": {
+    "ToleranceMs": 250,
+    "InjectedDelayMs": 900,
+    "NominalWarnings": 0,
+    "RecoveredLag": {
+      "StartMs": 5241.4,
+      "EndMs": 5941.3,
+      "PeakMs": 928.8,
+      "StartTick": 598,
+      "EndTick": 711,
+      "EndReason": "recovered"
+    },
+    "LagAtRunEnd": {
+      "StartMs": 741.4,
+      "EndMs": 1001.6,
+      "PeakMs": 518.3,
+      "StartTick": 58,
+      "EndTick": 58,
+      "EndReason": "run ended"
+    },
+    "NautilusReadsDuringDelay": 9,
+    "AffectedTimingChecks": [
+      "temperature threshold and cutoff"
+    ]
+  },
+  "CoupledThermalControl": {
+    "DwsimStepMs": 250,
+    "Embedded": {
+      "LogsByteIdentical": true,
+      "normal": {
+        "WallTimeMs": 6380.5266820018005,
+        "ScansVerified": 40,
+        "TemperatureSwitchDelayTicks": 60,
+        "SteamOffTick": 450,
+        "CoolingOnTick": 480,
+        "SteamRestartTick": 1050,
+        "TemperatureDropC": 0.7740690464355566,
+        "ExclusiveHeatingAndCooling": true,
+        "CombinedEnergyResidualKJ": 1.8474111129762605e-13,
+        "CondensateMassResidualKg": 0
+      },
+      "slow": {
+        "WallTimeMs": 16759.674424996774,
+        "ScansVerified": 40,
+        "TemperatureSwitchDelayTicks": 60,
+        "SteamOffTick": 450,
+        "CoolingOnTick": 480,
+        "SteamRestartTick": 1050,
+        "TemperatureDropC": 0.7740690464355566,
+        "ExclusiveHeatingAndCooling": true,
+        "CombinedEnergyResidualKJ": 1.8474111129762605e-13,
+        "CondensateMassResidualKg": 0
+      }
+    },
+    "Independent": {
+      "ReadbacksVerified": 108,
+      "WorstReadAgeMs": 256.651798,
+      "TemperatureSwitchDelayMs": 536.650238,
+      "SteamCutoffToEffectMs": 177.687335,
+      "CoolerEnableToEffectMs": 283.369654,
+      "WorstWorkerLatenessMs": 59.261222,
+      "OverrunCount": 0,
+      "AffectedTimingChecks": [],
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "SteamOffTick": 450,
+      "CoolingOnTick": 480,
+      "SteamRestartTick": 1050,
+      "TemperatureDropC": 0.7740690464355566,
+      "ExclusiveHeatingAndCooling": true,
+      "CombinedEnergyResidualKJ": 1.8829382497642655e-13,
+      "CondensateMassResidualKg": 0
+    },
+    "InjectedDelayTick": 450,
+    "IndependentWithDelay": {
+      "ReadbacksVerified": 109,
+      "WorstReadAgeMs": 1055.825803,
+      "TemperatureSwitchDelayMs": 535.523947,
+      "SteamCutoffToEffectMs": 1096.436366,
+      "CoolerEnableToEffectMs": 97.439813,
+      "WorstWorkerLatenessMs": 937.499017,
+      "OverrunCount": 3,
+      "AffectedTimingChecks": [
+        "steam temperature cutoff",
+        "cooler enable"
+      ],
+      "ReadsOfPreviousSampleDuringDelay": 9,
+      "SteamOffTick": 450,
+      "CoolingOnTick": 540,
+      "SteamRestartTick": 1050,
+      "TemperatureDropC": 0.6667189829496465,
+      "ExclusiveHeatingAndCooling": true,
+      "CombinedEnergyResidualKJ": 2.1316282072803006e-13,
+      "CondensateMassResidualKg": 0
+    }
+  },
+  "RuntimePause": {
+    "LegacyCommissioning": {
+      "StoppedAtTick": 93,
+      "ResumedAtTick": 93,
+      "PauseWallMs": 1257.689362999372,
+      "WorkerRepliesDuringPause": 0,
+      "WorkerStepsCompared": 15,
+      "IntegrationStepTicks": 60,
+      "HeaterCommandOnTick": 180,
+      "HeaterCommandOffTick": 600,
+      "FinalSnapshotMatches": true,
+      "WorkerRequestsAndPhysicalRepliesBitIdentical": true
+    },
+    "StudioAssembled": {
+      "StoppedAtTick": 95,
+      "ResumedAtTick": 95,
+      "PauseWallMs": 1265.1464480004506,
+      "WorkerRepliesDuringPause": 0,
+      "WorkerStepsCompared": 15,
+      "IntegrationStepTicks": 60,
+      "HeaterCommandOnTick": 180,
+      "HeaterCommandOffTick": 600,
+      "FinalSnapshotMatches": true,
+      "WorkerRequestsAndPhysicalRepliesBitIdentical": true
+    },
+    "StudioQuarterStep": {
+      "StoppedAtTick": 92,
+      "ResumedAtTick": 92,
+      "PauseWallMs": 1253.8955199997872,
+      "WorkerRepliesDuringPause": 0,
+      "WorkerStepsCompared": 30,
+      "IntegrationStepTicks": 30,
+      "HeaterCommandOnTick": 180,
+      "HeaterCommandOffTick": 600,
+      "FinalSnapshotMatches": true,
+      "WorkerRequestsAndPhysicalRepliesBitIdentical": true
+    }
+  }
+}

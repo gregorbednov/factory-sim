@@ -1,0 +1,199 @@
+"""Create and inspect an internal, framework-dependent DWSIM module from a pinned checkout."""
+import argparse
+import base64
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+NAME = "DWSIM.WaterTankReference"
+TARGETS = {
+    "win-x64": ("CoolProp.dll", "libSkiaSharp.dll"),
+    "osx-x64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
+    "osx-arm64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
+    "linux-x64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
+}
+REVIEW = {
+    "AutomaticGraphLayout": "No license in the 1.1.12 package. Confirm provenance and terms.",
+    "CapeOpen": "Confirm coverage of this specific managed assembly, including editors.",
+    "Interop.CAPEOPEN110": "Confirm the unmodified interop assembly against CO-LaN's distribution.",
+    "Microsoft.Research.Oslo": "No grant to redistribute this DLL found in the pinned source.",
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(path, algorithm="sha256"):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, algorithm)
+
+
+def verify_native(path, rid):
+    with path.open("rb") as f:
+        header = f.read(4096)
+    if rid == "win-x64":
+        offset = struct.unpack_from("<I", header, 60)[0]
+        valid = header[:2] == b"MZ" and header[offset:offset+6] == b"PE\0\0\x64\x86"
+    elif rid == "linux-x64":
+        valid = header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\x3e\x00"
+    else:
+        cpu = 0x0100000C if rid == "osx-arm64" else 0x01000007
+        if header[:4] == bytes.fromhex("cafebabe"):
+            count = struct.unpack_from(">I", header, 4)[0]
+            valid = count <= 32 and any(
+                struct.unpack_from(">I", header, 8 + 20*i)[0] == cpu for i in range(count)
+            )
+        else:
+            valid = header[:4] == bytes.fromhex("cffaedfe") and struct.unpack_from("<I", header, 4)[0] == cpu
+    require(valid, f"Wrong native architecture for {rid}: {path.name}")
+
+
+def nuget_notice(key, spec, cache, dest, pub, assets):
+    name, version = key.split("/")
+    path = cache / name.lower() / version.lower()
+    archive, = path.glob("*.nupkg")
+    actual = base64.b64encode(digest(archive, "sha512").digest()).decode()
+    # NuGet records the package content hash separately from the signed ZIP file hash.
+    content = json.loads((path / ".nupkg.metadata").read_text(encoding="utf-8-sig"))["contentHash"]
+    require(spec["sha512"] == "sha512-" + content, f"NuGet content mismatch for {key}")
+    require(actual == (path / spec["hashPath"]).read_text().strip(), f"NuGet archive mismatch for {key}")
+    with zipfile.ZipFile(archive) as package:
+        for asset, relative in assets:
+            require(package.read(asset) == (pub / relative).read_bytes(),
+                    f"Published asset differs from {key}: {asset}")
+    root = ET.parse(next(path.glob("*.nuspec")))
+    license_node = root.find(".//{*}license")
+    terms = root.findtext(".//{*}licenseUrl")
+    files = [p for p in path.iterdir() if p.is_file() and
+             p.name.lower().startswith(("license", "notice", "thirdparty", "dotnet_library_license"))]
+    if license_node is not None:
+        terms = license_node.text
+        if license_node.get("type") == "file":
+            files.append(path / terms)
+    group = "Microsoft.Extensions" if name.startswith("Microsoft.Extensions.") else name
+    if name.startswith("Avalonia."):
+        group = "Avalonia"
+    extra = HERE / "notices" / (group + ".txt")
+    if extra.is_file():
+        files.append(extra)
+    target = dest / name
+    target.mkdir()
+    for src in set(files):
+        require(src.resolve().is_relative_to(path.resolve()) or src == extra, f"Unexpected path {src}")
+        shutil.copyfile(src, target / src.name)
+    return {"declared": terms, "copyright": root.findtext(".//{*}copyright"),
+            "notices": sorted(p.name for p in target.iterdir()), "archiveSHA512": actual, "nugetContentHash": content}
+
+
+def assemble(pub, source, repo, cache, rid, folder):
+    revision = (HERE / "REVISION").read_text().strip()
+    dep = json.loads((pub / f"{NAME}.deps.json").read_text())
+    target = dep["runtimeTarget"]["name"]
+    require(target.split("/")[-1] == rid, f"Expected {rid}, got {target}")
+    runtime = json.loads((pub / f"{NAME}.runtimeconfig.json").read_text())["runtimeOptions"]
+    require(runtime["tfm"] == "net10.0" and runtime["framework"]["name"] == "Microsoft.NETCore.App",
+            "Unexpected .NET runtime")
+    dest = folder / "licenses"
+    dest.mkdir(parents=True)
+    shutil.copyfile(source / "LICENSE", dest / "DWSIM-GPL-3.0.txt")
+    shutil.copyfile(source / "lib" / "README.md", dest / "assembly-provenance.md")
+    for notice in ("CO-LaN.txt", "CoolProp.txt", "SOURCES"):
+        shutil.copyfile(HERE / "notices" / notice, dest / notice)
+    components = {}
+    expected = {NAME + ".deps.json", NAME + ".runtimeconfig.json", TARGETS[rid][0]}
+    issues = {}
+    for key, block in sorted(dep["targets"][target].items()):
+        name = key.split("/")[0]
+        spec = dep["libraries"][key]
+        record = {"type": spec["type"], "files": []}
+        assets = []
+        for group in ("native", "runtime", "resources"):
+            for asset, info in block.get(group, {}).items():
+                relative = info.get("localPath") or str(Path(info.get("locale", "")) / Path(asset).name)
+                relative = relative.replace(chr(92), "/")
+                require(relative not in expected, f"Duplicate asset {relative}")
+                expected.add(relative)
+                assets.append((asset, relative))
+                record["files"].append(relative)
+        if spec["type"] == "package":
+            record.update(nuget_notice(key, spec, cache, dest, pub, assets))
+            if not record["notices"]:
+                issues[name] = "License text missing"
+        elif spec["type"] == "project":
+            record["declared"] = "DWSIM repository GPL v3 (check embedded third-party sources)"
+        else:
+            require(name in REVIEW, f"Unreviewed binary reference: {key}")
+        if name in REVIEW:
+            issues[name] = REVIEW[name]
+        components[key] = record
+    actual = {p.relative_to(pub).as_posix() for p in pub.rglob("*") if p.is_file() and p.suffix != ".pdb"}
+    require(actual == expected, f"Unexpected or missing files: {sorted(actual ^ expected)}")
+    for file in TARGETS[rid]:
+        verify_native(pub / file, rid)
+    cp = TARGETS[rid][0]
+    original = source / "engine/DWSIM.Thermodynamics.CoolPropInterface/native" / rid / cp
+    require(digest(pub / cp).digest() == digest(original).digest(), "CoolProp differs from pinned tree")
+    components["CoolProp"] = {"type": "native", "files": [cp], "declared": "MIT upstream",
+                              "source": "DanWBR/CoolProp binary shipped in the pinned DWSIM tree"}
+    for filename in sorted(actual):
+        (folder / filename).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pub / filename, folder / filename)
+    report = {"rid": rid, "revision": revision, "runtime": runtime, "distribution": "internal-test",
+              "requiresReview": issues, "components": components}
+    (folder / "components.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    (folder / "INTERNAL-ONLY.txt").write_text(
+        "Internal validation only. Not cleared for redistribution. See components.json and licenses/.\n")
+    shutil.copyfile(HERE / "REVISION", folder / "REVISION")
+    shutil.copyfile(HERE.parents[1] / "docs/dwsim-module.md", folder / "README.md")
+    patch = subprocess.check_output(["git", "-C", repo, "format-patch", "-1", "--stdout", revision])
+    (folder / "worker.patch").write_bytes(patch)
+    checks = [digest(p).hexdigest() + "  " + p.relative_to(folder).as_posix() + "\n"
+              for p in sorted(folder.rglob("*")) if p.is_file()]
+    (folder / "SHA256SUMS").write_text("".join(checks), newline="\n")
+
+
+def verify_archive(archive, rid):
+    with zipfile.ZipFile(archive) as data:
+        members = data.namelist()
+        lines = data.read("dwsim/SHA256SUMS").decode().splitlines()
+        checks = dict(line.split("  ", 1)[::-1] for line in lines)
+        expected = {"dwsim/" + k for k in checks} | {"dwsim/SHA256SUMS"}
+        require(set(members) == expected and len(members) == len(expected), "Unexpected archive contents")
+        for path, sha in checks.items():
+            require(not Path(path).is_absolute() and ".." not in Path(path).parts, "Unsafe archive path")
+            require(hashlib.sha256(data.read("dwsim/" + path)).hexdigest() == sha, f"Corrupt {path}")
+        require(json.loads(data.read("dwsim/components.json"))["rid"] == rid, "Incorrect archive target")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("rid", choices=TARGETS)
+    for arg in ("published", "source", "repo", "cache", "output"):
+        ap.add_argument(arg, type=Path)
+    args = ap.parse_args()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    require(not args.output.exists(), "Output already exists")
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
+        folder = Path(tmp) / "dwsim"
+        assemble(args.published, args.source, args.repo, args.cache, args.rid, folder)
+        archive = Path(tmp) / "module.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as output:
+            for file in sorted(folder.rglob("*")):
+                if file.is_file():
+                    output.write(file, file.relative_to(tmp))
+        verify_archive(archive, args.rid)
+        archive.rename(args.output)
+    print(digest(args.output).hexdigest(), args.output)
+
+
+if __name__ == "__main__":
+    main()

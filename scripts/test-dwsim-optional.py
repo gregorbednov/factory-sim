@@ -1,7 +1,9 @@
-"""Release check for the base application and, optionally, an installed Linux module."""
+"""Release check for the base application and, optionally, an installed native module."""
 import argparse
 import json
 import os
+import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,13 +16,13 @@ ASSEMBLY = "DWSIM.WaterTankReference.dll"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--module", type=Path, help="unpacked Linux x86-64 module directory")
+    parser.add_argument("--module", type=Path, help="unpacked module directory for this OS and CPU")
     args = parser.parse_args()
     binary = args.binary.resolve()
     assert not binary.with_name(ASSEMBLY).exists(), "test the base binary without an adjacent worker"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        env = dict(os.environ, XDG_DATA_HOME=directory, HOME=directory)
+        env = dict(os.environ, XDG_DATA_HOME=directory, LOCALAPPDATA=directory, HOME=directory)
         env.pop("FACTORY_SIM_DWSIM_WORKER", None)
         offline = dict(env, PATH=directory)
 
@@ -60,9 +62,9 @@ def main():
         assert tank.read_bytes() == original
         print("Base application passed without dotnet or DWSIM")
         if args.module:
-            install = root / "factory-sim/modules/dwsim"
-            install.parent.mkdir(parents=True)
-            install.symlink_to(args.module.resolve(), target_is_directory=True)
+            base = root / "Library/Application Support" if sys.platform == "darwin" else root
+            install = base / "factory-sim/modules/dwsim"
+            shutil.copytree(args.module, install)
             assert native == run(tank)
             run(saved, error=b".NET runtime")
             result = run(saved, settings=env)
