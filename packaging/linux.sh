@@ -9,6 +9,7 @@ app="$work/FactorySim.AppDir"
 mkdir -p "$app/usr/bin"
 install -m 755 "$binary" "$app/usr/bin/factory-sim"
 mkdir -p "$app/usr/share/factory-sim"
+install -m 644 LICENSE NOTICE THIRD_PARTY_LICENSES.txt "$app/usr/share/factory-sim/"
 mkdir -p "$app/usr/share/factory-sim/industrial"
 # The upstream license for the KR 6 R900 sixx meshes is unresolved.
 for asset in equipment/industrial/*; do

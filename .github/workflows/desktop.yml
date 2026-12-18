@@ -58,6 +58,7 @@ jobs:
             exit 1
           fi
           cargo +stable build --release --locked --bin factory-sim --target "$TARGET" --features desktop-package
+          RUSTUP_TOOLCHAIN=stable python packaging/factory-licenses.py --target "$TARGET"
           echo "APP_VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist
       - name: Verify standalone simulation without DWSIM or dotnet
@@ -87,6 +88,8 @@ jobs:
           $installer = Get-Item "dist/Factory-Sim-$env:APP_VERSION-Windows-x64.exe"
           $install = Start-Process $installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$folder`"" -PassThru -Wait
           if ($install.ExitCode -ne 0) { exit $install.ExitCode }
+          python packaging/factory-licenses.py --target "$env:TARGET" --installed "$folder"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/audit-robot-license-materials.py --verify-shipped docs/benchmarks/robot-license-materials.json --installed-root "$folder"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $test = Start-Process "$folder/factory-sim.exe" -ArgumentList 'examples' -Wait -PassThru

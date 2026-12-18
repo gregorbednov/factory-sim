@@ -39,7 +39,9 @@ jobs:
       - name: Build site
         env:
           RUSTUP_TOOLCHAIN: stable
-        run: scripts/build-web.sh target/pages
+        run: |
+          scripts/build-web.sh target/pages
+          python3 packaging/factory-licenses.py --target wasm32-unknown-unknown --installed target/pages
       - name: Save public installer links for the offline API fallback
         env:
           GH_TOKEN: ${{ github.token }}

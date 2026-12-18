@@ -116,6 +116,8 @@ def main():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
         (staged / "licenses").mkdir()
+        for name in ("LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"):
+            shutil.copy2(ROOT / name, staged / "licenses" / name)
         shutil.copy2(args.dwsim_license, staged / "licenses/DWSIM.txt")
         manifest = {
             "FormatVersion": 1, "Platform": f"Linux-{platform.machine()}", "Builds": builds,

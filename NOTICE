@@ -1,0 +1,18 @@
+Factory Sim
+Copyright 2026 Factory Sim contributors
+
+The original Factory Sim software is licensed under the Apache License,
+Version 2.0 (SPDX-License-Identifier: Apache-2.0). See LICENSE.
+This covers the desktop and web editors, CLI, MCP interface, built-in
+simulation code and Factory Sim's own integration code and build scripts.
+Where present, the factory-core and factory-controller libraries are
+also licensed under Apache-2.0. Factory Design is outside this grant.
+
+Third-party code, fonts, models, datasets and other separately licensed
+materials keep their respective terms. See THIRD_PARTY_LICENSES.txt,
+the notices supplied with equipment and the accompanying license files
+for optional components. This notice does not change those terms.
+
+The optional modified DWSIM calculation module is distributed separately
+under the GNU General Public License, version 3. Its code, license notices,
+source distribution and third-party dependencies are outside this grant.

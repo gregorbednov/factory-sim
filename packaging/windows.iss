@@ -14,6 +14,9 @@ DisableProgramGroupPage=yes
 ChangesAssociations=yes
 
 [Files]
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BinaryPath}"; DestDir: "{app}"; Flags: ignoreversion
 
 Source: "..\equipment\industrial\*"; DestDir: "{app}\industrial"; Excludes: "kuka-kr6r900sixx-1.0.0.equipment.factory"; Flags: recursesubdirs

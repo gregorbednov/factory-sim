@@ -10,6 +10,7 @@ app="$work/image/Factory Sim.app"
 mkdir -p "$app/Contents/MacOS"
 install -m 755 "$binary" "$app/Contents/MacOS/factory-sim"
 mkdir -p "$app/Contents/Resources"
+cp LICENSE NOTICE THIRD_PARTY_LICENSES.txt "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/industrial"
 # The upstream license for the KR 6 R900 sixx meshes is unresolved.
 for asset in equipment/industrial/*; do
@@ -49,4 +50,7 @@ hdiutil create -volname 'Factory Sim' -srcfolder "$work/image" -format UDZO "$ou
 hdiutil verify "$output"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$output"
 trap 'hdiutil detach "$work/mounted"; rm -rf -- "$work"' EXIT
+for file in LICENSE NOTICE THIRD_PARTY_LICENSES.txt; do
+    cmp "$file" "$work/mounted/Factory Sim.app/Contents/Resources/$file"
+done
 "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim" examples > /dev/null

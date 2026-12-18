@@ -2,6 +2,7 @@
 name = "factory-sim"
 version = "0.6.1"
 edition = "2024"
+license = "Apache-2.0"
 description = "Industrial process simulator"
 
 [lib]
