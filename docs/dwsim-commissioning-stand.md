@@ -7,10 +7,11 @@
 
 ## Stage the Linux stand
 
-Publish the DWSIM worker from the DWSIM repository root.
+Use the [headless module](dwsim-module.md) for release checks. Publishing the unrestricted upstream solution would reintroduce the desktop and COM dependencies. From the Factory Sim repository root run
 
 ```sh
-dotnet publish tools/DWSIM.WaterTankReference -c Release -p:UseAppHost=false -p:RollForward=Major -o /tmp/dwsim-worker
+packaging/dwsim/build-targets.sh ../dwsim11 /tmp/dwsim-packages linux-x64
+python3 -m zipfile -e /tmp/dwsim-packages/factory-sim-dwsim-linux-x64.zip /tmp/dwsim-worker
 ```
 
 From the FactorySim repository root, build the headless stand with Nautilus and the MCP live controls used by the playback check. Stage the native executable, its matching Nautilus adapter, standalone Nautilus and the published worker.
@@ -21,8 +22,8 @@ python3 packaging/stage-dwsim-stand.py \
   --factory-sim target/debug/factory-sim \
   --nautilus-adapter target/debug/libfactory_nautilus.so \
   --naut "$(command -v naut)" \
-  --worker-directory /tmp/dwsim-worker \
-  --dwsim-license /path/to/dwsim/LICENSE \
+  --worker-directory /tmp/dwsim-worker/dwsim \
+  --dwsim-license /tmp/dwsim-worker/dwsim/licenses/DWSIM-GPL-3.0.txt \
   --output /tmp/factorysim-dwsim-stand
 ```
 

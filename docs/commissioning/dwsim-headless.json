@@ -1,0 +1,197 @@
+{
+  "DWSIM": "357a33da035b678686d6deaeca0a2933a5dbcb73",
+  "profile": "factory-headless-v1",
+  "archives": {
+    "win-x64": {
+      "sha256": "db394fb8cfe9d54a3277cacf48f3e2752396b5fafdf76f6180f79df693e86a21",
+      "bytes": 19043508,
+      "components": 49,
+      "managedAssemblies": 57,
+      "requiresReview": {},
+      "previousBytes": 55046362
+    },
+    "osx-x64": {
+      "sha256": "ea59e34c634239235b8442e7d09bf65a286f933deff5c3cf8d0dfce11652946a",
+      "bytes": 22199504,
+      "components": 49,
+      "managedAssemblies": 57,
+      "requiresReview": {},
+      "previousBytes": 58168595
+    },
+    "osx-arm64": {
+      "sha256": "21daf573fc93b6fd611855cc4836813310b1d492015d18ed7223fa614f2b8736",
+      "bytes": 22047077,
+      "components": 49,
+      "managedAssemblies": 57,
+      "requiresReview": {},
+      "previousBytes": 58016159
+    },
+    "linux-x64": {
+      "sha256": "d93d86c220c12d830bf74e8eaa76d8a29765a72922d13d8a4da548789519e993",
+      "bytes": 20265939,
+      "components": 49,
+      "managedAssemblies": 57,
+      "requiresReview": {},
+      "previousBytes": 56235018
+    }
+  },
+  "factorySimSHA256": "f8c851b7c57b555c088e0e813aef3a10a98f3906ff02aecefb283b903aa504ab",
+  "nautilusSHA256": "0ce2007444663b41081042ec46912f0264d4b0daa6d8b3a3bbc7bde61e2dfbe6",
+  "adapterSHA256": "c8cc5e29cf776b61f464a1a637c0cb9743c835876191dda6a503c6715f6b393e",
+  "bitwiseComparison": {
+    "workers": [
+      "7c7096308b9faaddfeb01dd2e59b201efbaa13c467c7cdad5bcdd421e50c4af6",
+      "9ab8053effa77ba70990e9b488f2fcf17458adf25e1b0631f1bf0da98fac9589"
+    ],
+    "traces": {
+      "heated-tank": {
+        "ticks": 900,
+        "sha256": "1490547d0b8be068f0fe0d78c712b8cc73efcdbe0cc18ba29898def78a93238c",
+        "project": "cc297414d58ef290b135a064c5df34972e4aa269fd915d9b253c61c40596cddd"
+      },
+      "commissioning/dwsim-temperature-assembled": {
+        "ticks": 900,
+        "sha256": "de636312ab73d51a4fb423dd7669902bf7ec7e5b899ebad599c915d71433c72e",
+        "project": "d7ba499828f9c127e90516d56bc52f01c92ecce4dec17e1d101b137ff880a0ab"
+      },
+      "commissioning/dwsim-temperature-quarter-step": {
+        "ticks": 900,
+        "sha256": "8dd3b1c54a0a7a6fbe81f6135676c6b215f211fce3aafd535df7be790fab4546",
+        "project": "55681b5f4c4ed245adc4685cc6f6c5bed91e120bba6e99ae80025c5c575209a6"
+      },
+      "commissioning/dwsim-water-recirculation": {
+        "ticks": 900,
+        "sha256": "61acb64549a15234a273d30f3b9f28785a9a181fec719fbb57d4704a42464efd",
+        "project": "e6deef83892ba8dbe6bdad69fb23a0c9e0d310267151c52b02fb73e4987ea0fc"
+      },
+      "commissioning/dwsim-coolant-valves": {
+        "ticks": 1440,
+        "sha256": "b07ee0fd4c3865a1121d221cbb7784af25e108ce8225437793ad753bb63705b4",
+        "project": "66128a6b8a89d43cf1663a6628cd1e74ae20bf2d5e197dae5bab4e5d68b9573e"
+      },
+      "commissioning/dwsim-glycerol-cooling": {
+        "ticks": 1440,
+        "sha256": "a2279a7e1bca04e3ba305ee9d653332b7b6cbc8756622d164ac80025ee330035",
+        "project": "3b89c4035aadc587d983a21c96be443c4d76d8b3ad9b6b167d29479fd2e0a898"
+      },
+      "commissioning/dwsim-calcium-chloride-cooling": {
+        "ticks": 1440,
+        "sha256": "275382234f42fe8fa7fdec86fb307745ab698318e19d214f3da4fdcb22b1964f",
+        "project": "b61cbcb5e54e9ebdc338e3b6018f0ca029fd7d747e266949a10a57ace1eb57f1"
+      },
+      "commissioning/dwsim-coupled-glycol": {
+        "ticks": 900,
+        "sha256": "d4082f559f52d64962d306437847a5a9075055382a8aa7411a2195bdf6a59428",
+        "project": "8685a67db0c6a37e3580bfdd1b2732927d8f076a71797cc0ad2036ac4460a8c7"
+      },
+      "commissioning/dwsim-coupled-steam-quarter-step": {
+        "ticks": 900,
+        "sha256": "3e5ae978e6c7e4311d2e9412cf8938e008f8af206140e731a9bfc0f3e03b4dd4",
+        "project": "a22cda032d818d3e850a7e02d7114b530dc5a0bb85a200f1fcbb5855e1246c80"
+      }
+    },
+    "reference": "5e7f25d1e10acbc725e956a0d7ad157049208b27585c5016efd3031a96795ed4"
+  },
+  "water": {
+    "AutonomousTraceBitwiseIdentical": true,
+    "FactoryTagsMatchSinglePrecision": true,
+    "FillHeatDrainSteps": 16,
+    "EmptyInterlockSteps": 2,
+    "MixerInterlockVerified": true,
+    "MaxMassResidualKg": 0.0,
+    "MassToleranceKg": 1e-09,
+    "MaxEnergyResidualKJ": 0.011278493838744907,
+    "EnergyToleranceKJ": 0.1
+  },
+  "thermal": {
+    "DwsimStepMs": 250,
+    "Embedded": {
+      "LogsByteIdentical": true,
+      "normal": {
+        "WallTimeMs": 7143.217546003143,
+        "ScansVerified": 40,
+        "TemperatureSwitchDelayTicks": 60,
+        "SteamOffTick": 450,
+        "CoolingOnTick": 480,
+        "SteamRestartTick": 1050,
+        "TemperatureDropC": 0.7740690464355566,
+        "ExclusiveHeatingAndCooling": true,
+        "CombinedEnergyResidualKJ": 1.8474111129762605e-13,
+        "CondensateMassResidualKg": 0
+      },
+      "slow": {
+        "WallTimeMs": 16653.35541099921,
+        "ScansVerified": 40,
+        "TemperatureSwitchDelayTicks": 60,
+        "SteamOffTick": 450,
+        "CoolingOnTick": 480,
+        "SteamRestartTick": 1050,
+        "TemperatureDropC": 0.7740690464355566,
+        "ExclusiveHeatingAndCooling": true,
+        "CombinedEnergyResidualKJ": 1.8474111129762605e-13,
+        "CondensateMassResidualKg": 0
+      }
+    },
+    "Independent": {
+      "ReadbacksVerified": 108,
+      "WorstReadAgeMs": 334.628176,
+      "TemperatureSwitchDelayMs": 542.753122,
+      "SteamCutoffToEffectMs": 172.683742,
+      "CoolerEnableToEffectMs": 277.749598,
+      "WorstWorkerLatenessMs": 101.558825,
+      "OverrunCount": 0,
+      "AffectedTimingChecks": [],
+      "ReadsOfPreviousSampleDuringDelay": 0,
+      "SteamOffTick": 450,
+      "CoolingOnTick": 480,
+      "SteamRestartTick": 1050,
+      "TemperatureDropC": 0.7740690464355566,
+      "ExclusiveHeatingAndCooling": true,
+      "CombinedEnergyResidualKJ": 1.8829382497642655e-13,
+      "CondensateMassResidualKg": 0
+    },
+    "InjectedDelayTick": 450,
+    "IndependentWithDelay": {
+      "ReadbacksVerified": 108,
+      "WorstReadAgeMs": 1107.832359,
+      "TemperatureSwitchDelayMs": 532.418016,
+      "SteamCutoffToEffectMs": 1101.090197,
+      "CoolerEnableToEffectMs": 206.657891,
+      "WorstWorkerLatenessMs": 917.504503,
+      "OverrunCount": 3,
+      "AffectedTimingChecks": [
+        "steam temperature cutoff"
+      ],
+      "ReadsOfPreviousSampleDuringDelay": 9,
+      "SteamOffTick": 450,
+      "CoolingOnTick": 600,
+      "SteamRestartTick": 1050,
+      "TemperatureDropC": 0.5627622279523621,
+      "ExclusiveHeatingAndCooling": true,
+      "CombinedEnergyResidualKJ": 1.8474111129762605e-13,
+      "CondensateMassResidualKg": 0
+    }
+  },
+  "pause": {
+    "StoppedAtTick": 93,
+    "ResumedAtTick": 93,
+    "PauseWallMs": 1254.275367999071,
+    "WorkerRepliesDuringPause": 0,
+    "WorkerStepsCompared": 15,
+    "IntegrationStepTicks": 60,
+    "HeaterCommandOnTick": 180,
+    "HeaterCommandOffTick": 600,
+    "FinalSnapshotMatches": true,
+    "WorkerRequestsAndPhysicalRepliesBitIdentical": true
+  },
+  "windowsWineCircuit": {
+    "IdenticalRuns": 2,
+    "ControlBoundaries": 16,
+    "InletAt50PercentLitresPerSecond": 0.1385721,
+    "InletAt100PercentLitresPerSecond": 0.20189662,
+    "OutletAt40PercentLitresPerSecond": 0.059966754,
+    "OutletAt80PercentLitresPerSecond": 0.11669135
+  },
+  "nativeMacOSAndWindowsTested": false,
+  "fullStandRepeated": false
+}

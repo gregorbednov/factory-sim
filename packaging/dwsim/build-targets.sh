@@ -6,7 +6,6 @@ if [[ $# -lt 2 ]]; then
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
-revision=$(cat "$here/REVISION")
 repo=$(cd "$1" && pwd)
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
@@ -18,17 +17,19 @@ for rid in "$@"; do
     case "$rid" in win-x64|osx-x64|osx-arm64|linux-x64) ;; *) echo "Unsupported RID: $rid" >&2; exit 2;; esac
     test ! -e "$out/factory-sim-dwsim-$rid.zip" || { echo "Archive exists: $rid" >&2; exit 1; }
 done
-mkdir "$work/source" "$work/no-reaktoro"
-git -C "$repo" archive "$revision" | tar -x -C "$work/source"
+source_archive=factory-sim-dwsim-source.tar.gz
+test ! -e "$out/assembly-audit.json" || { echo "Audit report exists" >&2; exit 1; }
+test ! -e "$out/$source_archive" || { echo "Source archive exists" >&2; exit 1; }
+python3 "$here/worker_profile.py" "$repo" "$work/source"
 cd "$work/source"
+tar -czf "$work/$source_archive" .
 export NUGET_PACKAGES="${NUGET_PACKAGES:-${DOTNET_CLI_HOME:-$HOME}/.nuget/packages}"
 for rid in "$@"; do
-    # No equilibrium reactor is exposed by the module. Avoid the separate upstream
-    # Reaktoro native download. The packager rejects any unaccounted native file.
-    dotnet publish -m:3 --disable-build-servers tools/DWSIM.WaterTankReference \
+    dotnet publish -m:1 --disable-build-servers tools/DWSIM.WaterTankReference \
         -c Release -r "$rid" --no-self-contained -p:UseAppHost=false -p:RollForward=Major \
-        -p:ReaktoroNativeDir="$work/no-reaktoro/" -p:ReaktoroRid="$rid" -p:CoolPropRid="$rid" \
-        -o "$work/$rid"
-    python3 "$here/package.py" "$rid" "$work/$rid" "$work/source" "$repo" \
-        "$NUGET_PACKAGES" "$out/factory-sim-dwsim-$rid.zip"
+        -p:CoolPropRid="$rid" -o "$work/$rid"
+    python3 "$here/package.py" "$rid" "$work/$rid" "$work/source" \
+        "$NUGET_PACKAGES" "$work/factory-sim-dwsim-$rid.zip"
 done
+python3 "$here/audit-archives.py" "$work" "$@" >"$work/assembly-audit.json"
+mv "$work/assembly-audit.json" "$work/$source_archive" "$work"/factory-sim-dwsim-*.zip "$out/"

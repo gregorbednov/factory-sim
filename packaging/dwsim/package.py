@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -19,12 +18,14 @@ TARGETS = {
     "osx-arm64": ("libCoolProp.dylib", "libSkiaSharp.dylib", "libMono.Unix.dylib"),
     "linux-x64": ("libCoolProp.so", "libSkiaSharp.so", "libMono.Unix.so"),
 }
-REVIEW = {
-    "AutomaticGraphLayout": "No license in the 1.1.12 package. Confirm provenance and terms.",
-    "CapeOpen": "Confirm coverage of this specific managed assembly, including editors.",
-    "Interop.CAPEOPEN110": "Confirm the unmodified interop assembly against CO-LaN's distribution.",
-    "Microsoft.Research.Oslo": "No grant to redistribute this DLL found in the pinned source.",
-}
+EXCLUDED = {"automaticgraphlayout", "capeopen", "interop.capeopen110", "microsoft.research.oslo",
+            "epplus", "dwsim.thermodynamics.reaktoropropertypackage", "dwsim.ui.shared.avalonia"}
+
+
+def check_profile(name):
+    key = name.replace(chr(92), "/").split("/")[-1].casefold().removesuffix(".dll")
+    require(key not in EXCLUDED and key != "avalonia" and not key.startswith("avalonia."),
+            f"Excluded dependency in the worker: {name}")
 
 
 def require(condition, message):
@@ -80,8 +81,6 @@ def nuget_notice(key, spec, cache, dest, pub, assets):
         if license_node.get("type") == "file":
             files.append(path / terms)
     group = "Microsoft.Extensions" if name.startswith("Microsoft.Extensions.") else name
-    if name.startswith("Avalonia."):
-        group = "Avalonia"
     extra = HERE / "notices" / (group + ".txt")
     if extra.is_file():
         files.append(extra)
@@ -94,7 +93,7 @@ def nuget_notice(key, spec, cache, dest, pub, assets):
             "notices": sorted(p.name for p in target.iterdir()), "archiveSHA512": actual, "nugetContentHash": content}
 
 
-def assemble(pub, source, repo, cache, rid, folder):
+def assemble(pub, source, cache, rid, folder):
     revision = (HERE / "REVISION").read_text().strip()
     dep = json.loads((pub / f"{NAME}.deps.json").read_text())
     target = dep["runtimeTarget"]["name"]
@@ -105,14 +104,14 @@ def assemble(pub, source, repo, cache, rid, folder):
     dest = folder / "licenses"
     dest.mkdir(parents=True)
     shutil.copyfile(source / "LICENSE", dest / "DWSIM-GPL-3.0.txt")
-    shutil.copyfile(source / "lib" / "README.md", dest / "assembly-provenance.md")
-    for notice in ("CO-LaN.txt", "CoolProp.txt", "SOURCES"):
+    for notice in ("CoolProp.txt", "SOURCES"):
         shutil.copyfile(HERE / "notices" / notice, dest / notice)
     components = {}
     expected = {NAME + ".deps.json", NAME + ".runtimeconfig.json", TARGETS[rid][0]}
     issues = {}
     for key, block in sorted(dep["targets"][target].items()):
         name = key.split("/")[0]
+        check_profile(name)
         spec = dep["libraries"][key]
         record = {"type": spec["type"], "files": []}
         assets = []
@@ -131,9 +130,7 @@ def assemble(pub, source, repo, cache, rid, folder):
         elif spec["type"] == "project":
             record["declared"] = "DWSIM repository GPL v3 (check embedded third-party sources)"
         else:
-            require(name in REVIEW, f"Unreviewed binary reference: {key}")
-        if name in REVIEW:
-            issues[name] = REVIEW[name]
+            raise ValueError(f"Unreviewed binary reference: {key}")
         components[key] = record
     actual = {p.relative_to(pub).as_posix() for p in pub.rglob("*") if p.is_file() and p.suffix != ".pdb"}
     require(actual == expected, f"Unexpected or missing files: {sorted(actual ^ expected)}")
@@ -145,17 +142,19 @@ def assemble(pub, source, repo, cache, rid, folder):
     components["CoolProp"] = {"type": "native", "files": [cp], "declared": "MIT upstream",
                               "source": "DanWBR/CoolProp binary shipped in the pinned DWSIM tree"}
     for filename in sorted(actual):
+        check_profile(filename)
         (folder / filename).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(pub / filename, folder / filename)
-    report = {"rid": rid, "revision": revision, "runtime": runtime, "distribution": "internal-test",
+    require(not issues, f"Missing license texts: {issues}")
+    report = {"profile": "factory-headless-v1", "rid": rid, "revision": revision, "runtime": runtime, "distribution": "internal-test",
               "requiresReview": issues, "components": components}
     (folder / "components.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     (folder / "INTERNAL-ONLY.txt").write_text(
         "Internal validation only. Not cleared for redistribution. See components.json and licenses/.\n")
     shutil.copyfile(HERE / "REVISION", folder / "REVISION")
     shutil.copyfile(HERE.parents[1] / "docs/dwsim-module.md", folder / "README.md")
-    patch = subprocess.check_output(["git", "-C", repo, "format-patch", "-1", "--stdout", revision])
-    (folder / "worker.patch").write_bytes(patch)
+    for name in ("worker_profile.py", "FACTORY-SIM.txt"):
+        shutil.copyfile(source / name, folder / name)
     checks = [digest(p).hexdigest() + "  " + p.relative_to(folder).as_posix() + "\n"
               for p in sorted(folder.rglob("*")) if p.is_file()]
     (folder / "SHA256SUMS").write_text("".join(checks), newline="\n")
@@ -169,22 +168,32 @@ def verify_archive(archive, rid):
         expected = {"dwsim/" + k for k in checks} | {"dwsim/SHA256SUMS"}
         require(set(members) == expected and len(members) == len(expected), "Unexpected archive contents")
         for path, sha in checks.items():
+            check_profile(path)
             require(not Path(path).is_absolute() and ".." not in Path(path).parts, "Unsafe archive path")
             require(hashlib.sha256(data.read("dwsim/" + path)).hexdigest() == sha, f"Corrupt {path}")
-        require(json.loads(data.read("dwsim/components.json"))["rid"] == rid, "Incorrect archive target")
+        report = json.loads(data.read("dwsim/components.json"))
+        require(report["rid"] == rid, "Incorrect archive target")
+        require(report.get("profile") == "factory-headless-v1", "Incorrect worker profile")
+        require(not report["requiresReview"], "Unresolved dependency review")
+        for key, component in report["components"].items():
+            check_profile(key.split("/")[0])
+            require(component["type"] in ("project", "package", "native"), f"Unreviewed reference: {key}")
+            for filename in component["files"]:
+                check_profile(filename)
+                require(filename in checks, f"Unlisted component file: {filename}")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("rid", choices=TARGETS)
-    for arg in ("published", "source", "repo", "cache", "output"):
+    for arg in ("published", "source", "cache", "output"):
         ap.add_argument(arg, type=Path)
     args = ap.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     require(not args.output.exists(), "Output already exists")
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
         folder = Path(tmp) / "dwsim"
-        assemble(args.published, args.source, args.repo, args.cache, args.rid, folder)
+        assemble(args.published, args.source, args.cache, args.rid, folder)
         archive = Path(tmp) / "module.zip"
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as output:
             for file in sorted(folder.rglob("*")):

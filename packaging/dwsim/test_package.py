@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import zipfile
 
-from package import verify_archive, verify_native
+from package import check_profile, verify_archive, verify_native
 
 
 class PackageTests(unittest.TestCase):
@@ -37,8 +37,25 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_native(self.path, "win-x64")
 
+    def test_excluded_references_and_archives(self):
+        for name in ("AutomaticGraphLayout", "Microsoft.Research.Oslo", "CapeOpen",
+                     "Interop.CAPEOPEN110", "EPPlus", "Avalonia.Controls"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    check_profile("runtimes/win-x64/" + name.upper() + ".DLL")
+                report = {"rid": "win-x64", "profile": "factory-headless-v1", "requiresReview": {},
+                          "components": {name + "/1.0": {"type": "package", "files": []}}}
+                payload = json.dumps(report).encode()
+                with zipfile.ZipFile(self.path, "w") as archive:
+                    archive.writestr("dwsim/components.json", payload)
+                    archive.writestr("dwsim/SHA256SUMS",
+                                     hashlib.sha256(payload).hexdigest() + "  components.json\n")
+                with self.assertRaisesRegex(ValueError, "Excluded dependency"):
+                    verify_archive(self.path, "win-x64")
+
     def test_wrong_target_unlisted_and_changed_file(self):
-        payload = json.dumps({"rid": "win-x64"}).encode()
+        payload = json.dumps({"rid": "win-x64", "profile": "factory-headless-v1",
+                              "requiresReview": {}, "components": {}}).encode()
         for change in ("none", "tamper", "extra"):
             with zipfile.ZipFile(self.path, "w") as archive:
                 archive.writestr("dwsim/components.json", payload if change != "tamper" else b"changed")
