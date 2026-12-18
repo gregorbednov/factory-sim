@@ -9,7 +9,7 @@ jobs:
           - { os: ubuntu-24.04, library: libfactory_nautilus.so }
           - { os: ubuntu-24.04-arm, library: libfactory_nautilus.so }
           - { os: macos-15-intel, library: libfactory_nautilus.dylib }
-          - { os: macos-15, library: libfactory_nautilus.dylib }
+          - { os: macos-26, library: libfactory_nautilus.dylib }
           - { os: windows-2022, library: factory_nautilus.dll }
     runs-on: ${{ matrix.os }}
     defaults:

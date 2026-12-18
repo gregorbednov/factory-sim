@@ -28,7 +28,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             library: factory_nautilus.dll
           - platform: macOS-arm64
-            runner: macos-15
+            runner: macos-26
             target: aarch64-apple-darwin
             library: libfactory_nautilus.dylib
           - platform: macOS-x64
