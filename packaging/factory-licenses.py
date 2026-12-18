@@ -107,6 +107,11 @@ def render(archive):
         lines.append(f"Package {key} | {license_id}")
         if key == "nalgebra-0.30.1":
             lines.append("  Cargo.toml declares BSD-3-Clause. The bundled LICENSE and README specify Apache-2.0.")
+            # Preserve the shipped grant as well as the conditions named by the manifest.
+            terms = (ROOT / "equipment/licenses/BSD-3-Clause.txt").read_text(encoding="utf-8")
+            conditions = terms[terms.index("Redistribution and use in source and binary forms"):]
+            files["BSD-3-Clause (supplement for the manifest declaration)"] = (
+                "Copyright 2020 Sébastien Crozet\n\n" + conditions).encode()
         if license_id == "MPL-2.0":
             lines.append(f"  https://crates.io/api/v1/crates/{pin['name']}/{pin['version']}/download")
         for name, data in sorted(files.items()):
