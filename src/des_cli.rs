@@ -17,10 +17,30 @@ use crate::{
 
 #[derive(Subcommand)]
 pub enum DesCommands {
+    /// List editable planning inputs and units, or preview a distribution from JSON.
+    Planning {
+        scenario: PathBuf,
+        #[arg(long)]
+        preview: Option<PathBuf>,
+    },
     /// Validate a DES scenario.
     Validate { scenario: PathBuf },
     /// Print the product route graph, including material dependencies and eligible equipment.
     Route { scenario: PathBuf, product: String },
+    /// Show the unified routes, visual cards, hidden objects and legacy route IDs.
+    Routes { scenario: PathBuf },
+    /// List the dependencies affected by deleting a route object from the model.
+    RouteDeletePreview { scenario: PathBuf, step: String },
+    /// Preview conversion of a legacy .factory without changing it.
+    RouteMigrationPreview { source: PathBuf },
+    /// Convert a legacy .factory after preview; write a separate new document.
+    RouteMigrationApply {
+        source: PathBuf,
+        #[arg(long)]
+        source_sha256: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Apply a JSON array of graphical editor actions and write a new scenario draft.
     Edit {
         scenario: PathBuf,
@@ -39,6 +59,24 @@ pub enum DesCommands {
     /// Run a scenario and write its passport, summary and event log.
     Run {
         scenario: PathBuf,
+        /// JSON array of PLC configurations for the DES model.
+        #[arg(long)]
+        plc: Option<PathBuf>,
+        /// Advance a physical scene in the same run. Use physical.<tag> in PLC bindings.
+        #[arg(long, requires = "plc")]
+        physical: Option<PathBuf>,
+        /// Limit the workers that execute independent PLC replications.
+        #[arg(long, requires = "plc")]
+        workers: Option<std::num::NonZeroUsize>,
+        /// Set the process-wide CPU budget for the embedded Go runtime.
+        #[arg(long, requires = "plc")]
+        go_max_procs: Option<std::num::NonZeroU32>,
+        /// Start the remaining PLC replications in descending seed order after the base seed.
+        #[arg(long, requires = "plc")]
+        reverse_replications: bool,
+        /// Print completed PLC replications to stderr.
+        #[arg(long, requires = "plc")]
+        progress: bool,
         /// New directory for run artifacts.
         #[arg(long)]
         output: PathBuf,
@@ -93,6 +131,16 @@ pub enum DesCommands {
 
 pub fn execute(command: DesCommands) -> Result<()> {
     match command {
+        DesCommands::Planning { scenario, preview } => {
+            let editor = des::Editor::parse(&plan(&scenario)?)?;
+            let request = preview
+                .map(|path| -> Result<_> { Ok(serde_json::from_str(&read(&path)?)?) })
+                .transpose()?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&des::planning::inspect(&editor.scenario, request)?)?
+            );
+        }
         DesCommands::Validate { scenario } => {
             let scenario = Scenario::parse(&plan(&scenario)?)?;
             println!(
@@ -109,18 +157,67 @@ pub fn execute(command: DesCommands) -> Result<()> {
                 serde_json::to_string_pretty(&editor.graph(&product)?)?
             );
         }
+        DesCommands::Routes { scenario } => {
+            let editor = des::Editor::parse(&plan(&scenario)?)?;
+            println!("{}", serde_json::to_string_pretty(&editor.routes()?)?);
+        }
+        DesCommands::RouteDeletePreview { scenario, step } => {
+            let editor = des::Editor::parse(&plan(&scenario)?)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&editor.route_delete_impact(&step)?)?
+            );
+        }
+        DesCommands::RouteMigrationPreview { source } => {
+            let preview = des::technology::route_migration::preview_route_migration_file(&source)?;
+            println!("{}", serde_json::to_string_pretty(&preview)?);
+        }
+        DesCommands::RouteMigrationApply {
+            source,
+            source_sha256,
+            output,
+        } => {
+            des::technology::route_migration::apply_route_migration_file(
+                &source,
+                &output,
+                &source_sha256,
+            )?;
+        }
         DesCommands::Edit {
             scenario,
             actions,
             output,
         } => {
-            let mut editor = des::Editor::parse(&plan(&scenario)?)?;
+            let bytes =
+                fs::read(&scenario).with_context(|| format!("read {}", scenario.display()))?;
+            let mut archive = factory::Reader::new(&bytes)?;
             let actions: Vec<des::Edit> =
                 serde_json::from_str(&read(&actions)?).context("parse editor actions")?;
+            let create =
+                !archive.has_plan() && actions.first().is_some_and(des::Edit::starts_diagram);
+            let mut editor = if create {
+                des::Editor::parse(&des::Editor::empty_technology("New model"))?
+            } else {
+                des::Editor::parse(&serde_json::to_string(&archive.plan()?)?)?
+            };
+            let project = actions
+                .iter()
+                .any(des::Edit::uses_stand)
+                .then(|| Project::from_factory(&bytes))
+                .transpose()?;
+            let products = archive.project_product_ids()?;
             for action in actions {
-                editor.apply(action)?;
+                editor.apply_with_catalog(action, project.as_ref(), |id| products.contains(id))?;
             }
-            write_plan(&output, &scenario, serde_json::from_str(&editor.json()?)?)?;
+            let plan = serde_json::to_value(&editor.scenario)?;
+            let updated = if create {
+                let mut document = archive.content()?;
+                document["production_model"] = plan;
+                factory::encode(Kind::Project, document)?
+            } else {
+                archive.replace_plan(&plan)?
+            };
+            write_new_bytes(&output, &updated)?;
         }
         DesCommands::EditStand {
             scene,
@@ -138,17 +235,45 @@ pub fn execute(command: DesCommands) -> Result<()> {
             scene.validate()?;
             write_document(&output, Kind::Project, &scene)?;
         }
-        DesCommands::Run { scenario, output } => {
+        DesCommands::Run { scenario, output, plc, physical, workers, go_max_procs, reverse_replications, progress } => {
             let scenario = Scenario::parse(&plan(&scenario)?)?;
-            let report = des::run(&scenario)?;
+            let configs = plc.as_ref().map(|path| -> Result<Vec<crate::softplc::Config>> {
+                serde_json::from_slice(&fs::read(path)?).with_context(|| format!("read DES controllers from {}", path.display()))
+            }).transpose()?;
+            let report = match &configs {
+                Some(configs) => {
+                    let plant = physical.as_deref().map(Project::load).transpose()?;
+                    let workers = workers
+                        .or_else(|| std::thread::available_parallelism().ok())
+                        .unwrap_or(std::num::NonZeroUsize::MIN);
+                    crate::softplc::configure_batch_workers(
+                        configs, workers.get().min(scenario.trials as usize), go_max_procs,
+                    )?;
+                    des::run_with_plc(&scenario, configs, plant, workers, reverse_replications, |count| {
+                        if progress && (count == scenario.trials || (count != 0 && count.is_multiple_of(10))) {
+                            eprintln!("{count}/{}", scenario.trials);
+                        }
+                        Ok(())
+                    })?
+                }
+                None => des::run(&scenario)?,
+            };
             let files = report.files()?;
             fs::create_dir(&output).with_context(|| format!("create {}", output.display()))?;
             write_new(&output.join("passport.json"), &files.passport)?;
             write_new(&output.join("summary.json"), &files.summary)?;
             write_new(&output.join("events.csv"), &files.events)?;
+            if let Some(physical) = &report.physical {
+                write_new(&output.join("physical.json"), &serde_json::to_string_pretty(physical)?)?;
+            }
             println!(
                 "{}: {} good, {} scrap",
                 report.run_id, report.summary.good, report.summary.scrap
+            );
+            let failed = report.controller_error_trials();
+            anyhow::ensure!(
+                failed == 0,
+                "embedded controller errors in {failed} DES replications; see passport.json"
             );
         }
         DesCommands::ExportAssignment {
@@ -235,13 +360,14 @@ pub fn observe(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
 ) -> Result<()> {
     let scene = factory::read(project, Kind::Project)?;
     let script = script
         .map(|p| factory::read(p, Kind::Commands))
         .transpose()?;
-    let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let observations = experiment::observe(&scene, script.as_deref(), ticks, seeds, execution)?;
     write_document(output, Kind::Observations, &observations)?;
     let (completed, unfinished) = observations.counts(None);
     println!(
@@ -256,6 +382,7 @@ pub fn trace_transfers(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
     events: Option<&Path>,
 ) -> Result<()> {
@@ -263,7 +390,7 @@ pub fn trace_transfers(
     let script = script
         .map(|p| factory::read(p, Kind::Commands))
         .transpose()?;
-    let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, |_| {})?;
+    let report = experiment::trace_transfers(&scene, script.as_deref(), ticks, seeds, execution)?;
     anyhow::ensure!(
         events != Some(output),
         "transfer report and event log need different output paths"
@@ -291,6 +418,7 @@ pub fn replay_assignment(
     script: Option<&Path>,
     ticks: u64,
     seeds: &[u64],
+    execution: experiment::Execution,
     output: &Path,
 ) -> Result<()> {
     let assignment = exchange::Assignment::parse(&factory::read(assignment, Kind::Assignment)?)?;
@@ -299,7 +427,7 @@ pub fn replay_assignment(
         .map(|p| factory::read(p, Kind::Commands))
         .transpose()?;
     let result =
-        experiment::replay_assignment(assignment, &scene, script.as_deref(), ticks, seeds, |_| {})?;
+        experiment::replay_assignment(assignment, &scene, script.as_deref(), ticks, seeds, execution)?;
     write_document(output, Kind::Feedback, &result)?;
     for (index, run) in result.replications.iter().enumerate() {
         println!(
@@ -346,6 +474,62 @@ fn read(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stand_start_creates_a_reopenable_plan_without_changing_the_scene() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("cell.factory");
+        let actions = dir.path().join("actions.json");
+        let bytes = include_bytes!("../examples/production-cell.factory");
+        fs::write(&source, bytes)?;
+        let original = factory::Reader::new(bytes)?.content()?;
+        for (name, command, expected) in [
+            (
+                "all",
+                r#"[{"kind":"add_all_from_stand"}]"#,
+                vec!["source", "cnc", "good_exit", "reject_exit"],
+            ),
+            (
+                "some",
+                r#"[{"kind":"add_from_stand","equipment":["source","cnc","good_exit"]}]"#,
+                vec!["source", "cnc", "good_exit"],
+            ),
+            (
+                "empty",
+                r#"[{"kind":"technology","edit":{"kind":"start"}}]"#,
+                vec![],
+            ),
+        ] {
+            let output = dir.path().join(format!("{name}.factory"));
+            fs::write(&actions, command)?;
+            execute(DesCommands::Edit {
+                scenario: source.clone(),
+                actions: actions.clone(),
+                output: output.clone(),
+            })?;
+            let bytes = fs::read(output)?;
+            let mut saved = factory::Reader::new(&bytes)?.content()?;
+            let model = saved
+                .as_object_mut()
+                .unwrap()
+                .remove("production_model")
+                .unwrap();
+            assert_eq!(saved, original);
+            let reopened = Project::from_factory(&bytes)?;
+            let graph = reopened.production_model.unwrap().technology.unwrap();
+            assert_eq!(serde_json::to_value(&graph)?, model["technology"]);
+            assert_eq!(
+                graph
+                    .nodes
+                    .iter()
+                    .map(|n| n.stand_id().unwrap())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+        assert_eq!(fs::read(source)?, bytes);
+        Ok(())
+    }
 
     #[test]
     fn editing_a_plan_preserves_the_stand_coordinates() -> Result<()> {

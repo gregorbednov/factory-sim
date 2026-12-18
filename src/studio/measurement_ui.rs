@@ -44,7 +44,7 @@ impl Measurements {
         self.rows = self
             .review
             .as_ref()
-            .map(|r| r.machines.iter().map(|m| (m.suggested, false)).collect())
+            .map(|r| r.machines.iter().map(|m| (m.suggested, m.setup)).collect())
             .unwrap_or_default();
         self.snapshot = draft.into();
     }
@@ -89,7 +89,12 @@ impl Measurements {
         }
         self.sync(draft);
         let Some(source) = &self.source else {
-            ui.label(language.text("Run an experiment on the testbed or open saved observations from the ribbon."));
+            ui.label(
+                egui::RichText::new(language.text(
+                    "Open a .factory observation file or record operation durations on the testbed.",
+                ))
+                .color(super::editor_ui::MUTE),
+            );
             return false;
         };
         let Some(review) = &self.review else {
@@ -141,7 +146,7 @@ impl Measurements {
         }
         let mut choices = Vec::new();
         for (m, (index, sample)) in review.machines.iter().zip(&mut self.rows) {
-            ui.push_id(&m.physical, |ui| {
+            ui.push_id((&m.physical, m.setup), |ui| {
                 ui.separator();
                 ui.strong(&m.name);
                 ui.label(format!(
@@ -156,14 +161,19 @@ impl Measurements {
                     "Среднее {:.2} мс · диапазон {:.2} – {:.2} мс",
                     mean_ms, min_ms, max_ms
                 ));
-                egui::ComboBox::from_label("Станок и операция в плане")
-                    .selected_text(index.map_or("Не переносить", |i| {
+                ui.label(language.text("Machine and operation in the plan"));
+                egui::ComboBox::from_id_salt("measurement-operation")
+                    .width(ui.available_width().min(640.))
+                    .truncate()
+                    .selected_text(index.map_or(language.text("Skip machine"), |i| {
                         review.targets[i].label.as_str()
                     }))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(index, None, "Не переносить");
+                        ui.selectable_value(index, None, language.text("Skip machine"));
                         for (i, t) in review.targets.iter().enumerate() {
-                            ui.selectable_value(index, Some(i), &t.label);
+                            if t.operation.is_empty() == m.setup {
+                                ui.selectable_value(index, Some(i), &t.label);
+                            }
                         }
                     });
                 if let Some(i) = index {
@@ -242,7 +252,7 @@ impl Measurements {
                     if new_line.is_some() {
                         "Создать вариант с замерами"
                     } else {
-                        "Принять нормативы обработки"
+                        "Принять нормативы"
                     },
                     choices.len()
                 )),
@@ -254,7 +264,7 @@ impl Measurements {
             {
                 Ok(json) => {
                     *draft = json;
-                    self.message = format!("Перенесено операций · {}", choices.len());
+                    self.message = format!("Перенесено нормативов · {}", choices.len());
                     return true;
                 }
                 Err(e) => self.message = e.to_string(),

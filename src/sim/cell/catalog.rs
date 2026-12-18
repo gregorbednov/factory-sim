@@ -445,7 +445,7 @@ impl Simulation {
             let shape = self.world.shape(parcel.collider);
             machine.blocked = pallet.as_deref() != machine.pallet.as_deref()
                 || !self.free(&target, shape, Some(&job.parcel));
-            if !machine.blocked && job.transfer.advance(self.world.as_mut(), parcel.body) {
+            if !machine.blocked && job.transfer.advance(self.world.as_mut(), parcel, &mut self.traffic) {
                 let job = machine.job.take().unwrap();
                 self.release(&job.parcel);
                 machine.layers[job.slot] = Some(job.parcel);
@@ -536,8 +536,18 @@ impl Simulation {
         if let Some(job) = &mut crane.job {
             let occupied =
                 job.step == 6 && !self.crane_destination_free(frame, job.destination, &job.cargo);
+            let mut next = crane.at;
+            let reached = advance_carriage(&mut next, job.waypoints[job.step]);
             crane.blocked = occupied;
-            if !occupied && advance_carriage(&mut crane.at, job.waypoints[job.step]) {
+            if job.step >= 3 {
+                let parcel = &self.parcels[&job.cargo];
+                let target = location(frame, [next.x, next.y + parcel.size[1] * 0.5 + 0.008, next.z]);
+                crane.blocked |= !self.traffic.permits(self.world.as_ref(), parcel, &target);
+            }
+            if !crane.blocked {
+                crane.at = next;
+            }
+            if !crane.blocked && reached {
                 match job.step {
                     2 => {
                         let present =

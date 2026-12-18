@@ -1054,6 +1054,9 @@ pub(super) fn tag_input(ui: &mut Ui, tag: &Tag, value: &mut Value) {
         Value::Int(value) => {
             ui.add(egui::DragValue::new(value));
         }
+        Value::Extended(value) => {
+            ui.label(value.to_string());
+        }
     }
 }
 

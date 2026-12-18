@@ -1,3 +1,7 @@
+use crate::des::planning::{
+    Draws,
+    Field::{Duration, Scrap, Transfer},
+};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BinaryHeap},
@@ -11,6 +15,7 @@ use super::{Compiled, PortRef, System, Target};
 use crate::des::{
     Dispatch, OutputMode, Scenario,
     engine::{Event, PlannedOutput, Remaining, Summary},
+    plc,
     technology::{CapacityMode, FULL, Kind, ScrapMode, Technology, item_scrap, roll_scrap},
 };
 
@@ -124,6 +129,7 @@ impl Demand {
 }
 
 struct Simulation<'a, 'p> {
+    draws: Draws,
     schedule: Option<&'p crate::des::portfolio::Schedule>,
     demand: Option<Demand>,
     supplies: crate::des::technology::supplies::Supplies,
@@ -159,12 +165,33 @@ pub(crate) fn run(
     run_prepared(system, graph, scenario, &system.compile(graph)?, || Ok(()))
 }
 
+pub(in crate::des::technology) fn run_controlled(
+    system: &System,
+    graph: &Technology,
+    scenario: &Scenario,
+    control: &mut plc::Control,
+) -> Result<(Summary, Vec<Event>)> {
+    let maps = system.compile(graph)?;
+    simulate(system, graph, scenario, &maps, || Ok(()), Some(control))
+}
+
 pub(crate) fn run_prepared<'a>(
     system: &'a System,
     graph: &'a Technology,
     scenario: &Scenario,
     maps: &[Compiled<'a>],
+    checkpoint: impl FnMut() -> Result<()>,
+) -> Result<(Summary, Vec<Event>)> {
+    simulate(system, graph, scenario, maps, checkpoint, None)
+}
+
+fn simulate<'a>(
+    system: &'a System,
+    graph: &'a Technology,
+    scenario: &Scenario,
+    maps: &[Compiled<'a>],
     mut checkpoint: impl FnMut() -> Result<()>,
+    mut control: Option<&mut plc::Control>,
 ) -> Result<(Summary, Vec<Event>)> {
     let demand = scenario
         .output_plan
@@ -222,7 +249,15 @@ pub(crate) fn run_prepared<'a>(
     let current_plan = scenario.portfolio.as_ref();
     let history_enabled = current_plan.is_some_and(|plan| {
         !history.is_empty() && history.iter().all(|h| {
-            h.schedule.as_ref().is_none_or(|old| plan.orders.starts_with(&old.orders))
+            h.schedule.as_ref().is_none_or(|old| old.orders.len() <= plan.orders.len()
+                && old.orders.iter().zip(&plan.orders).all(|(previous,current)| {
+                    // Keep the historical release policy when the same relative
+                    // commitment resolves to a different date after a calendar edit.
+                    if previous.deadline_work.is_none() { return previous == current; }
+                    let mut adjusted=previous.clone();
+                    adjusted.deadline_ms=current.deadline_ms;
+                    &adjusted==current
+                }))
         })
     });
     if history_enabled {
@@ -312,6 +347,7 @@ pub(crate) fn run_prepared<'a>(
             .map_or(Dispatch::Queue, |e| e.dispatch),
         dispatched: BTreeMap::new(),
         observed_samples:graph.observations.iter().flat_map(|(n,ops)|ops.iter().map(move |(op,b)|((n.as_str(),op.as_str()),b))).map(|(k,b)|Ok((k,b.values()?.into_iter().flatten().map(|v|v.round() as u64).collect()))).collect::<Result<_>>()?,
+        draws: Draws::for_line(graph, scenario.seed),
         measurement_rng:ChaCha8Rng::seed_from_u64(scenario.seed ^ 0x82b12196),
         machine_recipes: system
             .assignments
@@ -336,7 +372,13 @@ pub(crate) fn run_prepared<'a>(
         quality: ChaCha8Rng::seed_from_u64(scenario.seed ^ 0x256c_32ac_97ed_587d),
     };
     let mut processed = 0u32;
-    while !sim.queue.is_empty() || sim.supplies.waiting() || sim.shop.as_ref().and_then(|s|s.next).is_some() {
+    loop {
+        let scan_at = control.as_ref().and_then(|plc| plc.next_tick(sim.now));
+        if scan_at.is_none() && sim.queue.is_empty() && !sim.supplies.waiting()
+            && sim.shop.as_ref().and_then(|shop| shop.next).is_none()
+        {
+            break;
+        }
         checkpoint()?;
         let time = sim
             .queue
@@ -345,6 +387,7 @@ pub(crate) fn run_prepared<'a>(
             .into_iter()
             .chain(sim.supplies.next_time())
             .chain(sim.shop.as_ref().and_then(|s|s.next))
+            .chain(scan_at)
             .min()
             .context("missing supply event")?;
         if scenario.horizon_ms.is_some_and(|horizon| time > horizon) {
@@ -356,6 +399,9 @@ pub(crate) fn run_prepared<'a>(
             time <= crate::des::MAX_TIME,
             "technology time exceeds supported range"
         );
+        if let Some(plc) = &mut control {
+            plc.advance_physics(time)?;
+        }
         sim.now = time;
         if history_enabled {sim.schedule=scenario.plan_history.iter().find(|r|time<r.until_ms).map_or(scenario.portfolio.as_ref(),|r|r.schedule.as_ref());}
         if let Some(shop)=&mut sim.shop {
@@ -376,13 +422,29 @@ pub(crate) fn run_prepared<'a>(
         for a in sim.supplies.allocate() {
             sim.issue(a.batch, a.link, a.quantity, a.complete)?;
         }
-        sim.settle(&mut checkpoint)?;
+        if scan_at == Some(time) && let Some(plc) = &mut control {
+            sim.settle(&mut checkpoint, false, None)?;
+            let mut pending = vec![false; graph.nodes.len()];
+            for (batch, item) in sim.batches.iter().enumerate() {
+                for (task, operation) in item.tasks.iter().enumerate() {
+                    if sim.material_ready(batch, task) && let Some(slot) = plc.slot(&operation.equipment) {
+                        pending[slot] = true;
+                    }
+                }
+            }
+            plc.scan(time, pending.into_iter())?;
+        }
+        sim.settle(&mut checkpoint, true, control.as_deref())?;
         if let Some(shop)=&mut sim.shop {shop.allocate(&mut sim.events)?;}
         if let Some(demand) = &mut sim.demand
             && scenario.horizon_ms.is_none_or(|end| time < end)
         {
             demand.schedule(time, &mut sim.queue);
         }
+    }
+    if let Some(plc) = &mut control {
+        sim.now = scenario.horizon_ms.unwrap_or(sim.now);
+        plc.advance_physics(sim.now)?;
     }
     for (equipment, (_, _, since)) in &sim.completed {
         sim.summary
@@ -466,6 +528,43 @@ impl Simulation<'_, '_> {
         }
     }
 
+    fn dispatch_paths(
+        &self,
+        map: &Compiled<'_>,
+        shipments: Option<&[Shipment]>,
+        allowed: impl Fn(usize, &[String]) -> bool,
+        score: impl Fn(&super::MaterialLink, &[String]) -> (usize, u128),
+    ) -> Result<Vec<Vec<String>>> {
+        // Prefer a complete feasible alternative. If service is unavoidable,
+        // retain normal dispatch and wait on the affected operation only.
+        if map.variants.iter().any(|paths| paths.len() > 1) {
+            let stopped = self.availability.scheduled_stops(self.graph, self.now)?;
+            if !stopped.is_empty()
+                && let Some(paths) = map.try_plan_allowed(
+                    |i, path| {
+                        if !allowed(i, path) {
+                            return false;
+                        }
+                        let prefix = shipments.map_or(0, |items| {
+                            if items[i].arrived {
+                                path.len()
+                            } else {
+                                items[i].committed
+                            }
+                        });
+                        path.iter()
+                            .skip(prefix)
+                            .all(|id| !stopped.contains(id.as_str()))
+                    },
+                    &score,
+                )?
+            {
+                return Ok(paths);
+            }
+        }
+        map.plan_allowed(allowed, score)
+    }
+
     fn release(&mut self, map: usize, index: u32) -> Result<()> {
         ensure!(
             self.batches.len() < super::MAX_ROUTE_RELEASES,
@@ -522,7 +621,9 @@ impl Simulation<'_, '_> {
                 }
                 None
             });
-        let paths = self.maps[map].plan_allowed(
+        let paths = self.dispatch_paths(
+            &self.maps[map],
+            None,
             |i, path| {
                 let Some(id) = exact_machine else { return true };
                 let link = &route.links[i];
@@ -717,6 +818,9 @@ impl Simulation<'_, '_> {
             .or_default()
             .completions += 1;
         let (_, probability) = self.machine_recipes[&(equipment.as_str(), operation.as_str())];
+        let probability = self
+            .draws
+            .probability(Scrap, &equipment, &operation, probability);
         let rejected_cycle = recipe.scrap_mode == ScrapMode::PerCycle
             && roll_scrap(
                 local_quality.as_mut().unwrap_or(&mut self.quality),
@@ -842,7 +946,9 @@ impl Simulation<'_, '_> {
             return Ok(());
         }
         let deadline = self.deadline(b.map);
-        let paths = map.plan_allowed(
+        let paths = self.dispatch_paths(
+            map,
+            Some(&b.shipments),
             |i, path| {
                 let s = &b.shipments[i];
                 if s.arrived {
@@ -942,7 +1048,12 @@ impl Simulation<'_, '_> {
         Ok(())
     }
 
-    fn settle(&mut self, checkpoint: &mut impl FnMut() -> Result<()>) -> Result<()> {
+    fn settle(
+        &mut self,
+        checkpoint: &mut impl FnMut() -> Result<()>,
+        start: bool,
+        control: Option<&plc::Control>,
+    ) -> Result<()> {
         loop {
             let mut changed = self.cancel_shortages()?;
             let order = self.batch_order();
@@ -974,9 +1085,11 @@ impl Simulation<'_, '_> {
                 self.summary.nodes.entry(id).or_default().blocked_ms += self.now - time;
                 changed = true;
             }
-            for &batch in &order {
-                for task in 0..self.batches[batch].tasks.len() {
-                    changed |= self.start(batch, task)?;
+            if start {
+                for &batch in &order {
+                    for task in 0..self.batches[batch].tasks.len() {
+                        changed |= self.start(batch, task, control)?;
+                    }
                 }
             }
             if !changed {
@@ -1075,7 +1188,17 @@ impl Simulation<'_, '_> {
         Ok(changed)
     }
 
-    fn start(&mut self, batch: usize, task: usize) -> Result<bool> {
+    fn material_ready(&self, batch: usize, task: usize) -> bool {
+        let item = &self.batches[batch];
+        let task = &item.tasks[task];
+        let route = self.maps[item.map].route;
+        !task.started && !task.done && task.input.iter().all(|&i| {
+            item.shipments[i].amounts.last().copied().unwrap_or(0)
+                == u64::from(route.links[i].quantity)
+        })
+    }
+
+    fn start(&mut self, batch: usize, task: usize, control: Option<&plc::Control>) -> Result<bool> {
         let item = &self.batches[batch];
         let current = &item.tasks[task];
         if current.started
@@ -1089,13 +1212,12 @@ impl Simulation<'_, '_> {
         {
             return Ok(false);
         }
-        let map = self.maps[item.map].route;
-        if !current.input.iter().all(|&i| {
-            item.shipments[i].amounts.last().copied().unwrap_or(0)
-                == u64::from(map.links[i].quantity)
-        }) {
+        if control.is_some_and(|plc| plc.slot(&current.equipment).is_some_and(|slot| !plc.permits(slot)))
+            || !self.material_ready(batch, task)
+        {
             return Ok(false);
         }
+        let map = self.maps[item.map].route;
         let id = current.equipment.clone();
         let operation = current.operation.clone();
         let inputs = current.input.clone();
@@ -1106,6 +1228,7 @@ impl Simulation<'_, '_> {
         }) {
             return Ok(false);
         }
+        duration = self.draws.time(Duration, &id, &operation, duration);
         if let Some(values)=self.observed_samples.get(&(id.as_str(),operation.as_str())) {use rand::Rng;duration=values[self.measurement_rng.gen_range(0..values.len())];}
         if let Some(shop)=&mut self.shop {
             shop.start(&id,(batch,task),operation.clone(),duration,item.order.clone(),map.id.clone());
@@ -1240,13 +1363,17 @@ impl Simulation<'_, '_> {
             .iter()
             .find(|d| d.from_node == from && d.to_node == to && d.product == link.product)
             .map_or(0, |d| d.min_ms);
-        let expected = if delay == 0 {
+        let expected = if delay == 0 && !self.draws.has_transfer(&from, &to, &link.product) {
             expected
         } else {
             let shipment = &mut self.batches[batch].shipments[link_index];
             let portions = shipment.transit.entry(hop).or_default();
             let registered: u64 = portions.iter().map(|(_, n)| n).sum();
             if expected > registered {
+                let delay = self
+                    .draws
+                    .sample(Transfer, &from, &to, &link.product)
+                    .map_or(delay, |v| v as u64);
                 let due = self
                     .now
                     .checked_add(delay)

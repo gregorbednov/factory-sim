@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RUNNING</title>
+<link rel="stylesheet" href="../app/app.css">
+<link rel="stylesheet" href="../app/production.css">
+</head>
+<body>
+<div id="planning-graph-tools">
+  <button data-technology-page="equipment">Технологическая система</button>
+  <button data-technology-page="maps">Маршруты</button>
+  <div id="planning-add"><div class="ribbon-buttons"></div></div>
+  <div id="planning-edit"><div class="ribbon-buttons"></div></div>
+  <div id="planning-stand"><div class="ribbon-buttons"></div></div>
+  <div id="planning-panels"><button id="planning-properties">Свойства</button><button data-technology-page="catalog">Операции</button></div>
+</div>
+<div hidden>
+  <button id="copy-part" class="icon-command"><svg viewBox="0 0 20 20"><path d="M6 14H3V2h10v3m-6 1h10v12H7z"/></svg></button>
+  <button id="cut-part"><svg></svg></button><button id="paste-part"><svg></svg></button><button id="remove"><svg></svg></button>
+</div>
+<main id="production-workspace"><section data-production-content="modeling"><div id="route-editor"></div></section></main>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import {mountRouteEditor} from "../app/route-editor.js";
+
+// A browser contract fixture, not a DES or WASM test. The mock models the
+// responses of the kernel; assertions verify what the real UI sends and paints.
+const step = (id, kind, target, position) => ({id, target:{kind,id:target}, position, pairs:1});
+const source = step("s", "source", "in", [24,32]);
+const operation = step("o", "operation", "op", [335,32]);
+const sink = step("t", "sink", "out", [640,32]);
+const sinkLink = {id:"flow-1", from:{step:"o",pair:0}, to:{step:"t",pair:0}, product:"part", quantity:1};
+const route = {id:"routes",name:"Маршруты",steps:[operation,sink],links:[sinkLink],releases:2,interval_ms:500};
+const view = {
+  cards:[{id:"input",step:"s",position:source.position},{id:"operation",step:"o",position:operation.position},{id:"output",step:"t",position:sink.position}],
+  drafts:{s:source}, hidden:{}, materials:{s:"blank",t:"part"}, attachments:{"flow-1":{from:"operation",to:"output"}},
+};
+const node = (id, name, kind, materials, position) => ({id,name,kind,materials,position,ports:[],recipes:[]});
+let model = JSON.stringify({products:{part:{name:"Стальная пластина"}},stages:[],technology:{
+  nodes:[node("in","Источник","source",[{id:"blank",name:"Лист",product:"part"}],[24,32]),node("out","Заказчик","sink",[{id:"part",name:"",product:"part"}],[640,32])],
+  links:[],system:{routes:[],operations:[{id:"op",name:"Резка",duration_ms:400,scrap:0,assembly:false}],assignments:[],capacities:[],exclusions:[]},
+}});
+const projectSource = JSON.stringify({parts:[],products:{part:{name:"Стальная пластина стенда"}, stand:{name:"Изделие стенда"}}});
+let sceneSource = projectSource;
+let syncedWrites = 0, edits = [], downloads = [], previewCalls = 0, mappings = [], editSources = [];
+let deleteBlockers = [];
+const ui = document.querySelector("#route-editor");
+const $ = selector => ui.querySelector(selector);
+const $$ = selector => [...ui.querySelectorAll(selector)];
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const settle = async () => { for (let i=0; i<3; i++) await new Promise(resolve => setTimeout(resolve,0)); };
+const card = id => $(`[data-card="${id}"]`);
+const title = id => card(id).firstElementChild;
+const button = label => $$("button").find(item => item.textContent === label);
+const wires = () => $$(".transfer-hit");
+const board = () => $(".route-map-canvas");
+const scale = () => card("output").getBoundingClientRect().width / card("output").offsetWidth;
+const assertFitted = () => {
+  const viewport = board().getBoundingClientRect();
+  assert(button("Вписать").getAttribute("aria-pressed") === "true", "fit mode is not selected");
+  assert(board().scrollWidth === board().clientWidth && board().scrollHeight === board().clientHeight, "fit still has scroll overflow");
+  for (const item of $$(".route-card")) {
+    const rect = item.getBoundingClientRect();
+    assert(rect.left >= viewport.left && rect.right <= viewport.right && rect.top >= viewport.top && rect.bottom <= viewport.bottom,
+      `card ${item.dataset.card} does not fit (${JSON.stringify(rect)} in ${JSON.stringify(viewport)})`);
+  }
+};
+const system = () => JSON.parse(model).technology.system;
+let next = 0;
+const engine = {
+  production_editor_state(json) { return JSON.stringify({scenario:JSON.parse(json),operations:{},pairs:[],legacy_material_mappings:mappings,
+    builtin_products:{box:{name:"Встроенная коробка"}}}); },
+  production_stand_presets() { return "[]"; },
+  production_stand_nodes() { return "[]"; },
+  production_technology_passages() { return "[]"; },
+  production_editor_edit(json, action, source) {
+    editSources.push(source);
+    const data = JSON.parse(json);
+    const system = data.technology.system;
+    const {kind, edit:change} = JSON.parse(action);
+    assert(kind === "technology" && ["network", "material", "save"].includes(change.kind), "incorrect editor command envelope: " + action);
+    const edit = change.kind === "network" ? change.edit : change;
+    edits.push(edit);
+    if (edit.kind === "save") {
+      const index = data.technology.nodes.findIndex(node => node.id === edit.node.id);
+      assert(index >= 0, "save did not use a stable node ID");
+      data.technology.nodes[index] = edit.node;
+    } else if (edit.kind === "material") {
+      const target = data.technology.nodes.find(node => node.id === edit.node);
+      target.materials.push(edit.edit.record);
+    } else if (edit.kind === "save_route") {
+      const pending = system.route_view.drafts;
+      const route = edit.route;
+      for (const step of route.steps) if (pending[step.id]) pending[step.id] = step;
+      system.routes[0] = {...route, steps:route.steps.filter(step => !pending[step.id])};
+    } else {
+      assert(edit.kind === "route_view", "incorrect network command: " + action);
+      const command = edit.edit;
+      if (command.kind === "resolve_legacy") {
+        assert(command.materials.s === "blank-1", "resolution did not use the selected stable material ID");
+        system.route_view.materials.s = command.materials.s;
+        mappings = [];
+      }
+      if (command.kind === "sync" && system.routes.length === 0) {
+        system.routes.push(structuredClone(route));
+        system.route_view = structuredClone(view);
+      }
+      const map = system.route_view;
+      const card = map.cards.find(card => card.id === command.card);
+      if (command.kind === "clone") map.cards.push({id:`clone-${++next}`,step:card.step,position:[card.position[0],card.position[1]+160]});
+      if (command.kind === "add_visit") {
+        const existing = system.routes[0].steps.find(step => step.id === card.step);
+        map.drafts.visit = {...existing,id:"visit",position:[335,390]};
+        map.cards.push({id:"repeat",step:"visit",position:[335,390]});
+      }
+      if (command.kind === "move") card.position = command.position;
+      if (command.kind === "remove") {
+        map.cards = map.cards.filter(item => item !== card);
+        if (!map.cards.some(item => item.step === card.step)) map.hidden[card.step] = card.position;
+      }
+      if (command.kind === "restore") {
+        map.cards.push({id:"restored",step:command.step,position:map.hidden[command.step]});
+        delete map.hidden[command.step];
+        map.attachments["flow-2"].from = "restored";
+      }
+      if (command.kind === "connect") {
+        const {link, from_card, to_card} = command;
+        system.routes[0].links.push(link);
+        for (const {step} of [link.from, link.to]) {
+          if (map.drafts[step]) system.routes[0].steps.push(map.drafts[step]);
+          delete map.drafts[step];
+        }
+        map.attachments[link.id] = {from:from_card,to:to_card};
+      }
+    }
+    return JSON.stringify(data);
+  },
+  production_route_delete_impact(_json, id) {
+    return JSON.stringify({
+      impact:{steps:[id],links:["flow-2"],assignments:[],orders:[["out",{count:2,interval_ms:500}]],capacities:[]},
+      portfolio_orders:[{route:"routes",sink:"out",product:"part",quantity:7,deadline_ms:1200}],
+      accepted_orders:[{route:"routes",sink:"out",product:"part",quantity:9,deadline_ms:2400}],
+      output_plan:{route:"routes",mode:"fixed"},
+      ...(deleteBlockers.length ? {blockers:deleteBlockers} : {}),
+    });
+  },
+  preview_route_migration(bytes) {
+    previewCalls++;
+    const ok = bytes[0] === 1;
+    return JSON.stringify({applicable:ok,retained_route:"routes",removed_routes:["old"],source_sha256:"snapshot",
+      blockers:ok ? [] : [{route_id:"old",reason:"Самостоятельная исполняемая ветвь"}],
+      routes:[{route,orders:[],outputs:[],references:[]}]});
+  },
+  apply_route_migration(bytes, sha256) {
+    assert(bytes[0] === 1 && sha256 === "snapshot", "apply did not use reviewed bytes and token");
+    return Uint8Array.of(2);
+  },
+};
+const editor = mountRouteEditor({root:ui,read:()=>model,write(value) { model=value; editor.refresh(); },
+  writeSynced(value) { syncedWrites++; model=value; editor.refresh(); },
+  initializeEngine:async()=>engine,stand:()=>null,scene:async()=>sceneSource,showLegacyTools(){},
+  download(bytes, name) { downloads.push({bytes:[...bytes],name}); }});
+for (const control of document.querySelectorAll("[data-technology-page]")) {
+  control.addEventListener("click", () => editor.selectTechnologyPage(control.dataset.technologyPage));
+}
+const upload = async byte => {
+  const chooser = $('input[type="file"]');
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([Uint8Array.of(byte)], "original.factory"));
+  chooser.files = transfer.files;
+  await new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      const status = chooser.closest("section").querySelector('[role="status"]');
+      if ($(".route-form details") || status.classList.contains("route-error")) {
+        observer.disconnect(); resolve();
+      }
+    });
+    observer.observe(chooser.closest("section"), {childList:true,subtree:true,attributes:true});
+    chooser.dispatchEvent(new Event("change"));
+  });
+};
+
+try {
+  editor.selectTechnologyPage("maps");
+  await settle();
+  assert(syncedWrites === 1 && edits[0].edit.kind === "sync" && edits.length === 1, "first entry did not initialize once");
+  await editor.refresh();
+  assert(edits.length === 1, "rerender synced again");
+  assert($$(".route-card").length === 3 && system().routes[0].steps.length === 2 && wires().length === 1, "draft and explicit wire not painted correctly");
+  assertFitted();
+  assert(title("output").textContent === "Стальная пластина стенда", "project library name did not take precedence");
+  const products = $$("#route-link-products option").map(option => option.value);
+  assert(products.includes("box") && products.includes("stand") && products.filter(id => id === "part").length === 1,
+    "route product suggestions did not merge the libraries");
+  assert($("#copy-route-card").disabled, "copy is enabled with no active card");
+  assert(!button("Импортировать всё"), "old manual import is still present");
+  const logical = JSON.stringify(system().routes);
+  title("operation").click();
+  assert(!$("#copy-route-card").disabled && $("#copy-route-card svg"), "copy action has no usable icon");
+  $("#copy-route-card").click();
+  await settle();
+  assert(edits.at(-2).edit.kind === "clone" && edits.at(-2).edit.card === "operation", "copy uses incorrect card");
+  assert($$(".route-card").length === 4 && JSON.stringify(system().routes) === logical && wires().length === 1, "copy changed logical route or transfers");
+  card("clone-1").dispatchEvent(new PointerEvent("pointerenter"));
+  assert($$(".route-card-hovered").length === 2 && $$(".route-card-active").length === 1 && card("operation").classList.contains("route-card-active"), "hover changed actual selection");
+  title("clone-1").click();
+  assert(card("clone-1").classList.contains("route-card-active") && $$(".route-card-related").length === 2, "clone activation or grouping failed");
+  const first = card("operation").style.left;
+  const clone = card("clone-1");
+  clone.setPointerCapture = () => {}; // Synthetic pointer stream; no active OS pointer.
+  const pointer = (type,x,y) => clone.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true,pointerId:1,button:0,clientX:x,clientY:y}));
+  const dragScale = scale();
+  pointer("pointerdown",400,200); pointer("pointermove",440,220); pointer("pointerup",440,220);
+  await settle();
+  const move = edits.at(-2).edit;
+  assert(move.kind === "move" && move.card === "clone-1", "drag did not move only the active instance");
+  assert(Math.abs(move.position[0] - (335 + 40/dragScale)) < .1 && Math.abs(move.position[1] - (192 + 20/dragScale)) < .1,
+    "card drag did not invert the fitted scale");
+  assert(card("operation").style.left === first && JSON.stringify(system().routes) === logical, "moving a clone changed another card or logical route");
+  const amount = $(".route-quantity input");
+  amount.value = "6";
+  amount.dispatchEvent(new Event("input"));
+  title("input").click();
+  card("input").querySelector('[data-direction="output"]').click();
+  card("clone-1").querySelector('[data-direction="input"]').click();
+  await settle();
+  const connection = edits.at(-2).edit;
+  assert(connection.kind === "connect" && connection.from_card === "input" && connection.to_card === "clone-1" && connection.link.to.step === "o", "connection did not send separate card and logical ends");
+  assert(connection.link.product === "part" && connection.link.quantity === 6 && $(".route-quantity input").value === "1",
+    "bound blank did not set the code or quantity leaked into the next arrow");
+  assert(wires().length === 2 && system().routes[0].steps.length === 3, "connected draft or wire absent");
+  title("input").click();
+  button("Скрыть на схеме").click();
+  await settle();
+  assert(!card("input") && wires().length === 1 && system().routes[0].links.length === 2, "hide lost logical link or painted missing endpoint");
+  button("Восстановить").click();
+  await settle();
+  assert(card("restored") && wires().length === 2, "restore did not use reattached endpoint");
+  const reopened = model;
+  editor.reset(); editor.selectTechnologyPage("maps");
+  await settle();
+  assert(model === reopened && card("restored") && wires().length === 2, "reopening changed the snapshot or lost attachments");
+  title("restored").click();
+  button("Удалить из модели…").click();
+  const summary = $(".route-delete-preview").textContent;
+  assert(summary.includes("Заказчик · 2 шт. / 500 мс") && !button("Подтвердить удаление").disabled, "delete did not show nested kernel impact");
+  assert(summary.includes("Заказы портфеля: Заказчик · part · 7 шт. · срок 1200 мс") &&
+    summary.includes("Заказы принятого плана: Заказчик · part · 9 шт. · срок 2400 мс") && summary.includes("Затронут текущий план выпуска"),
+    "delete preview did not show affected external plans");
+  button("Не удалять").click();
+  assert(!$(".route-delete-preview") && model === reopened, "cancelling deletion changed the document");
+  deleteBlockers = ["Требуется пересмотреть портфель", {reason:"Принятый план нельзя изменить"}];
+  button("Удалить из модели…").click();
+  const blocked = $(".route-delete-preview");
+  const beforeBlockedClick = edits.length;
+  assert(blocked.querySelectorAll("li").length === 2 && blocked.textContent.includes("Принятый план нельзя изменить") &&
+    button("Подтвердить удаление").disabled, "delete blockers were not shown or did not disable confirmation");
+  button("Подтвердить удаление").click();
+  assert(edits.length === beforeBlockedClick && model === reopened, "blocked confirmation sent a deletion command");
+  button("Не удалять").click();
+  editor.selectNode(JSON.parse(model).technology.nodes[0]);
+  await settle();
+  button("Добавить заготовку").click();
+  await settle();
+  const name = $$("label").find(label => label.textContent === "Название записи").querySelector("input");
+  const productOptions = $$("label").find(label => label.firstChild?.textContent === "Изделие из библиотеки").querySelector("select").options;
+  assert([...productOptions].some(option => option.value === "box") && [...productOptions].some(option => option.value === "stand"),
+    "material editor omitted built-in or stand products");
+  assert(button("Добавить запись").disabled, "empty material can be saved");
+  name.value = "Лист 2";
+  name.dispatchEvent(new Event("input"));
+  button("Добавить запись").click();
+  await settle();
+  assert(edits.at(-1).kind === "material" && edits.at(-1).edit.record.id === "blank-1" && ui.textContent.includes("Лист 2"), "material draft not saved through the typed command");
+  assert(editSources.at(-1) === projectSource, "material command did not receive the project snapshot");
+  sceneSource = null;
+  await editor.refresh();
+  const beforeMapping = model;
+  const editCount = edits.length;
+  mappings = [{step:"s",node:"in",products:["part"],candidates:[]}];
+  editor.selectTechnologyPage("maps");
+  await settle();
+  assert(edits.length === editCount && button("Свойства оборудования") && !button("Подтвердить сопоставление"), "legacy with no compatible record must not sync or resolve");
+  mappings[0].candidates = ["blank", "blank-1"];
+  await editor.refresh();
+  assert(button("Подтвердить сопоставление").disabled && edits.length === editCount, "ambiguous legacy material must be selected explicitly");
+  const matching = $(".route-form select");
+  matching.value = "blank-1";
+  matching.dispatchEvent(new Event("change"));
+  assert(model === beforeMapping && !button("Подтвердить сопоставление").disabled, "selecting a candidate mutated the document before confirmation");
+  button("Подтвердить сопоставление").click();
+  await settle();
+  assert(system().route_view.materials.s === "blank-1" && title("restored").textContent === "Лист 2", "resolved legacy mapping was not applied or rendered");
+  assert(editSources[edits.findIndex(edit => edit.edit?.kind === "resolve_legacy")] === undefined,
+    "editor used a stale project snapshot after refresh without a project");
+  title("operation").click();
+  const beforeVisit = JSON.stringify(system().routes);
+  button("Добавить повторное посещение").click();
+  await settle();
+  assert(edits.at(-2).edit.kind === "add_visit" && edits.at(-2).edit.card === "operation" && card("repeat") &&
+    JSON.stringify(system().routes) === beforeVisit, "repeat action is not a separate unwired visit");
+  const connectVisit = () => {
+    card("operation").querySelector('[data-direction="output"]').click();
+    card("repeat").querySelector('[data-direction="input"]').click();
+  };
+  const countBeforeArrow = edits.length;
+  connectVisit();
+  const productInput = $(".route-connection input");
+  assert($(".pending-transfer") && productInput && !productInput.value && edits.length === countBeforeArrow, "operation output was guessed");
+  productInput.value = "не код";
+  productInput.dispatchEvent(new Event("input"));
+  assert(button("Соединить").disabled, "invalid manual code can be submitted");
+  productInput.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}));
+  assert(!$(".pending-transfer") && $(".route-connection").hidden && edits.length === countBeforeArrow, "Escape mutated the route");
+  connectVisit();
+  const retry = $(".route-connection input");
+  assert(!retry.value, "stale code survived cancellation");
+  retry.value = "  cut-lid  ";
+  retry.dispatchEvent(new Event("input"));
+  retry.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter",bubbles:true}));
+  await settle();
+  const transfer = system().routes[0].links.at(-1);
+  assert(transfer.product === "cut-lid" && transfer.quantity === 1 && transfer.to.step === "visit",
+    "manual product, destination or quantity changed after confirmation");
+  const snapshot = JSON.parse(model);
+  snapshot.technology.system.routes.push({...route,id:"old"});
+  model = JSON.stringify(snapshot);
+  const legacy = model, count = edits.length;
+  editor.selectTechnologyPage("maps");
+  await settle();
+  assert(edits.length === count && !$("#copy-route-card") && $(".route-error"), "legacy view mutated or exposed route editing");
+  await upload(0);
+  assert(previewCalls === 1 && ui.textContent.includes("Самостоятельная исполняемая ветвь") && !button("Подтвердить и скачать отдельный .factory"), "migration blocker did not prevent apply");
+  button("Отмена").click();
+  assert(model === legacy && !$(".route-form details"), "migration cancel wrote or retained the preview");
+  await upload(1);
+  button("Подтвердить и скачать отдельный .factory").click();
+  await settle();
+  assert(downloads.length === 1 && downloads[0].name === "original-routes.factory" && downloads[0].bytes[0] === 2 && model === legacy, "migration did not download an independent copy");
+  model = reopened;
+  editor.reset(); editor.selectTechnologyPage("maps");
+  await settle();
+  title("clone-1").click();
+  if (matchMedia("(max-width: 60rem)").matches) {
+    const canvas = $(".technology-canvas").getBoundingClientRect();
+    const inspector = $(".graph-inspector").getBoundingClientRect();
+    assert(inspector.top >= canvas.bottom && Math.abs(inspector.width - canvas.width) < 2,
+      `narrow boxes: canvas ${canvas.width}×${canvas.height}, bottom ${canvas.bottom}; inspector width ${inspector.width}, top ${inspector.top}`);
+  }
+  const dense = JSON.parse(reopened);
+  const {routes, route_view: denseView} = dense.technology.system;
+  routes[0].steps.find(step => step.id === "t").pairs = 16;
+  for (const item of denseView.cards) item.position = item.id === "output" ? [1950,830] : item.position.map((axis,i) => axis+[650,430][i]);
+  denseView.drafts.hidden = step("hidden", "operation", "op", [19900,19900]);
+  denseView.cards.push({id:"hidden",step:"hidden",position:[19900,19900]});
+  denseView.hidden.hidden = [19900,19900];
+  model = JSON.stringify(dense);
+  const beforeFit = model;
+  await editor.refresh();
+  assertFitted();
+  assert(!card("hidden") && scale() < 1 && scale() > .12, "fit bounds did not use only visible cards");
+  const originalHeight = board().clientHeight;
+  const workspace = document.querySelector("#production-workspace");
+  const fittedScale = scale();
+  workspace.style.flex = "0 0 240px";
+  // ResizeObserver (not an editor refresh) must refit after the layout shrinks.
+  for (let i=0; i<2; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+  assert(board().clientHeight < originalHeight && scale() < fittedScale, "fit did not react to a smaller available height");
+  assertFitted();
+  workspace.style.flex = "";
+  for (let i=0; i<2; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+  assertFitted();
+
+  const output = card("operation").querySelector('[data-direction="output"]');
+  const input = card("output").querySelector('[data-direction="input"]');
+  const center = el => {
+    const rect = el.getBoundingClientRect();
+    return [rect.left+rect.width/2, rect.top+rect.height/2];
+  };
+  const [sx,sy] = center(output), [tx,ty] = center(input);
+  output.setPointerCapture = () => {};
+  const send = (type, clientX, clientY) => output.dispatchEvent(new PointerEvent(type,
+    {bubbles:true,isPrimary:true,pointerId:1,button:0,clientX,clientY}));
+  send("pointerdown",sx,sy);
+  send("pointermove",tx,ty);
+  const preview = $(".wire-preview path");
+  const screenPoint = p => new DOMPoint(p.x,p.y).matrixTransform(preview.getScreenCTM());
+  const start = screenPoint(preview.getPointAtLength(0));
+  const end = screenPoint(preview.getPointAtLength(preview.getTotalLength()));
+  assert(input.classList.contains("wire-target") && Math.hypot(start.x-sx,start.y-sy)<1 && Math.hypot(end.x-tx,end.y-ty)<1,
+    "fitted wire preview or hit testing does not match its sockets");
+  const viewport = board().getBoundingClientRect();
+  const freeX = Math.floor(viewport.left + viewport.width/2), freeY = Math.floor(viewport.bottom-8);
+  send("pointermove",freeX,freeY);
+  const freeEnd = screenPoint(preview.getPointAtLength(preview.getTotalLength()));
+  assert(!input.classList.contains("wire-target") && Math.hypot(freeEnd.x-freeX,freeEnd.y-freeY)<1,
+    "fitted wire preview does not follow the pointer over empty space");
+  send("pointercancel",freeX,freeY);
+  assert(!$(".wire-preview"), "cancel left the wire preview on the fitted graph");
+
+  button("100%").click();
+  assert(scale() === 1 && board().scrollWidth > board().clientWidth && board().scrollHeight > board().clientHeight,
+    "100% did not restore original card size and scrollable extents");
+  board().scrollTo(1200,700);
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  const scroll = [board().scrollLeft,board().scrollTop];
+  await editor.refresh();
+  assert(button("100%").getAttribute("aria-pressed") === "true" && board().scrollLeft === scroll[0] && board().scrollTop === scroll[1],
+    "ordinary refresh lost zoom or scroll position");
+  button("Вписать").click();
+  assertFitted();
+  button("100%").click();
+  editor.selectTechnologyPage("equipment");
+  await settle();
+  editor.selectTechnologyPage("maps");
+  await settle();
+  assertFitted();
+  assert(model === beforeFit, "zoom or reopening changed stored positions or DES");
+
+  const equipmentModel = JSON.parse(model);
+  const sampleKinds = ["source", "machine", "buffer", "assembly", "sink"];
+  equipmentModel.technology.nodes = sampleKinds.map((kind, index) =>
+    node(kind, ["Сырьё", "Токарный участок", "Промежуточный накопитель с длинным названием", "Сборка", "Отгрузка"][index],
+      kind, [], [24 + 230 * (index % 3), 32 + 120 * Math.floor(index / 3)]));
+  equipmentModel.technology.links = [];
+  equipmentModel.technology.system.assignments = [];
+  model = JSON.stringify(equipmentModel);
+  editor.reset();
+  editor.selectTechnologyPage("equipment");
+  await settle();
+  const equipmentTitle = kind => $(`.technology-node[data-kind="${kind}"] .technology-node-title`);
+  const cardIcon = kind => equipmentTitle(kind).querySelector("path").getAttribute("d");
+  assert(new Set(sampleKinds.map(cardIcon)).size === 5, "each equipment kind needs its own icon");
+  equipmentTitle("source").click();
+  await settle();
+  const heading = () => $(".equipment-properties-heading");
+  const nameButton = () => heading().querySelector("button");
+  const nameInput = () => heading().querySelector("input");
+  const beginRename = () => nameButton().dispatchEvent(new MouseEvent("dblclick", {bubbles:true}));
+  const setName = text => {
+    nameInput().value = text;
+    nameInput().dispatchEvent(new Event("input", {bubbles:true}));
+  };
+  const nameKey = key => nameInput().dispatchEvent(new KeyboardEvent("keydown", {key, bubbles:true}));
+  assert(heading().querySelector("path").getAttribute("d") === cardIcon("source"), "inspector icon differs from card icon");
+  nameButton().dispatchEvent(new MouseEvent("click", {detail:1, bubbles:true}));
+  assert(!nameInput(), "a single mouse click started renaming");
+  const supply = [...$$(".graph-inspector select")].find(select => [...select.options].some(option => option.value === "lots"));
+  supply.value = "lots";
+  supply.dispatchEvent(new Event("change", {bubbles:true}));
+  await settle();
+  beginRename();
+  assert(document.activeElement === nameInput(), "rename field did not receive focus");
+  setName("   ");
+  assert(!nameInput().checkValidity(), "blank name can be saved");
+  nameKey("Enter");
+  assert(nameInput(), "invalid rename closed the editor");
+  setName("  Приём сырья  ");
+  nameKey("Enter");
+  await settle();
+  assert(!nameInput() && nameButton().textContent === "Приём сырья" &&
+    equipmentTitle("source").textContent === "Приём сырья", "Enter did not update both titles");
+  assert(JSON.parse(model).technology.nodes[0].supply?.quantity === 10 &&
+    $$(".graph-inspector select").some(select => select.value === "lots"), "supply change was not applied or was lost on rename");
+  beginRename();
+  setName("Отменённое имя");
+  nameKey("Escape");
+  assert(!nameInput() && nameButton().textContent === "Приём сырья", "Escape did not cancel rename");
+  beginRename();
+  setName("Склад сырья");
+  nameInput().blur();
+  await settle();
+  assert(!nameInput() && nameButton().textContent === "Склад сырья", "Leaving the field did not commit the name");
+  editor.reset(); editor.selectTechnologyPage("equipment");
+  await settle();
+  assert(equipmentTitle("source").textContent === "Склад сырья", "reopening did not restore the saved name");
+  equipmentTitle("source").click();
+  await settle();
+  const empty = JSON.parse(model);
+  const emptySystem = empty.technology.system;
+  emptySystem.routes = [{...route, steps:[], links:[]}];
+  emptySystem.route_view = {cards:[], drafts:{}, hidden:{}, materials:{}, attachments:{}};
+  model = JSON.stringify(empty);
+  const beforeSetup = model;
+  editor.reset();
+  editor.selectTechnologyPage("maps");
+  await settle();
+  assert($$(".route-setup-list button").length === 4 && !board(), "empty route should offer source, machine, assembly and sink actions");
+  button("Параметры маршрута").click();
+  await settle();
+  assert(board() && $(".route-settings input") && !button("Сохранить название"), "empty route settings not accessible");
+  button("Состав маршрута").click();
+  await settle();
+  button("Добавить заготовку").click();
+  await settle();
+  assert(nameButton().textContent === "Склад сырья" && button("Добавить запись").disabled, "empty route did not open a new blank");
+  editor.selectTechnologyPage("maps");
+  await settle();
+  button("Назначить операцию").click();
+  await settle();
+  assert(nameButton().textContent === "Токарный участок" && button("Назначить · Резка · 400 мс · 0%"), "missing compatible machine operation");
+  assert(!$(".graph-inspector details") && button("Создать операцию"), "assignment actions should be visible");
+  button("Наладка").click();
+  await settle();
+  assert(ui.textContent.includes("Персонал и переналадка"), "setup pane did not open");
+  button("Сервис").click();
+  await settle();
+  assert(button("Добавить интервал") && !ui.textContent.includes("Персонал и переналадка"), "maintenance pane did not switch");
+  document.querySelector('[data-technology-page="catalog"]').click();
+  await settle();
+  assert($(".operation-list button") && !$(".operation-library details"), "catalog list is hidden");
+  assert(model === beforeSetup, "navigating setup, properties or catalog edited the model");
+  document.title = "PASS";
+  document.querySelector("#result").textContent = "PASS · fit, 100%, resize, scaled gestures, sync, drafts, graph, clone, drag, connect, hide/restore, reopen, delete preview, materials, legacy mapping, migration, equipment icons, rename, route setup and machine panes";
+} catch (error) {
+  document.title = "FAIL";
+  document.querySelector("#result").textContent = error.stack;
+}
+</script>
+</body>
+</html>

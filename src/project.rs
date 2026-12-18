@@ -5,6 +5,7 @@ pub mod stand_robot;
 use media::{AirDevice, GlycolDevice, Medium, SteamDevice, SteamExchanger};
 
 mod catalog_tags;
+pub(crate) mod attachment;
 pub mod diagram;
 pub mod equipment_package;
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,6 +26,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use factory_core::fsa::{FsaPosition, FsaPositionLookup, valid_id};
 use serde::{Deserialize, Serialize};
 
 use crate::product::{BOXES, Product, ProductSpec};
@@ -94,6 +96,10 @@ pub struct Project {
     pub diagram_variants: BTreeMap<String, diagram::DiagramVariant>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub automation_loops: Vec<diagram::AutomationLoop>,
+    #[serde(default, skip_serializing_if = "diagram::AutomationDesign::is_empty")]
+    pub automation_design: diagram::AutomationDesign,
+    #[serde(default, rename = "automation_package", skip_serializing_if = "Option::is_none")]
+    pub(crate) design_data: Option<std::sync::Arc<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub products: BTreeMap<String, Product>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -110,6 +116,8 @@ pub struct Project {
     pub tag_names: BTreeMap<String, String>,
     #[serde(default)]
     pub initial_commands: BTreeMap<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub controller_tags: BTreeMap<String, ControllerTag>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub signal_faults: BTreeMap<String, signal_fault::SignalFault>,
     #[serde(default, skip_serializing_if = "InstructorView::is_default")]
@@ -711,28 +719,7 @@ impl PartKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Value {
-    Bool(bool),
-    Int(i32),
-    Float(f32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Direction {
-    Sensor,
-    Actuator,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ValueType {
-    Bool,
-    Float,
-    Int,
-}
+pub use factory_controller::{Direction, Value, ValueType};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Tag {
@@ -743,6 +730,23 @@ pub struct Tag {
     pub default: Value,
     pub range: Option<[f32; 2]>,
     pub description: tag_description::TagDescription,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ControllerTag {
+    pub direction: Direction,
+    pub default: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+impl ControllerTag {
+    pub fn valid_name(name: &str) -> bool {
+        valid_id(name)
+    }
 }
 
 impl Tag {
@@ -753,6 +757,9 @@ impl Tag {
                 self.range.map_or(value, |[lo, hi]| value.clamp(lo, hi)),
             )),
             (ValueType::Float, Value::Int(value)) => self.check(Value::Float(value as f32)),
+            (_, Value::Extended(_)) if value.kind() == self.value_type && value.is_finite() => {
+                Ok(value)
+            }
             _ => bail!("tag {} expects {:?}", self.id, self.value_type),
         }
     }
@@ -924,6 +931,8 @@ impl Project {
             process_diagram: Default::default(),
             diagram_variants: Default::default(),
             automation_loops: Vec::new(),
+            automation_design: Default::default(),
+            design_data: None,
             products: Default::default(),
             product_bom: Default::default(),
             materials: Default::default(),
@@ -932,6 +941,7 @@ impl Project {
             active_operations: BTreeMap::new(),
             tag_names: Default::default(),
             initial_commands: Default::default(),
+            controller_tags: Default::default(),
             signal_faults: Default::default(),
             instructor_view: Default::default(),
             library_allowlist: None,
@@ -980,6 +990,31 @@ impl Project {
         Ok(serde_json::to_string_pretty(&project)?)
     }
 
+    pub fn load(path: &Path) -> Result<Self> {
+        let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        Self::from_factory(&bytes)
+    }
+
+    pub fn from_factory(bytes: &[u8]) -> Result<Self> {
+        let mut reader = crate::factory::Reader::new(bytes)?;
+        ensure!(
+            reader.kind() == crate::factory::Kind::Project,
+            "Файл содержит {:?}, ожидался проект",
+            reader.kind()
+        );
+        Self::from_document(reader.content()?)
+    }
+
+    pub(crate) fn from_document(scene: serde_json::Value) -> Result<Self> {
+        let project = Self::decode_document(scene)?;
+        project.validate()?;
+        Ok(project)
+    }
+
+    fn decode_document(scene: serde_json::Value) -> Result<Self> {
+        Ok(serde_json::from_value(scene)?)
+    }
+
     /// Only explicit solver selection may upgrade a legacy document. Apply defaults
     /// before deserialization, while omitted fields can still be distinguished.
     pub(crate) fn load_for_dwsim(path: &Path) -> Result<Self> {
@@ -997,8 +1032,7 @@ impl Project {
                 anyhow::bail!("{reason}");
             }
         }
-        let project: Self = serde_json::from_value(scene)?;
-        project.validate()?;
+        let project = Self::from_document(scene)?;
         ensure!(
             project.has_dwsim_water_model(),
             "the project does not contain a supported DWSIM water circuit"
@@ -1006,17 +1040,11 @@ impl Project {
         Ok(project)
     }
 
-    pub fn load(path: &Path) -> Result<Self> {
+    #[cfg(feature = "studio")]
+    pub(crate) fn preserve_design_data_from(&mut self, path: &Path) -> Result<()> {
         let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
-        let mut reader = crate::factory::Reader::new(&bytes)?;
-        ensure!(
-            reader.kind() == crate::factory::Kind::Project,
-            "Файл содержит {:?}, ожидался проект",
-            reader.kind()
-        );
-        let project: Self = serde_json::from_value(reader.content()?)?;
-        project.validate()?;
-        Ok(project)
+        self.design_data = crate::factory::Reader::new(&bytes)?.automation_package()?.map(Into::into);
+        Ok(())
     }
 
     #[cfg(feature = "studio")]
@@ -1066,7 +1094,8 @@ impl Project {
     }
 
     pub fn part_id_reserved(&self, id: &str) -> bool {
-        self.robots.contains_key(id)
+        (id == "plc" && !self.controller_tags.is_empty())
+            || self.robots.contains_key(id)
             || self.parts.iter().any(|part| part.id == id)
             || self.production_model.as_ref().is_some_and(|model| {
                 model
@@ -1214,6 +1243,14 @@ impl Project {
                 }
             }
         }
+        // Reject impossible resize before mutating parts, mounts or signal configuration.
+        if let (Some(old), Some(new)) = (stand_robot::TableTop::of(&self.parts[index]), stand_robot::TableTop::of(&part)) {
+            for robot in self.robots.values().filter(|r| !old.same_horizontal_size(&new) && r.table.as_ref() == Some(&self.parts[index].id)) {
+                let mut moved = robot.clone();
+                (moved.base, moved.yaw) = robot.on_edited_table(&old, &new);
+                ensure!(new.contains_mount(&moved), "Robot mounting envelope does not fit resized table");
+            }
+        }
         let before = &self.parts[index];
         if let Some(defaults) = self.water_defaults.get_mut(&before.id) {
             defaults.retain(|field| field.unchanged(&before.kind, &part.kind));
@@ -1319,7 +1356,7 @@ impl Project {
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
-    fn remove_tag_configuration(&mut self, removed: impl Fn(&str) -> bool) -> Vec<String> {
+    pub(crate) fn remove_tag_configuration(&mut self, removed: impl Fn(&str) -> bool) -> Vec<String> {
         if let Some(replay) = &mut self.replay {
             replay.remove_events(&removed);
         }
@@ -1622,7 +1659,6 @@ impl Project {
         self.pipes = pipes;
     }
 
-    #[cfg(any(feature = "studio", feature = "web"))]
     pub fn diagram(&self, variant: Option<&str>) -> Option<&diagram::ProcessDiagram> {
         match variant {
             Some(id) => self.diagram_variants.get(id).map(|variant| &variant.sheet),
@@ -1646,17 +1682,37 @@ impl Project {
     }
 
     pub fn tags(&self) -> BTreeMap<String, Tag> {
-        self.tags_for_parts(&self.parts)
+        self.tags_with_controller_tags(&self.controller_tags)
+    }
+
+    pub(crate) fn tags_with_controller_tags(
+        &self,
+        controller_tags: &BTreeMap<String, ControllerTag>,
+    ) -> BTreeMap<String, Tag> {
+        let mut tags = self.tags_for_parts(&self.parts);
+        for (name, signal) in controller_tags {
+            let id = format!("plc.{name}");
+            tags.entry(id.clone()).or_insert_with(|| Tag {
+                name: self.tag_names.get(&id).cloned().unwrap_or_else(|| name.clone()),
+                id,
+                direction: signal.direction,
+                value_type: signal.default.kind(),
+                default: signal.default,
+                range: None,
+                description: tag_description::TagDescription {
+                    en: "Project-defined controller signal.",
+                    ru: "Сигнал контроллера, заданный в проекте.",
+                },
+                unit: signal.unit.clone(),
+            });
+        }
+        tags
     }
 
     fn tags_for_parts(&self, parts: &[Part]) -> BTreeMap<String, Tag> {
         let mut result = BTreeMap::new();
-        let mut add = |id: &str, name: &str, direction, default, range, description| {
-            let value_type = match default {
-                Value::Bool(_) => ValueType::Bool,
-                Value::Int(_) => ValueType::Int,
-                Value::Float(_) => ValueType::Float,
-            };
+        let mut add = |id: &str, name: &str, direction, default: Value, range, description| {
+            let value_type = default.kind();
             result.insert(
                 id.to_owned(),
                 Tag {
@@ -1671,6 +1727,7 @@ impl Project {
                     default,
                     range,
                     description,
+                    unit: None,
                 },
             );
         };
@@ -1893,6 +1950,8 @@ impl Project {
                         "fault",
                         "input_error",
                         "repairing",
+                        "setting_up",
+                        "waiting_staff",
                         "waiting_operator",
                         "waiting_unload",
                         "blocked",
@@ -1900,6 +1959,8 @@ impl Project {
                     ] {
                         role(name, name, Sensor, Bool(false), None);
                     }
+                    role("path_blocked", "No route to machine", Sensor, Bool(false), None);
+                    role("setup_progress", "Setup progress (%)", Sensor, Float(0.0), Some([0.0, 100.0]));
                     for name in ["good_count", "scrap_count", "failure_count"] {
                         role(name, name, Sensor, Int(0), None);
                     }
@@ -1968,6 +2029,10 @@ impl Project {
                     }
                 }
                 PartKind::Staff { .. } => {
+                    role("walking", "Walking", Sensor, Bool(false), None);
+                    for name in ["offset_x", "offset_z", "turn_deg"] {
+                        role(name, name, Sensor, Float(0.0), None);
+                    }
                     role("on_duty", "On duty", Sensor, Bool(false), None);
                     role("busy", "Busy", Sensor, Bool(false), None);
                 }
@@ -2737,6 +2802,13 @@ impl Project {
                     }
                     production::ticks(machine.seconds)
                         .with_context(|| format!("machining time for {}", part.id))?;
+                    if let Some(setup) = &machine.setup {
+                        production::ticks(setup.seconds)?;
+                        if let Some(max) = setup.max_seconds {
+                            production::ticks(max)?;
+                            ensure!(max >= setup.seconds, "reversed setup range at {}", part.id);
+                        }
+                    }
                     production::ticks(machine.repair_seconds)
                         .with_context(|| format!("repair time for {}", part.id))?;
                     if let Some(assembly) = &machine.assembly {
@@ -2813,6 +2885,17 @@ impl Project {
                 pipe.to
             );
         }
+        ensure!(
+            self.controller_tags.is_empty() || self.parts.iter().all(|part| part.id != "plc"),
+            "part id plc conflicts with the controller tag namespace"
+        );
+        for (name, signal) in &self.controller_tags {
+            ensure!(ControllerTag::valid_name(name), "invalid controller tag {name}");
+            ensure!(
+                signal.default.is_finite() && signal.unit.as_ref().is_none_or(|unit| !unit.trim().is_empty()),
+                "invalid default value or unit for controller tag {name}"
+            );
+        }
         let tags = self.tags();
         crate::softplc::validate(&self.controllers, &tags)?;
         if let Some(replay) = &self.replay {
@@ -2836,6 +2919,7 @@ impl Project {
             }
         }
         diagram::ProcessDiagram::validate_automation(self, &tags)?;
+        self.automation_design.validate(&self.automation_loops)?;
         self.process_diagram.validate(self, &tags)?;
         for (id, variant) in &self.diagram_variants {
             ensure!(
@@ -2887,6 +2971,11 @@ impl Project {
                 let tag = tags
                     .get(id)
                     .with_context(|| format!("{}: unknown tag {id}", driver.id))?;
+                ensure!(
+                    !tag.value_type.is_extended(),
+                    "{}: driver does not support the type of {id}",
+                    driver.id
+                );
                 ensure!(mapped.insert(id), "{}: duplicate tag {id}", driver.id);
                 if driver.enabled && tag.direction == Direction::Actuator {
                     ensure!(
@@ -2987,13 +3076,45 @@ impl Project {
     }
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
-        && id != "sim"
+impl FsaPositionLookup for Project {
+    fn fsa_positions(&self) -> impl Iterator<Item = (FsaPosition, String)> + '_ {
+        let design = &self.automation_design;
+        design
+            .circuits
+            .iter()
+            .map(|(id, entry)| (FsaPosition::Circuit(id.clone()), entry.number.to_string()))
+            .chain(
+                design.devices.iter().map(|(id, entry)| {
+                    (FsaPosition::Device(id.clone()), entry.position.clone())
+                }),
+            )
+            .chain(self.automation_loops.iter().map(|entry| {
+                (
+                    FsaPosition::LegacyLoop(entry.stable_id()),
+                    entry.number.to_string(),
+                )
+            }))
+    }
+
+    fn fsa_position(&self, target: &FsaPosition) -> Option<String> {
+        match target {
+            FsaPosition::Circuit(id) => self
+                .automation_design
+                .circuits
+                .get(id)
+                .map(|entry| entry.number.to_string()),
+            FsaPosition::Device(id) => self
+                .automation_design
+                .devices
+                .get(id)
+                .map(|entry| entry.position.clone()),
+            FsaPosition::LegacyLoop(id) => self
+                .automation_loops
+                .iter()
+                .find(|entry| entry.stable_id() == *id)
+                .map(|entry| entry.number.to_string()),
+        }
+    }
 }
 
 #[cfg(test)]

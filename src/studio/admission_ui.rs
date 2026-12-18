@@ -1,3 +1,4 @@
+use super::model_workspace::inputs_ui;
 use super::{Language, technology_ui::calendar_field};
 use crate::{
     des::{
@@ -20,25 +21,9 @@ use std::sync::{
     mpsc,
 };
 
-pub(super) fn minutes(ui: &mut Ui, label: &str, ms: &mut u64) {
-    let mut m = *ms as f64 / 60000.;
-    ui.horizontal(|ui| {
-        ui.label(label);
-        if ui
-            .add(
-                egui::DragValue::new(&mut m)
-                    .speed(0.1)
-                    .range(0.000017..=1e8)
-                    .suffix(" мин"),
-            )
-            .changed()
-        {
-            *ms = (60000. * m).round().max(1.) as u64;
-        }
-    });
-}
 pub(super) fn machine(ui: &mut Ui, n: &mut Node, graph: &des::technology::Technology) {
-    ui.collapsing("Персонал и переналадка", |ui| {
+    ui.strong("Персонал и переналадка");
+    ui.vertical(|ui| {
         let mut configured = n.work.is_some();
         if ui
             .checkbox(&mut configured, "Настроить работу станка")
@@ -55,8 +40,8 @@ pub(super) fn machine(ui: &mut Ui, n: &mut Node, graph: &des::technology::Techno
             &mut w.requires_operator,
             "Оператор нужен во время обработки",
         );
+        ui.label("Переналадка");
         ui.horizontal_wrapped(|ui| {
-            ui.label("Переналадка");
             for (mode, label) in [
                 (SetupMode::None, "Нет"),
                 (SetupMode::Manual, "Ручная"),
@@ -66,7 +51,18 @@ pub(super) fn machine(ui: &mut Ui, n: &mut Node, graph: &des::technology::Techno
             }
         });
         if w.setup != SetupMode::None {
-            minutes(ui, "Длительность", &mut w.setup_ms);
+            if w.setup_samples_ms.is_empty() {
+                inputs_ui::node_time(
+                    ui, "Длительность", &mut w.setup_ms, 1, 2, &mut n.time_units,
+                    inputs_ui::key(des::planning::Field::Setup, &n.id, ""),
+                );
+            } else {
+                ui.label(format!("Замеры переналадки · {} значений · среднее {} мс", w.setup_samples_ms.len(), w.mean_setup_ms()));
+                if ui.button("Задать вручную").clicked() {
+                    w.setup_ms = w.mean_setup_ms();
+                    w.setup_samples_ms.clear();
+                }
+            }
             if let Some(sys) = &graph.system {
                 let choices = sys
                     .assignments
@@ -78,7 +74,9 @@ pub(super) fn machine(ui: &mut Ui, n: &mut Node, graph: &des::technology::Techno
                     .map_or("Станок не настроен", |op| {
                         op.recipe.name.as_str()
                     });
-                egui::ComboBox::from_label("Начальная операция")
+                ui.label("Начальная операция");
+                egui::ComboBox::from_id_salt("Начальная операция")
+                    .width(ui.available_width())
                     .selected_text(name)
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
@@ -103,7 +101,9 @@ pub(super) fn machine(ui: &mut Ui, n: &mut Node, graph: &des::technology::Techno
                 ui.selectable_value(&mut w.setup_role, Role::Technician, "Наладчик");
             });
         }
-        egui::ComboBox::from_label("Повторяющееся ТО")
+        ui.label("Повторяющееся ТО");
+        egui::ComboBox::from_id_salt("Повторяющееся ТО")
+            .width(ui.available_width())
             .selected_text(if w.maintenance_calendar.is_empty() {
                 "Только разовые окна"
             } else {
@@ -223,8 +223,46 @@ impl Drop for Job {
         self.stop.store(true, Ordering::Relaxed);
     }
 }
+#[derive(Default, PartialEq, Eq)]
+enum Section {
+    #[default]
+    Order,
+    Commitments,
+    Variants,
+    Calendar,
+}
+
+pub(super) fn planning_fields(ui: &mut Ui, mut section: impl FnMut(&mut Ui, usize)) {
+    let width = ui.available_width().min(1050.0);
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        let mut draw = |ui: &mut Ui, i| {
+            egui::Frame::new()
+                .inner_margin(14)
+                .corner_radius(5)
+                .fill(ui.visuals().faint_bg_color)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    section(ui, i);
+                });
+        };
+        if width >= 800.0 {
+            ui.columns(2, |cols| {
+                draw(&mut cols[0], 0);
+                draw(&mut cols[1], 1);
+            });
+        } else {
+            draw(ui, 0);
+            draw(ui, 1);
+        }
+    });
+    ui.add_space(6.);
+}
+
 #[derive(Default)]
 pub(super) struct Panel {
+    section: Section,
     source: String,
     model: Option<des::Scenario>,
     selected: (String, String, String),
@@ -240,8 +278,9 @@ pub(super) struct Panel {
     result: Vec<LineResult>,
     message: String,
     line: String,
-    calendar_name: String,
-    exception: String,
+    calendar: calendar_ui::CalendarView,
+    deadline_work: Option<des::planning::WorkTime>,
+    at_work: Option<des::planning::WorkTime>,
     calendar_draft: Option<des::technology::Technology>,
 }
 pub(super) fn clock_minutes(ui: &mut Ui, v: &mut u32, end: bool) {
@@ -253,51 +292,18 @@ pub(super) fn clock_minutes(ui: &mut Ui, v: &mut u32, end: bool) {
                 let (h, m) = s.split_once(':')?;
                 let h = h.parse::<u32>().ok()?;
                 let m = m.parse::<u32>().ok()?;
-                (m < 60).then_some((60 * h + m) as f64)
+                (m < 60 && h <= 24 && (h < 24 || m == 0)).then(|| (60 * h + m) as f64)
             }),
     );
 }
-fn shifts(ui: &mut Ui, rows: &mut Vec<Shift>, weekly: bool) {
-    let mut remove = None;
-    for (i, row) in rows.iter_mut().enumerate() {
-        ui.push_id(i, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if weekly {
-                    for (d, name) in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
-                        .iter()
-                        .enumerate()
-                    {
-                        let d = d as u32 + 1;
-                        let mut on = row.days.is_empty() || row.days.contains(&d);
-                        if ui.toggle_value(&mut on, *name).changed() {
-                            if row.days.is_empty() {
-                                row.days = (1..=7).collect();
-                            }
-                            if on {
-                                row.days.push(d);
-                            } else if row.days.len() > 1 {
-                                row.days.retain(|v| *v != d);
-                            }
-                        }
-                    }
-                }
-                clock_minutes(ui, &mut row.start_minute, false);
-                clock_minutes(ui, &mut row.end_minute, true);
-                if ui.small_button("Удалить").clicked() {
-                    remove = Some(i);
-                }
-            })
-        });
-    }
-    if let Some(i) = remove {
-        rows.remove(i);
-    }
-    if ui.button("Добавить смену").clicked() {
-        rows.push(Shift {
-            days: vec![1, 2, 3, 4, 5],
-            start_minute: 480,
-            end_minute: 960,
-        });
+#[path="calendar_ui.rs"]
+mod calendar_ui;
+
+fn output_scope((route, sink, product): &(String, String, String)) -> des::planning::WorkScope {
+    des::planning::WorkScope::Output {
+        route: route.clone(),
+        sink: sink.clone(),
+        product: product.clone(),
     }
 }
 
@@ -320,9 +326,32 @@ impl Panel {
         {
             p.clock.start = Some(start);
         }
+        for (time, work, scope) in [
+            (
+                &mut self.deadline,
+                &self.deadline_work,
+                output_scope(&self.selected),
+            ),
+            (
+                &mut self.at,
+                &self.at_work,
+                des::planning::WorkScope::Calendar,
+            ),
+        ] {
+            if let Some(w) = work {
+                match w.resolve_for(s, &scope) {
+                    Ok(ms) => *time = ms,
+                    Err(e) => {
+                        self.message = e.to_string();
+                        *time = 0;
+                    }
+                }
+            }
+        }
         if self.qty == 0 {
             self.qty = s.target_good.unwrap_or(1);
             self.deadline = s.horizon_ms.unwrap_or(8 * 3600000).max(1);
+            self.deadline_work.clone_from(&s.horizon_work);
             self.at = s.plan_history.last().map_or(0, |h| h.until_ms);
             self.trials = 200;
             self.threshold = 90.;
@@ -349,163 +378,221 @@ impl Panel {
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
-        ui.heading(lang.text("Check a new order"));
         let start = s.origin();
         let old = s
             .commitments()
             .map(|p| p.orders.clone())
             .unwrap_or_default();
-        egui::CollapsingHeader::new(format!("{} ({})", lang.text("Accepted orders"), old.len()))
-            .default_open(!old.is_empty())
-            .show(ui, |ui| {
-                for o in &old {
-                    ui.label(describe_order(s, o));
-                }
-                if old.is_empty() {
-                    ui.label(lang.text("No accepted orders yet."));
-                }
-            });
-        let options: Vec<_> = sys
-            .routes
-            .iter()
-            .flat_map(|r| {
-                des::portfolio::outputs(r).into_keys().map(|(sink, p)| {
-                    (
-                        (r.id.clone(), sink.clone(), p.clone()),
-                        format!(
-                            "{} · {} · {}",
-                            r.name,
-                            graph
-                                .nodes
-                                .iter()
-                                .find(|n| n.id == sink)
-                                .map_or(&sink, |n| &n.name),
-                            s.material_types.get(&p).unwrap_or(&p)
-                        ),
-                    )
-                })
-            })
-            .collect();
-        if let Some(opt) = options.first()
-            && !options.iter().any(|o| o.0 == self.selected)
-        {
-            self.selected = opt.0.clone();
-        }
-        ui.add_space(4.0);
-        egui::Grid::new("admission-order")
-            .num_columns(2)
-            .spacing([12.0, 8.0])
-            .show(ui, |ui| {
-                ui.label(lang.text("Route output"));
-                egui::ComboBox::from_id_salt("admission-output")
-                    .selected_text(
-                        options
-                            .iter()
-                            .find(|o| o.0 == self.selected)
-                            .map_or(lang.text("Select an output"), |o| &o.1),
-                    )
-                    .show_ui(ui, |ui| {
-                        for (v, label) in &options {
-                            ui.selectable_value(&mut self.selected, v.clone(), label);
-                        }
-                    });
-                ui.end_row();
-                ui.label(lang.text("Quantity"));
-                ui.add(
-                    egui::DragValue::new(&mut self.qty)
-                        .range(1..=u32::MAX)
-                        .suffix(format!(" {}", lang.text("pcs"))),
-                );
-                ui.end_row();
-                ui.label(lang.text("Due date"));
-                calendar_field(ui, &mut self.deadline, start, 1);
-                ui.end_row();
-                ui.label(lang.text("Decision time"))
-                    .on_hover_text(lang.text("The moment in model time when the schedule may change"));
-                calendar_field(ui, &mut self.at, start, 0);
-                ui.end_row();
-                ui.label(lang.text("Reliability"));
-                ui.add(
-                    egui::DragValue::new(&mut self.threshold)
-                        .range(0.01..=100.)
-                        .suffix("%"),
-                );
-                ui.end_row();
-            });
-        ui.collapsing(lang.text("Check and capacity settings"), |ui| {
-            egui::Grid::new("admission-capacity")
-                .num_columns(2)
-                .spacing([12.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label(lang.text("Trials"));
-                    ui.add(egui::DragValue::new(&mut self.trials).range(1..=10000));
-                    ui.end_row();
-                    ui.label(lang.text("Search variants"));
-                    ui.add(egui::DragValue::new(&mut self.budget).range(1..=10000));
-                    ui.end_row();
-                    ui.label(lang.text("Look for extra output up to, pcs"))
-                        .on_hover_text(lang.text("0 checks only the order"));
-                    ui.add(egui::DragValue::new(&mut self.cap).range(0..=10000));
-                    ui.end_row();
-                });
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.section, Section::Order, lang.text("New order"));
+            ui.selectable_value(
+                &mut self.section,
+                Section::Commitments,
+                format!("{} · {}", lang.text("Accepted orders"), old.len()),
+            );
+            ui.selectable_value(
+                &mut self.section,
+                Section::Variants,
+                lang.text("Line variants"),
+            );
+            ui.selectable_value(
+                &mut self.section,
+                Section::Calendar,
+                lang.text("Production calendar"),
+            );
         });
-        let q = Request {
-            order: Order {
-                route: self.selected.0.clone(),
-                sink: self.selected.1.clone(),
-                product: self.selected.2.clone(),
-                quantity: self.qty,
-                deadline_ms: self.deadline,
-            },
-            at_ms: self.at,
-            reliability_pct: self.threshold,
-            trials: self.trials,
-            budget: self.budget,
-            capacity_limit: self.cap,
-        };
-        let key = serde_json::to_string(&q).unwrap();
-        let current = self
-            .checked
-            .as_ref()
-            .is_some_and(|(src, form)| src == input && form == &key);
-        let mut apply = None;
-        if self.job.is_some() {
-            ui.spinner();
-            if ui.button(lang.text("Cancel check")).clicked() {
-                self.job = None;
-                self.message = lang.text("Check cancelled").into();
+        ui.separator();
+        if self.section == Section::Commitments {
+            for o in &old {
+                ui.label(describe_order(s, o));
             }
-        } else if ui
-            .add_enabled(
-                !options.is_empty(),
-                egui::Button::new(egui::RichText::new(lang.text("Check the order")).strong())
-                    .fill(ui.visuals().selection.bg_fill),
-            )
-            .clicked()
-        {
-            let model = s.clone();
-            let (tx, rx) = mpsc::channel();
-            let stop = Arc::new(AtomicBool::new(false));
-            let cancel = stop.clone();
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let result = admission::check(&model, &q, || {
-                    anyhow::ensure!(!cancel.load(Ordering::Relaxed), "Отменено");
-                    Ok(())
-                });
-                let _ = tx.send(result);
-                ctx.request_repaint();
+            if old.is_empty() {
+                ui.label(lang.text("No accepted orders yet."));
+            }
+        }
+        if self.section == Section::Order {
+            let options: Vec<_> = sys
+                .routes
+                .iter()
+                .flat_map(|r| {
+                    des::portfolio::outputs(r).into_keys().map(|(sink, p)| {
+                        (
+                            (r.id.clone(), sink.clone(), p.clone()),
+                            format!(
+                                "{} · {} · {}",
+                                r.name,
+                                graph
+                                    .nodes
+                                    .iter()
+                                    .find(|n| n.id == sink)
+                                    .map_or(&sink, |n| &n.name),
+                                s.material_types.get(&p).unwrap_or(&p)
+                            ),
+                        )
+                    })
+                })
+                .collect();
+            let previous = self.selected.clone();
+            if !options.iter().any(|o| o.0 == self.selected)
+                && let Some(opt) = s.output_plan.as_ref()
+                    .and_then(|plan| options.iter().find(|((route, _, _), _)| route == &plan.route))
+                    .or_else(|| options.first())
+            {
+                self.selected = opt.0.clone();
+            }
+            ui.add_space(4.0);
+            planning_fields(ui, |ui, i| {
+                if i == 0 {
+                    ui.strong(lang.text("Check a new order"));
+                    ui.add_space(6.);
+                    egui::Grid::new("admission-order")
+                        .num_columns(2)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label(lang.text("Route output"));
+                            egui::ComboBox::from_id_salt("admission-output")
+                                .selected_text(
+                                    options
+                                        .iter()
+                                        .find(|o| o.0 == self.selected)
+                                        .map_or(lang.text("Select an output"), |o| &o.1),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for (v, label) in &options {
+                                        ui.selectable_value(&mut self.selected, v.clone(), label);
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(lang.text("Quantity"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.qty)
+                                    .range(1..=u32::MAX)
+                                    .suffix(format!(" {}", lang.text("pcs"))),
+                            );
+                            ui.end_row();
+                            ui.label(lang.text("Due date"));
+                            let scope = output_scope(&self.selected);
+                            if self.selected != previous
+                                && let Some(w) = &self.deadline_work
+                            {
+                                match w.resolve_for(s, &scope) {
+                                    Ok(ms) => self.deadline = ms,
+                                    Err(e) => {
+                                        self.message = e.to_string();
+                                        self.deadline = 0;
+                                    }
+                                }
+                            }
+                            super::technology_ui::work_field(
+                                ui,
+                                &mut self.deadline,
+                                start,
+                                1,
+                                &mut self.deadline_work,
+                                scope,
+                            );
+                            ui.end_row();
+                            ui.label(lang.text("Decision time")).on_hover_text(
+                                lang.text("The moment in model time when the schedule may change"),
+                            );
+                            super::technology_ui::work_field(
+                                ui,
+                                &mut self.at,
+                                start,
+                                0,
+                                &mut self.at_work,
+                                des::planning::WorkScope::Calendar,
+                            );
+                            ui.end_row();
+                            ui.label(lang.text("Reliability"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.threshold)
+                                    .range(0.01..=100.)
+                                    .suffix("%"),
+                            );
+                            ui.end_row();
+                        });
+                } else {
+                    ui.strong(lang.text("Check and capacity settings"));
+                    ui.add_space(6.);
+                    egui::Grid::new("admission-capacity")
+                        .num_columns(2)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label(lang.text("Trials"));
+                            ui.add(egui::DragValue::new(&mut self.trials).range(1..=10000));
+                            ui.end_row();
+                            ui.label(lang.text("Search variants"));
+                            ui.add(egui::DragValue::new(&mut self.budget).range(1..=10000));
+                            ui.end_row();
+                            ui.label(lang.text("Look for extra output up to, pcs"))
+                                .on_hover_text(lang.text("0 checks only the order"));
+                            ui.add(egui::DragValue::new(&mut self.cap).range(0..=10000));
+                            ui.end_row();
+                        });
+                }
             });
-            self.result.clear();
-            self.checked = Some((input.clone(), key));
-            self.job = Some(Job { rx, stop });
-            self.message.clear();
-        }
-        if !self.result.is_empty() && !current {
-            ui.colored_label(super::editor_ui::WARN, lang.text("The conditions changed. Check the order again."));
-        }
-        for row in &self.result {
-            ui.push_id(&row.name, |ui| {
+            let q = Request {
+                order: Order {
+                    route: self.selected.0.clone(),
+                    sink: self.selected.1.clone(),
+                    product: self.selected.2.clone(),
+                    quantity: self.qty,
+                    deadline_work: self.deadline_work.clone(),
+                    deadline_ms: self.deadline,
+                },
+                at_ms: self.at,
+                reliability_pct: self.threshold,
+                trials: self.trials,
+                budget: self.budget,
+                capacity_limit: self.cap,
+            };
+            let key = serde_json::to_string(&q).unwrap();
+            let current = self
+                .checked
+                .as_ref()
+                .is_some_and(|(src, form)| src == input && form == &key);
+            let mut apply = None;
+            if self.job.is_some() {
+                ui.spinner();
+                if ui.button(lang.text("Cancel check")).clicked() {
+                    self.job = None;
+                    self.message = lang.text("Check cancelled").into();
+                }
+            } else if ui
+                .add_enabled(
+                    !options.is_empty(),
+                    egui::Button::new(egui::RichText::new(lang.text("Check the order")).strong())
+                        .fill(ui.visuals().selection.bg_fill),
+                )
+                .clicked()
+            {
+                let model = s.clone();
+                let (tx, rx) = mpsc::channel();
+                let stop = Arc::new(AtomicBool::new(false));
+                let cancel = stop.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let result = admission::check(&model, &q, || {
+                        anyhow::ensure!(!cancel.load(Ordering::Relaxed), "Отменено");
+                        Ok(())
+                    });
+                    let _ = tx.send(result);
+                    ctx.request_repaint();
+                });
+                self.result.clear();
+                self.checked = Some((input.clone(), key));
+                self.job = Some(Job { rx, stop });
+                self.message.clear();
+            }
+            if !self.result.is_empty() && !current {
+                ui.colored_label(
+                    super::editor_ui::WARN,
+                    lang.text("The conditions changed. Check the order again."),
+                );
+            }
+            for row in &self.result {
+                ui.push_id(&row.name, |ui| {
                 ui.separator();
                 ui.strong(&row.name);
                 if let Some(error) = &row.error {
@@ -565,21 +652,26 @@ impl Panel {
                     apply = row.replay.as_deref();
                 }
             });
-        }
-        if let Some(replay) = apply {
-            match admission::accept(s, replay) {
-                Ok(json) => {
-                    *input = json;
-                    self.result.clear();
-                    self.message = "Заказ принят".into();
-                }
-                Err(e) => self.message = e.to_string(),
             }
-            return;
+            if let Some(replay) = apply {
+                match admission::accept(s, replay) {
+                    Ok(json) => {
+                        *input = json;
+                        self.result.clear();
+                        self.message = "Заказ принят".into();
+                    }
+                    Err(e) => self.message = e.to_string(),
+                }
+                return;
+            }
         }
-        ui.collapsing(
-            format!("Варианты линии · {}", admission::line_name(s)),
-            |ui| {
+        if self.section == Section::Variants {
+            ui.strong(format!(
+                "{} · {}",
+                lang.text("Line variants"),
+                admission::line_name(s)
+            ));
+            ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     ui.text_edit_singleline(&mut self.line);
                     if ui.button("Создать копию для изменений").clicked() {
@@ -594,154 +686,37 @@ impl Panel {
                 });
                 for name in s.line_variants.keys().cloned().collect::<Vec<_>>() {
                     if ui.button(format!("Открыть {name}")).clicked() {
-                        if admission::variant(s, &name, false).is_ok() {
-                            *input = serde_json::to_string_pretty(s).unwrap();
+                        match admission::variant(s, &name, false) {
+                            Ok(()) => *input = serde_json::to_string_pretty(s).unwrap(),
+                            Err(e) => self.message = e.to_string(),
                         }
                     }
                 }
-            },
-        );
-        ui.collapsing(
-            "Производственный календарь и график ТО",
-            |ui| {
-                let graph = self
-                    .calendar_draft
-                    .get_or_insert_with(|| s.technology.clone().unwrap());
-                if ui.button("Загрузить смены и персонал стенда").clicked()
-                {
-                    admission::import_staff(graph, project);
-                    graph.workplace.as_mut().unwrap().clock.start = Some(start);
-                    s.technology = Some(graph.clone());
-                    *input = serde_json::to_string_pretty(s).unwrap();
-                    return;
+            });
+        }
+        if self.section == Section::Calendar {
+            let draft = self.calendar_draft.get_or_insert_with(||s.technology.clone().unwrap());
+            let snapshot = |g:&des::technology::Technology| serde_json::to_vec(&(&g.workplace,g.nodes.iter().map(|n|(&n.maintenance,&n.work)).collect::<Vec<_>>())).unwrap();
+            let before = snapshot(draft);
+            if self.calendar.draw(ui,draft,start,self.at,lang) {
+                admission::import_staff(draft,project);
+                draft.workplace.as_mut().unwrap().clock.start=Some(start);
+            }
+            if before != snapshot(draft) {
+                let changed = || -> anyhow::Result<String> {
+                    des::technology::workforce::validate(draft)?;
+                    anyhow::ensure!(draft.nodes.iter().flat_map(|n|&n.maintenance).all(|w|w.start_ms<w.end_ms && w.end_ms<=des::MAX_TIME),"Окончание ТО должно быть позже начала");
+                    let mut next=s.clone();
+                    next.technology=Some(draft.clone());
+                    des::planning::recalculate(&mut next)?;
+                    Ok(serde_json::to_string_pretty(&next)?)
+                };
+                match changed() {
+                    Ok(json)=>{*input=json; self.message.clear();}
+                    Err(e)=>self.message=format!("Изменение не применено · {e}"),
                 }
-                if graph.workplace.is_none() {
-                    if ui.button("Настроить календарь линии").clicked() {
-                        let mut p = Workplace::default();
-                        p.clock.start = Some(start);
-                        graph.workplace = Some(p);
-                    } else {
-                        return;
-                    }
-                }
-                let p = graph.workplace.as_mut().unwrap();
-                for (name, cal) in &mut p.clock.calendars {
-                    ui.collapsing(name, |ui| {
-                        shifts(ui, &mut cal.weekly, true);
-                        for (d, rows) in &mut cal.overrides {
-                            ui.push_id(d, |ui| {
-                                ui.label(format!("Исключение {d} (без смен — выходной)"));
-                                shifts(ui, rows, false);
-                            });
-                        }
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.exception)
-                                    .hint_text("ГГГГ-ММ-ДД"),
-                            );
-                            if ui.button("Добавить исключение").clicked() {
-                                if let Ok(d) = self.exception.parse::<NaiveDate>() {
-                                    cal.overrides.entry(d).or_default();
-                                } else {
-                                    self.message = "Введите дату в формате ГГГГ-ММ-ДД".into();
-                                }
-                            }
-                        });
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut self.calendar_name);
-                    if ui.button("Добавить календарь").clicked()
-                        && !self.calendar_name.trim().is_empty()
-                    {
-                        p.clock
-                            .calendars
-                            .entry(self.calendar_name.trim().into())
-                            .or_insert_with(Calendar::default);
-                        self.calendar_name.clear();
-                    }
-                });
-                let mut remove = None;
-                for (i, c) in p.crews.iter_mut().enumerate() {
-                    ui.push_id(i, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label("Участок");
-                            ui.text_edit_singleline(&mut c.area);
-                            ui.selectable_value(&mut c.role, Role::Operator, "Оператор");
-                            ui.selectable_value(&mut c.role, Role::Technician, "Наладчик");
-                            ui.add(egui::DragValue::new(&mut c.count).range(1..=1000));
-                            egui::ComboBox::from_id_salt("calendar")
-                                .selected_text(&c.calendar)
-                                .show_ui(ui, |ui| {
-                                    for k in p.clock.calendars.keys() {
-                                        ui.selectable_value(&mut c.calendar, k.clone(), k);
-                                    }
-                                });
-                            if ui.small_button("Удалить").clicked() {
-                                remove = Some(i);
-                            }
-                        })
-                    });
-                }
-                if let Some(i) = remove {
-                    p.crews.remove(i);
-                }
-                if ui.button("Добавить персонал").clicked() {
-                    p.crews.push(Crew {
-                        role: Role::Operator,
-                        area: "shop".into(),
-                        count: 1,
-                        calendar: p.clock.calendars.keys().next().cloned().unwrap_or_default(),
-                    });
-                }
-                for n in graph.nodes.iter_mut().filter(|n| n.kind == Kind::Machine) {
-                    ui.collapsing(format!("ТО · {}", n.name), |ui| {
-                        let mut remove = None;
-                        for (i, w) in n.maintenance.iter_mut().enumerate() {
-                            ui.push_id(i, |ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    calendar_field(ui, &mut w.start_ms, start, 0);
-                                    calendar_field(ui, &mut w.end_ms, start, 1);
-                                    if ui.small_button("Удалить").clicked() {
-                                        remove = Some(i);
-                                    }
-                                })
-                            });
-                        }
-                        if let Some(i) = remove {
-                            n.maintenance.remove(i);
-                        }
-                        if ui.button("Добавить окно ТО").clicked() {
-                            n.maintenance.push(Maintenance {
-                                start_ms: self.at,
-                                end_ms: self.at + 3600000,
-                            });
-                        }
-                    });
-                }
-                if ui.button("Сохранить календарь и график ТО").clicked()
-                {
-                    match des::technology::workforce::validate(graph).and_then(|_| {
-                        anyhow::ensure!(
-                            graph
-                                .nodes
-                                .iter()
-                                .flat_map(|n| &n.maintenance)
-                                .all(|w| w.start_ms < w.end_ms && w.end_ms <= des::MAX_TIME),
-                            "Окончание ТО должно быть позже начала"
-                        );
-                        Ok(())
-                    }) {
-                        Ok(()) => {
-                            s.technology = Some(graph.clone());
-                            *input = serde_json::to_string_pretty(s).unwrap();
-                            self.message = "Календарь сохранён".into();
-                        }
-                        Err(e) => self.message = e.to_string(),
-                    }
-                }
-            },
-        );
+            }
+        }
         if !self.message.is_empty() {
             ui.label(&self.message);
         }

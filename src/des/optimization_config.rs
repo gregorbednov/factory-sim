@@ -11,6 +11,8 @@ pub enum Objective {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizon_work: Option<super::planning::WorkTime>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orders: Vec<super::portfolio::Order>,
     #[serde(default = "default_budget")]
@@ -35,6 +37,7 @@ fn default_budget() -> u32 {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            horizon_work: None,
             orders: Vec::new(),
             search_budget: default_budget(),
             route: String::new(),

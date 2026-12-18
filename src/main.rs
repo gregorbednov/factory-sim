@@ -1,11 +1,14 @@
 #![cfg_attr(all(windows, feature = "desktop-package"), windows_subsystem = "windows")]
-
 mod benchmark;
 mod des;
 mod des_cli;
 mod examples;
 mod exchange;
-mod factory;
+use factory_core as factory;
+mod fsa_drawing;
+mod fsa_release;
+#[path = "studio/i18n.rs"]
+mod i18n;
 mod experiment;
 #[cfg(any(feature = "studio", test))]
 mod history;
@@ -26,7 +29,7 @@ mod studio;
 
 use std::{
     fs,
-    io::Write,
+    io::{BufWriter, Write},
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -95,6 +98,9 @@ enum Commands {
         replications: usize,
         #[arg(long, default_value_t = 1)]
         workers: usize,
+        /// Set the process-wide CPU budget for the embedded Go runtime.
+        #[arg(long)]
+        go_max_procs: Option<std::num::NonZeroU32>,
         #[arg(long)]
         seed: Option<u64>,
         #[arg(long)]
@@ -134,6 +140,11 @@ enum Commands {
         project: PathBuf,
         #[arg(long)]
         output: PathBuf,
+    },
+    /// Inspect functional automation diagrams in a project.
+    Fsa {
+        #[command(subcommand)]
+        command: FsaCommand,
     },
     /// Export a scene instance as an equipment package.
     ExportEquipment {
@@ -195,7 +206,7 @@ enum Commands {
         /// Run a deterministic number of ticks without a network connection.
         #[arg(long, conflicts_with = "seconds")]
         ticks: Option<u64>,
-        /// Run with the wall clock and enabled I/O drivers. Omit to wait for Ctrl-C.
+        /// Run with the wall clock. Omit to wait for Ctrl-C.
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
         seconds: Option<u64>,
         /// Read an ordered JSON array of actuator changes at specified ticks.
@@ -204,8 +215,16 @@ enum Commands {
         /// Output periodic snapshots as JSON Lines.
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
         trace_every: Option<u64>,
-        /// Disable the configured I/O drivers in a real-time run.
-        #[arg(long)]
+        /// Write embedded PLC inputs and outputs at every scan to a new JSON Lines file.
+        #[arg(long, requires = "ticks", conflicts_with = "seconds", value_name = "FILE")]
+        plc_scan_log: Option<PathBuf>,
+        /// Warn while the published simulation time exceeds this lag behind wall time.
+        #[arg(long, conflicts_with = "ticks", value_parser = clap::value_parser!(u64).range(1..))]
+        lag_tolerance_ms: Option<u64>,
+        /// Allow the project's enabled external PLC profiles for this real-time run.
+        #[arg(long, conflicts_with_all = ["ticks", "no_io"])]
+        enable_io: bool,
+        #[arg(long, hide = true)]
         no_io: bool,
     },
     /// Validate or run a discrete-event production model.
@@ -233,13 +252,111 @@ enum Commands {
     #[cfg(feature = "mcp")]
     Mcp {
         project: Option<PathBuf>,
-        #[arg(long)]
+        /// Allow the project's enabled external PLC profiles for this session.
+        #[arg(long, requires = "project", conflicts_with = "no_io")]
+        enable_io: bool,
+        #[arg(long, hide = true)]
         no_io: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum FsaCommand {
+    /// List FSA quantity codes, instrument symbols and process equipment designations.
+    Catalog,
+    /// List sheets, loops, bindings and binding diagnostics as JSON.
+    Inspect {
+        project: PathBuf,
+        /// Inspect one sheet by ID (main or variant/<id>).
+        #[arg(long, conflicts_with = "loop_id")]
+        sheet: Option<String>,
+        /// Inspect one loop by stable ID.
+        #[arg(long)]
+        loop_id: Option<u32>,
+    },
+    /// Apply a batch of typed FSA edit operations to a project.
+    Edit {
+        project: PathBuf,
+        /// JSON array of FSA edit operations.
+        #[arg(long)]
+        actions: PathBuf,
+        /// Write the edited .factory project here.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Edit an SPDS sheet or the technology drawing used as its basis.
+    EditSheet {
+        project: PathBuf,
+        #[arg(long)]
+        sheet: String,
+        #[arg(long)]
+        actions: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Import a flattened text DXF as the technology basis of an SPDS sheet.
+    ImportDxfBasis {
+        project: PathBuf,
+        #[arg(long)]
+        sheet: String,
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        designation: String,
+        #[arg(long, value_enum, default_value = "process-connections")]
+        kind: project::diagram::TechnologyBasisKind,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Create an SPDS sheet or a technology drawing.
+    CreateSheet {
+        project: PathBuf,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, required_unless_present = "technology", conflicts_with = "technology")]
+        view: Option<project::diagram::SpdsView>,
+        #[arg(long, value_enum)]
+        technology: Option<project::diagram::DiagramKind>,
+        /// Circuit ID for a structural SPDS sheet.
+        #[arg(long, conflicts_with = "technology")]
+        circuit: Option<String>,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Check composed SPDS sheets and report issues as JSON.
+    Review {
+        project: PathBuf,
+        #[arg(long)]
+        sheet: Option<String>,
+        /// Exit with an error after printing the report if it contains blocking findings.
+        #[arg(long)]
+        strict: bool,
+        /// Exit with an error if engineer checks are missing or outdated.
+        #[arg(long)]
+        require_manual_checks: bool,
+    },
+    /// Publish selected SPDS sheets as a vector PDF and print a JSON report.
+    Export {
+        project: PathBuf,
+        /// Sheet ID. Repeat to select multiple sheets, or omit for all sheets.
+        #[arg(long)]
+        sheet: Vec<String>,
+        #[arg(long, default_value = "russian")]
+        language: i18n::Language,
+        /// Publish a marked draft even when drawing checks are incomplete.
+        #[arg(long)]
+        draft: bool,
+        #[arg(long)]
+        output: PathBuf,
     },
 }
 
 #[derive(Args)]
 struct PhysicalRun {
+    #[command(flatten)]
+    execution: experiment::Execution,
     project: PathBuf,
     #[arg(long)]
     ticks: u64,
@@ -317,6 +434,111 @@ fn main() -> Result<()> {
         Commands::DwsimTankReference { assembly, pause_at_second } => {
             sim::dwsim::run(&assembly, pause_at_second)
         }
+        Commands::Fsa {
+            command: FsaCommand::Catalog,
+        } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&project::diagram::notation_catalog())?
+            );
+            Ok(())
+        }
+        Commands::Fsa {
+            command: FsaCommand::Export { project, sheet, language, draft, output },
+        } => {
+            anyhow::ensure!(output.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")), "FSA export requires a .pdf output path");
+            let project = Project::load(&project)?;
+            let release = fsa_release::export(&project, &sheet, language, draft)?;
+            println!("{}", serde_json::to_string_pretty(&release.report)?);
+            let pdf = release.pdf.context("FSA export blocked by publication checks")?;
+            project::save_bytes(&output, &pdf)
+        }
+        Commands::Fsa {
+            command:
+                FsaCommand::Inspect {
+                    project,
+                    sheet,
+                    loop_id,
+                },
+        } => {
+            let project = Project::load(&project)?;
+            let inspection = project::diagram::inspect(&project, sheet.as_deref(), loop_id)?;
+            println!("{}", serde_json::to_string_pretty(&inspection)?);
+            Ok(())
+        }
+        Commands::Fsa {
+            command:
+                FsaCommand::Edit {
+                    project,
+                    actions,
+                    output,
+                },
+        } => {
+            let bytes =
+                fs::read(&project).with_context(|| format!("read {}", project.display()))?;
+            let actions = serde_json::from_slice(&fs::read(&actions)?)
+                .context("invalid FSA edit operations")?;
+            let updated = project::diagram::edit_archive(&bytes, actions)?;
+            project::save_bytes(&output, &updated)
+        }
+        Commands::Fsa {
+            command: FsaCommand::EditSheet { project, sheet, actions, output },
+        } => {
+            let bytes = fs::read(&project).with_context(|| format!("read {}", project.display()))?;
+            let actions = serde_json::from_slice(&fs::read(&actions)?)
+                .context("invalid FSA sheet edit operations")?;
+            let updated = project::diagram::edit_sheet_archive(&bytes, &sheet, actions)?;
+            project::save_bytes(&output, &updated)
+        }
+        Commands::Fsa {
+            command: FsaCommand::ImportDxfBasis { project, sheet, file, designation, kind, output },
+        } => {
+            use std::io::Read;
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            let bytes = fs::read(&project).with_context(|| format!("read {}", project.display()))?;
+            let filename = file.file_name().and_then(|name| name.to_str()).context("invalid DXF filename")?;
+            let mut dxf = Vec::new();
+            fs::File::open(&file)
+                .with_context(|| format!("read {}", file.display()))?
+                .take(project::attachment::MAX_ATTACHMENT_BYTES as u64 + 1)
+                .read_to_end(&mut dxf)?;
+            let updated = project::diagram::edit_sheet_archive(&bytes, &sheet, vec![
+                project::diagram::SheetEdit::ImportDxfBasis {
+                    filename: filename.to_owned(), content_base64: STANDARD.encode(dxf), designation,
+                    kind, placement: None,
+                },
+            ])?;
+            project::save_bytes(&output, &updated)
+        }
+        Commands::Fsa {
+            command: FsaCommand::CreateSheet { project, id, name, view, technology, circuit, output },
+        } => {
+            let bytes = fs::read(&project).with_context(|| format!("read {}", project.display()))?;
+            let updated = project::diagram::create_sheet_archive(&bytes, &id, &name, view, technology, circuit.as_deref())?;
+            project::save_bytes(&output, &updated)
+        }
+        Commands::Fsa {
+            command:
+                FsaCommand::Review {
+                    project,
+                    sheet,
+                    strict,
+                    require_manual_checks,
+                },
+        } => {
+            let project = Project::load(&project)?;
+            let report = project::diagram::review(&project, sheet.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            anyhow::ensure!(
+                !strict || !report.has_blockers(),
+                "FSA sheet review has blocking findings"
+            );
+            anyhow::ensure!(
+                !require_manual_checks || report.manual_checks_complete,
+                "FSA engineer checks are missing or outdated"
+            );
+            Ok(())
+        }
         Commands::PlcBackends=>{
             let registry=softplc::Registry::builtin()?;
             let backends:Vec<_>=registry.backends().map(|b|serde_json::json!({"id":b.id(),"version":b.version(),"capabilities":b.capabilities(),"starter":b.starter_program()})).collect();
@@ -390,8 +612,7 @@ fn main() -> Result<()> {
                 println!("{kind:?} · {}", project.display());
                 return Ok(());
             }
-            let project: Project = serde_json::from_value(value)?;
-            project.validate()?;
+            let project = validate_project_document(value)?;
             println!(
                 "{}: {} parts, {} tags, {} enabled drivers",
                 project.name,
@@ -488,6 +709,7 @@ fn main() -> Result<()> {
             ticks,
             replications,
             workers,
+            go_max_procs,
             seed,
             scenario,
             script,
@@ -502,6 +724,12 @@ fn main() -> Result<()> {
             verify_memory_scope()?;
             let mut scene = Project::load(&project)?;
             let seed = seed.unwrap_or(scene.production.seed);
+            let comparison = compare.as_deref().map(Project::load).transpose()?.map(|p| p.controllers);
+            softplc::configure_batch_workers(
+                scene.controllers.iter().chain(comparison.iter().flatten()),
+                workers.min(replications),
+                go_max_procs,
+            )?;
             let scenario = scenario
                 .map(fs::read)
                 .transpose()?
@@ -540,8 +768,8 @@ fn main() -> Result<()> {
                 )
             };
             let mut variants = vec![run(&scene)?];
-            if let Some(path) = compare {
-                scene.controllers = Project::load(&path)?.controllers;
+            if let Some(controllers) = comparison {
+                scene.controllers = controllers;
                 variants.push(run(&scene)?);
             }
             let failed = variants
@@ -577,11 +805,14 @@ fn main() -> Result<()> {
             seconds,
             script,
             trace_every,
+            plc_scan_log,
+            lag_tolerance_ms,
+            enable_io,
             dwsim,
             dwsim_worker,
             dwsim_step_ms,
             factory_water,
-            no_io,
+            ..
         } => {
             let mut project = if dwsim || dwsim_worker.is_some() || dwsim_step_ms.is_some() {
                 Project::load_for_dwsim(&project)?
@@ -605,9 +836,9 @@ fn main() -> Result<()> {
             #[cfg(target_arch = "wasm32")]
             anyhow::ensure!(dwsim_worker.is_none(), "DWSIM requires a native worker process");
             if let Some(ticks) = ticks {
-                run_offline(sim, ticks, script, trace_every)
+                run_offline(sim, ticks, script, trace_every, plc_scan_log)
             } else {
-                run_realtime(sim, seconds, trace_every, !no_io)
+                run_realtime(sim, seconds, trace_every, enable_io, lag_tolerance_ms)
             }
         }
         Commands::Des { command } => des_cli::execute(command),
@@ -616,6 +847,7 @@ fn main() -> Result<()> {
             run.script.as_deref(),
             run.ticks,
             &run.seeds,
+            run.execution,
             &run.output,
         ),
         Commands::TraceTransfers { run, events } => des_cli::trace_transfers(
@@ -623,6 +855,7 @@ fn main() -> Result<()> {
             run.script.as_deref(),
             run.ticks,
             &run.seeds,
+            run.execution,
             &run.output,
             events.as_deref(),
         ),
@@ -632,12 +865,97 @@ fn main() -> Result<()> {
             run.script.as_deref(),
             run.ticks,
             &run.seeds,
+            run.execution,
             &run.output,
         ),
         #[cfg(feature = "mcp")]
-        Commands::Mcp { project, no_io } => {
-            mcp::run(project.as_deref().map(Project::load).transpose()?, !no_io)
+        Commands::Mcp {
+            project, enable_io, ..
+        } => mcp::run(
+            project.as_deref().map(Project::load).transpose()?,
+            enable_io,
+        ),
+    }
+}
+
+fn validate_project_document(value: serde_json::Value) -> Result<Project> {
+    let project = Project::from_document(value)?;
+    project.validate()?;
+    // Check the plan here, rather than on load, so Studio can still open a draft
+    // for editing and the physical stand can run without a finished plan.
+    if let Some(plan) = &project.production_model {
+        plan.validate().context("invalid embedded DES plan")?;
+    }
+    Ok(project)
+}
+
+#[cfg(test)]
+mod cli_safety_tests {
+    use super::*;
+
+    #[test]
+    fn validate_checks_the_des_plan_inside_a_project() -> Result<()> {
+        let example = include_bytes!("../examples/handoff-des.factory");
+        let mut document = factory::Reader::new(example)?.content()?;
+        validate_project_document(document.clone())?;
+        document["production_model"]["products"]["machined-base"]["route"][1]["stage"] =
+            "unknown-stage".into();
+        let bytes = factory::encode(factory::Kind::Project, document)?;
+        let document = factory::Reader::new(&bytes)?.content()?;
+        let error = validate_project_document(document).unwrap_err();
+        assert!(format!("{error:#}").contains("unknown stage unknown-stage"));
+        Ok(())
+    }
+
+    #[test]
+    fn realtime_cli_requires_explicit_external_io_opt_in() {
+        let parse = |flags: &[&str]| {
+            Cli::try_parse_from(
+                ["factory-sim", "run", "project.factory"]
+                    .into_iter()
+                    .chain(flags.iter().copied()),
+            )
+        };
+        for (flags, expected) in [
+            (&[][..], false),
+            (&["--no-io"][..], false),
+            (&["--enable-io"][..], true),
+        ] {
+            assert!(matches!(
+                parse(flags).unwrap().command,
+                Commands::Run { enable_io, .. } if enable_io == expected
+            ));
         }
+        assert!(parse(&["--enable-io", "--ticks", "1"]).is_err());
+        assert!(parse(&["--enable-io", "--no-io"]).is_err());
+    }
+
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn mcp_cli_requires_explicit_external_io_opt_in() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["factory-sim", "mcp"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(matches!(
+            parse(&["project.factory"]).unwrap().command,
+            Commands::Mcp {
+                enable_io: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            parse(&["project.factory", "--enable-io"]).unwrap().command,
+            Commands::Mcp {
+                enable_io: true,
+                ..
+            }
+        ));
+        assert!(parse(&["--enable-io"]).is_err());
+        assert!(parse(&["project.factory", "--enable-io", "--no-io"]).is_err());
     }
 }
 
@@ -646,7 +964,16 @@ fn run_offline(
     ticks: u64,
     script: Option<PathBuf>,
     trace_every: Option<u64>,
+    plc_scan_log: Option<PathBuf>,
 ) -> Result<()> {
+    let mut scan_log = plc_scan_log
+        .map(|path| {
+            fs::File::create_new(&path)
+                .map(BufWriter::new)
+                .with_context(|| format!("Could not create the PLC scan log at {}.", path.display()))
+        })
+        .transpose()?;
+    sim.monitor_controller_scans = scan_log.is_some();
     let script = script
         .as_ref()
         .map(|path| factory::read(path,factory::Kind::Commands))
@@ -657,12 +984,61 @@ fn run_offline(
     let ticks = sim.steps_available(ticks);
     for _ in 0..ticks {
         experiment::step(&mut sim, &mut events)?;
+        if let Some(log) = &mut scan_log {
+            sim.write_controller_scans(log)?;
+        }
         if trace_every.is_some_and(|period| sim.tick.is_multiple_of(period)) && sim.tick != ticks {
             println!("{}", serde_json::to_string(&sim.snapshot())?);
         }
     }
+    if let Some(log) = &mut scan_log {
+        log.flush()?;
+    }
     println!("{}", serde_json::to_string(&sim.snapshot())?);
     Ok(())
+}
+
+struct LagInterval {
+    began: Duration,
+    peak: Duration,
+}
+
+struct RealTimeLag {
+    tolerance: Duration,
+    interval: Option<LagInterval>,
+}
+
+impl RealTimeLag {
+    fn observe(&mut self, elapsed: Duration, tick: u64, start_tick: u64) {
+        let simulated = Duration::from_secs_f64(
+            tick.saturating_sub(start_tick) as f64 / f64::from(sim::HZ),
+        );
+        let lag = elapsed.saturating_sub(simulated);
+        if lag <= self.tolerance {
+            self.finish(elapsed, tick, "recovered");
+        } else if let Some(interval) = &mut self.interval {
+            interval.peak = interval.peak.max(lag);
+        } else {
+            log::warn!(
+                "Real-time lag started at {:.1} ms (published tick {tick}, lag {:.1} ms, tolerance {:.1} ms).",
+                elapsed.as_secs_f64() * 1000.0,
+                lag.as_secs_f64() * 1000.0,
+                self.tolerance.as_secs_f64() * 1000.0,
+            );
+            self.interval = Some(LagInterval { began: elapsed, peak: lag });
+        }
+    }
+
+    fn finish(&mut self, elapsed: Duration, tick: u64, reason: &str) {
+        if let Some(interval) = self.interval.take() {
+            log::warn!(
+                "Real-time lag interval {:.1}–{:.1} ms (published tick {tick}, peak {:.1} ms, {reason}).",
+                interval.began.as_secs_f64() * 1000.0,
+                elapsed.as_secs_f64() * 1000.0,
+                interval.peak.as_secs_f64() * 1000.0,
+            );
+        }
+    }
 }
 
 fn run_realtime(
@@ -670,9 +1046,11 @@ fn run_realtime(
     seconds: Option<u64>,
     trace_every: Option<u64>,
     io: bool,
+    lag_tolerance_ms: Option<u64>,
 ) -> Result<()> {
     let session = Session::from_simulation(simulation, io)?;
     let handle = &session.runtime.handle;
+    let start_tick = handle.snapshot().tick;
     handle.execute(Action::Run)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -682,6 +1060,10 @@ fn run_realtime(
         let mut timer = tokio::time::interval(Duration::from_millis(10));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last_published = 0;
+        let mut lag_monitor = lag_tolerance_ms.map(|milliseconds| RealTimeLag {
+            tolerance: Duration::from_millis(milliseconds),
+            interval: None,
+        });
         let signal = tokio::signal::ctrl_c();
         tokio::pin!(signal);
         loop {
@@ -689,19 +1071,29 @@ fn run_realtime(
                 result = &mut signal => { result?; break; }
                 _ = timer.tick() => {
                     let snapshot = handle.snapshot();
+                    let elapsed = started.elapsed();
+                    if let Some(monitor) = &mut lag_monitor {
+                        monitor.observe(elapsed, snapshot.tick, start_tick);
+                    }
                     if !snapshot.running {
                         if let Some(error) = snapshot.controller_error.as_deref() {
+                            if let Some(monitor) = &mut lag_monitor {
+                                monitor.finish(elapsed, snapshot.tick, "simulation stopped");
+                            }
                             anyhow::bail!("{error}");
                         }
                         break;
                     }
-                    if seconds.is_some_and(|seconds| started.elapsed().as_secs() >= seconds) { break; }
+                    if seconds.is_some_and(|seconds| elapsed.as_secs() >= seconds) { break; }
                     if trace_every.is_some_and(|period| snapshot.tick - last_published >= period) {
                         println!("{}", serde_json::to_string(&*snapshot)?);
                         last_published = snapshot.tick;
                     }
                 }
             }
+        }
+        if let Some(monitor) = &mut lag_monitor {
+            monitor.finish(started.elapsed(), handle.snapshot().tick, "run ended");
         }
         handle.execute(Action::Pause)?;
         println!("{}", serde_json::to_string(&*handle.snapshot())?);

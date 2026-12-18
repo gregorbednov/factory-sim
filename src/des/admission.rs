@@ -163,10 +163,10 @@ pub fn variant(s: &mut Scenario, name: &str, create: bool) -> Result<()> {
         !name.is_empty() && name != current,
         "Введите другое название варианта"
     );
-    let graph = s
-        .technology
-        .as_ref()
-        .context("Нужна технологическая система")?;
+    // A referenced shift may not exist on another line. Commit the switch
+    // only after all relative deadlines resolve on its calendar.
+    let mut candidate = s.clone();
+    let graph = candidate.technology.take().context("Нужна технологическая система")?;
     let next = if create {
         ensure!(
             !s.line_variants.contains_key(name),
@@ -174,13 +174,15 @@ pub fn variant(s: &mut Scenario, name: &str, create: bool) -> Result<()> {
         );
         graph.clone()
     } else {
-        s.line_variants
+        candidate.line_variants
             .remove(name)
             .context("Вариант линии не найден")?
     };
-    s.line_variants.insert(current, graph.clone());
-    s.line_name = name.to_string();
-    s.technology = Some(next);
+    candidate.line_variants.insert(current, graph);
+    candidate.line_name = name.to_string();
+    candidate.technology = Some(next);
+    super::planning::recalculate(&mut candidate)?;
+    *s = candidate;
     Ok(())
 }
 
@@ -197,6 +199,7 @@ fn rates(
     trial.target_good = None;
     trial.output_plan = None;
     trial.portfolio = Some(plan.clone());
+    trial.horizon_work = None;
     trial.horizon_ms = plan.orders.iter().map(|o| o.deadline_ms).max();
     trial.validate()?;
     let graph = trial.technology.as_ref().unwrap();
@@ -413,7 +416,7 @@ pub fn check(
 ) -> Result<Vec<LineResult>> {
     ensure!(
         q.order.quantity > 0
-            && q.order.deadline_ms > q.at_ms
+            && (q.order.deadline_work.is_some() || q.order.deadline_ms > q.at_ms)
             && q.at_ms >= model.plan_history.last().map_or(0, |h| h.until_ms),
         "Проверьте момент решения, количество и срок заказа"
     );
@@ -451,7 +454,17 @@ pub fn check(
             replay: None,
             error: None,
         };
-        if let Err(e) = evaluate(s, q, &mut tick, &mut row) {
+        let evaluate_line = || -> Result<()> {
+            super::planning::recalculate(&mut s)?;
+            let mut q = q.clone();
+            if let Some(w) = &q.order.deadline_work {
+                q.order.deadline_ms =
+                    w.resolve_for(&s, &super::planning::WorkScope::order(&q.order))?;
+                ensure!(q.order.deadline_ms > q.at_ms, "Срок до момента решения");
+            }
+            evaluate(s, &q, &mut tick, &mut row)
+        };
+        if let Err(e) = evaluate_line() {
             tick()?;
             row.error = Some(e.to_string());
         }
@@ -461,7 +474,14 @@ pub fn check(
 }
 pub fn accept(current: &Scenario, replay: &str) -> Result<String> {
     let mut next = Scenario::parse(replay)?;
-    let old = current
+    let mut lines = current.clone();
+    if line_name(current) != line_name(&next) {
+        let name = line_name(&next).to_string();
+        variant(&mut lines, &name, false)?;
+    } else {
+        super::planning::recalculate(&mut lines)?;
+    }
+    let old = lines
         .commitments()
         .map_or(&[][..], |p| p.orders.as_slice());
     let proposed = next
@@ -472,11 +492,6 @@ pub fn accept(current: &Scenario, replay: &str) -> Result<String> {
         proposed.orders.len() == old.len() + 1 && proposed.orders.starts_with(old),
         "Действующие заказы изменились. Пересчитайте предложение"
     );
-    let mut lines = current.clone();
-    if line_name(current) != line_name(&next) {
-        let name = line_name(&next).to_string();
-        variant(&mut lines, &name, false)?;
-    }
     ensure!(
         serde_json::to_value(&lines.technology)? == serde_json::to_value(&next.technology)?,
         "Технологическая система изменилась. Пересчитайте предложение"

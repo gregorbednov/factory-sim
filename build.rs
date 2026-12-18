@@ -1,11 +1,17 @@
 // Built-in samples use the same .factory files that users open from disk.
-#[allow(dead_code)]
-#[path = "src/factory.rs"]
-mod factory;
-use std::{env, fs, path::PathBuf};
+use factory_core as factory;
+use std::{env, fs, path::{Path, PathBuf}};
+
 fn main() -> anyhow::Result<()> {
-    println!("cargo:rerun-if-changed=Cargo.lock");
-    let lock = fs::read_to_string("Cargo.lock")?;
+    write_build_inputs(Path::new(env!("CARGO_MANIFEST_DIR")))
+}
+
+pub(crate) fn write_build_inputs(root: &Path) -> anyhow::Result<()> {
+    let root = root.canonicalize()?;
+    println!("cargo:rustc-env=FACTORY_SOURCE_ROOT={}", root.display());
+    let lock_path = root.join("Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lock_path.display());
+    let lock = fs::read_to_string(lock_path)?;
     for (package, key) in [
         ("rapier3d", "FACTORY_RAPIER_VERSION"),
         ("k", "FACTORY_K_VERSION"),
@@ -22,10 +28,10 @@ fn main() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("missing locked version for {package}"))?;
         println!("cargo:rustc-env={key}={version}");
     }
-    println!("cargo:rerun-if-changed=examples");
-    println!("cargo:rerun-if-changed=src/factory.rs");
+    let examples = root.join("examples");
+    println!("cargo:rerun-if-changed={}", examples.display());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for entry in fs::read_dir("examples")? {
+    for entry in fs::read_dir(examples)? {
         let path = entry?.path();
         if path.extension().is_none_or(|ext| ext != "factory") {
             continue;

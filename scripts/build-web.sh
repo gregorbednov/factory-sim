@@ -35,10 +35,15 @@ wasm-bindgen --target web --no-typescript --out-dir "$output/app/pkg" \
 
 # Keep the JavaScript loader and WASM on the same release across browser caches.
 app="$output/app"
-revision="$(cat web/app/index.html "$app/app.css" "$app/app.js" "$app/production.css" "$app/production.js" "$app/production-worker.js" "$app/optimization.js" "$app/admission.js" "$app/planning-calendar.js" "$app/measurement-review.js" "$app/transfer-review.js" "$app/engine.js" "$app/route-editor.js" "$app/technology-editor.js" "$app/network-editor.js" \
+revision="$(cat web/app/index.html "$app/app.css" "$app/app.js" "$app/production.css" "$app/production.js" "$app/production-worker.js" "$app/optimization.js" "$app/admission.js" "$app/planning-calendar.js" "$app/planning-inputs.js" "$app/measurement-review.js" "$app/transfer-review.js" "$app/engine.js" "$app/route-editor.js" "$app/technology-editor.js" "$app/network-editor.js" "$app/route-map.js" \
     "$app"/production-examples/*.factory "$app/pkg/factory_sim.js" "$app/pkg/factory_sim_bg.wasm" | cksum | awk '{print $1}')"
 version="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
-printf '{"revision":"%s","version":"%s"}\n' "$revision" "$version" > "$app/build.json"
+commit="${GITHUB_SHA:-}"
+if [[ -n "$commit" && ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Invalid GitHub source revision" >&2
+    exit 1
+fi
+printf '{"revision":"%s","version":"%s","commit":"%s"}\n' "$revision" "$version" "$commit" > "$app/build.json"
 sed -e "s|content=\"development\"|content=\"$version\"|" \
     -e "s|src=\"./app.js\"|src=\"./app.js?v=$revision\"|" \
     -e "s|href=\"./app.css\"|href=\"./app.css?v=$revision\"|" \

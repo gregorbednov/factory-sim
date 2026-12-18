@@ -1,6 +1,6 @@
 //! Headless and Studio commissioning runs share PhysicalExperiment's tick lifecycle.
 use super::*;
-use crate::project::signal_fault::SignalFault;
+use crate::project::{replay::ControllerSeed, signal_fault::SignalFault};
 use rand::Rng;
 use serde_json::json;
 use std::{
@@ -16,12 +16,20 @@ use std::{
 pub struct Scenario {
     #[serde(default)]
     record: Vec<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    hash_trace: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    replication_order: Vec<usize>,
     pub memory_limit_mib: Option<u64>,
     workcell: Option<Workcell>,
     routing: Option<Routing>,
     faults: Vec<FaultEvent>,
     checks: Vec<Check>,
 }
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Finite batch in scanner order. Each parcel must reach its assigned exit by the horizon.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -147,22 +155,31 @@ enum Operator {
 
 impl Test {
     fn holds(&self, sim: &Simulation) -> Result<bool> {
-        fn number(v: Value) -> f64 {
-            match v {
-                Value::Bool(b) => u8::from(b).into(),
-                Value::Float(x) => x.into(),
-                Value::Int(x) => x.into(),
-            }
+        use std::cmp::Ordering::{Equal, Greater, Less};
+
+        fn legacy_number(value: Value) -> Result<f64> {
+            Ok(match value {
+                Value::Bool(value) => u8::from(value).into(),
+                Value::Float(value) => value.into(),
+                Value::Int(value) => value.into(),
+                Value::Extended(_) => {
+                    anyhow::bail!("extended signals require a comparison value of the same type")
+                }
+            })
         }
-        let a = number(sim.signal(&self.tag)?);
-        let b = number(self.value);
+
+        let actual = sim.signal(&self.tag)?;
+        let order = match (actual, self.value) {
+            (Value::Extended(a), Value::Extended(b)) if a.kind() == b.kind() => a.partial_cmp(&b),
+            (a, b) => legacy_number(a)?.partial_cmp(&legacy_number(b)?),
+        };
         Ok(match self.op {
-            Operator::Eq => a == b,
-            Operator::Ne => a != b,
-            Operator::Lt => a < b,
-            Operator::Le => a <= b,
-            Operator::Gt => a > b,
-            Operator::Ge => a >= b,
+            Operator::Eq => order == Some(Equal),
+            Operator::Ne => order != Some(Equal),
+            Operator::Lt => order == Some(Less),
+            Operator::Le => matches!(order, Some(Less | Equal)),
+            Operator::Gt => order == Some(Greater),
+            Operator::Ge => matches!(order, Some(Greater | Equal)),
         })
     }
 }
@@ -331,6 +348,10 @@ impl Scenario {
                 );
             }
         }
+        ensure!(
+            !self.hash_trace || !self.record.is_empty(),
+            "hash_trace requires at least one recorded tag"
+        );
         for tag in &self.record {
             ensure!(tags.contains_key(tag), "unknown recorded tag {tag}")
         }
@@ -424,6 +445,8 @@ pub struct Run {
     plc_ns: u128,
     workcell: Option<CellMetrics>,
     final_signals: BTreeMap<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_sha256: Option<String>,
     pub elapsed_ns: u128,
 }
 
@@ -443,6 +466,7 @@ impl Run {
             plc_ns: 0,
             workcell: None,
             final_signals: BTreeMap::new(),
+            trace_sha256: None,
             elapsed_ns: 0,
         }
     }
@@ -503,6 +527,7 @@ fn one(
         }
         sim.start_observations();
         sim.start_transfer_trace();
+        let mut trace = scenario.hash_trace.then(Sha256::new);
         let outcome = exp.advance(
             &mut sim,
             |sim| {
@@ -527,11 +552,18 @@ fn one(
                 if let Some(routing) = &scenario.routing {
                     routing.sample(sim, &mut run.deliveries, exp.ticks)?;
                 }
+                if let Some(trace) = &mut trace {
+                    trace.update(sim.tick.to_le_bytes());
+                    for tag in &scenario.record {
+                        trace.update(sim.signal(tag)?.trace_bytes());
+                    }
+                }
                 scenario.check(sim, &mut reached)
             },
             || cancel.load(Ordering::Relaxed),
         );
         run.tick = sim.tick;
+        run.trace_sha256 = trace.map(|trace| format!("{:x}", trace.finalize()));
         run.samples = sim.finish_observations();
         run.blocking_events = sim
             .finish_transfer_trace()
@@ -590,6 +622,20 @@ pub fn run(
     );
     let n = u64::try_from(count - 1)?;
     seed.checked_add(n).context("seed range overflows")?;
+    let order = &scenario.replication_order;
+    if !order.is_empty() {
+        ensure!(
+            order.len() == count && order.iter().all(|&index| index < count),
+            "replication_order must permute indices 0..{count}"
+        );
+        let mut seen = vec![false; count];
+        for &index in order {
+            ensure!(
+                !std::mem::replace(&mut seen[index], true),
+                "replication_order repeats index {index}"
+            );
+        }
+    }
     let experiment = PhysicalExperiment::new(scene, script, ticks)?;
     scenario.validate(&experiment)?;
     let budget_exhausted = AtomicBool::new(false);
@@ -601,10 +647,11 @@ pub fn run(
                 .name("physical-replication".into())
                 .spawn_scoped(scope, || {
                     loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        if i >= count {
+                        let position = next.fetch_add(1, Ordering::Relaxed);
+                        if position >= count {
                             break;
                         }
+                        let i = order.get(position).copied().unwrap_or(position);
                         let s = seed + i as u64;
                         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             one(&experiment, scenario, s, cancel, &budget_exhausted)
@@ -659,6 +706,7 @@ pub fn run(
     let programs = experiment.controller_metadata()?;
     Ok(json!({
         "engine_version":env!("CARGO_PKG_VERSION"), "scene_sha256":experiment.scene_sha256,
+        "controller_seed_policy":ControllerSeed::for_scene(&experiment.project),
         "scene":experiment.project, "commands":script.map(serde_json::from_str::<serde_json::Value>).transpose()?,
         "commands_sha256":experiment.commands_sha256,
         "ticks":ticks, "hz":HZ, "scenario":scenario, "controllers":programs, "successful":completed,
@@ -903,8 +951,49 @@ pub fn replay(report: &serde_json::Value, variant: usize, seed: u64) -> Result<P
     let mut project: Project = serde_json::from_value(series["scene"].clone())?;
     project.production.seed = seed;
     let prior = project.replay.take().unwrap_or_default();
-    let mut replay = crate::project::replay::Replay::default();
-    replay.stop_tick = stop_tick;
+    let controller_seed = match series.get("controller_seed_policy") {
+        Some(policy) => serde_json::from_value::<ControllerSeed>(policy.clone())
+            .context("invalid controller seed policy")?
+            .resolve(seed),
+        None => 0,
+    };
+    let mut replay = crate::project::replay::Replay {
+        stop_tick,
+        controller_seed: (controller_seed != 0).then_some(controller_seed),
+        backend_artifact_sha256: prior.backend_artifact_sha256,
+        ..Default::default()
+    };
+    for metadata in series["controllers"].as_array().into_iter().flatten() {
+        let Some(digest) = metadata
+            .get("backend_artifact_sha256")
+            .filter(|value| !value.is_null())
+        else {
+            continue;
+        };
+        let digest = digest
+            .as_str()
+            .context("invalid replay controller artifact SHA-256")?;
+        let backend = metadata["backend"]
+            .as_str()
+            .context("missing replay controller backend")?;
+        let id = metadata["id"]
+            .as_str()
+            .context("missing replay controller identifier")?;
+        ensure!(
+            project.controllers.iter().any(|config| {
+                config.active && config.id == id && config.backend == backend
+            }),
+            "replay artifact has no active controller {id} with backend {backend}"
+        );
+        let recorded = replay
+            .backend_artifact_sha256
+            .entry(backend.into())
+            .or_insert_with(|| digest.to_owned());
+        ensure!(
+            recorded.eq_ignore_ascii_case(digest),
+            "conflicting replay artifact SHA-256 for backend {backend}"
+        );
+    }
 
     let scenario: Scenario = serde_json::from_value(series["scenario"].clone())?;
     ensure!(
@@ -965,6 +1054,109 @@ mod tests {
             })
             .collect()
     }
+    #[test]
+    fn seed_dependent_controller_reproduces_runs_after_reset_and_replay() -> Result<()> {
+        use crate::project::{ControllerTag, Direction};
+
+        let mut project = Project::empty("seeded PLC");
+        project.controller_tags.insert(
+            "sample".into(),
+            ControllerTag {
+                direction: Direction::Actuator,
+                default: Value::Float(0.0),
+                unit: None,
+            },
+        );
+        project.controllers = serde_json::from_value(json!([{
+            "id": "sampler", "backend": "state_machine", "period_ticks": 3,
+            "program": json!({"initial_state":"ready","seed":17,
+                              "states":{"ready":{"outputs":{"sample":"random"}}}}).to_string(),
+            "bindings": [{
+                "signal":"sample", "tag":"plc.sample", "direction":"actuator", "value_type":"float"
+            }]
+        }]))?;
+        let scenario: Scenario = serde_json::from_value(json!({
+            "record":["plc.sample"],"hash_trace":true
+        }))?;
+        let mut reversed: Scenario = serde_json::from_value(serde_json::to_value(&scenario)?)?;
+        reversed.replication_order = vec![3, 2, 1, 0];
+        let cancel = AtomicBool::new(false);
+        let simulate = |p: &Project, workers, scenario: &Scenario| {
+            run(
+                &p.to_json()?,
+                None,
+                12,
+                42,
+                4,
+                workers,
+                scenario,
+                &cancel,
+                |_| {},
+            )
+        };
+        let sequential = simulate(&project, 1, &scenario)?;
+        assert_eq!(
+            logic(&sequential),
+            logic(&simulate(&project, 4, &reversed)?)
+        );
+        let rows = sequential["runs"].as_array().unwrap();
+        assert!(rows.iter().all(|row| row["status"] == "ok"));
+        let hashes: std::collections::BTreeSet<_> = rows
+            .iter()
+            .map(|row| row["trace_sha256"].as_str().unwrap())
+            .collect();
+        assert_eq!(hashes.len(), 4);
+
+        let trace = |sim: &mut Simulation| -> Result<String> {
+            let mut digest = Sha256::new();
+            for tick in 0_u64..=12 {
+                digest.update(tick.to_le_bytes());
+                digest.update(sim.signal("plc.sample")?.trace_bytes());
+                if tick < 12 {
+                    sim.controlled_step()?;
+                }
+            }
+            Ok(format!("{:x}", digest.finalize()))
+        };
+
+        project.production.seed = 43;
+        assert_eq!(
+            trace(&mut Simulation::new(project.clone())?)?,
+            rows[1]["trace_sha256"]
+        );
+        let saved = report(vec![sequential.clone()])?;
+        let replayed = replay(&saved, 0, 43)?;
+        assert_eq!(replayed.replay.as_ref().unwrap().controller_seed, Some(43));
+        let decoded = serde_json::from_str(&replayed.to_json()?)?;
+        let mut simulation = Simulation::new(decoded)?;
+        assert_eq!(trace(&mut simulation)?, rows[1]["trace_sha256"]);
+        simulation.reset()?;
+        assert_eq!(trace(&mut simulation)?, rows[1]["trace_sha256"]);
+
+        let nested = simulate(&replayed, 4, &scenario)?;
+        assert!(
+            nested["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["trace_sha256"] == rows[1]["trace_sha256"])
+        );
+        let mut legacy = sequential;
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("controller_seed_policy");
+        let legacy = replay(&report(vec![legacy])?, 0, 43)?;
+        assert_eq!(legacy.replay.as_ref().unwrap().controller_seed, None);
+        let baseline = serde_json::from_str(&legacy.to_json()?)?;
+        project.production.seed = 0;
+        assert_eq!(
+            trace(&mut Simulation::new(baseline)?)?,
+            trace(&mut Simulation::new(project)?)?
+        );
+        Ok(())
+    }
+
     #[test]
     fn schedule_order_parallelism_cancellation_and_failures() -> Result<()> {
         let json = include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json"));

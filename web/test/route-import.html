@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>RUNNING</title>
+<link rel="stylesheet" href="../assets/fonts/fonts.css">
+<link rel="stylesheet" href="../app/app.css">
+<link rel="stylesheet" href="../app/production.css">
+</head>
+<body>
+<main id="production-workspace" aria-label="Планирование и технология">
+  <section data-production-content="modeling">
+    <div id="route-editor"></div>
+  </section>
+</main>
+<pre id="result">RUNNING</pre>
+<script type="module">
+// Browser regression for map card placement. It renders the real route map
+// (renderNetwork) with the production stylesheet and reads the painted rectangles
+// of the cards, so wrapped titles and port rows are measured, not estimated.
+// Run it through scripts/test-route-import.sh: the command exits non-zero on FAIL.
+const {renderTechnology} = await import("../app/technology-editor.js");
+
+const root = document.getElementById("route-editor");
+const result = document.getElementById("result");
+const longName = "W".repeat(112);
+const operations = Array.from({length:8}, (_, index) => ({
+  id:`op-${index + 1}`,
+  name:index === 3 ? longName : `Операция ${index + 1}`,
+  assembly:false, duration_ms:1000, scrap:0, scrap_mode:"per_item",
+}));
+const nodes = [
+  {id:"in-1", kind:"source", name:"Источник"},
+  {id:"in-2", kind:"source", name:"Линия 2"},
+  {id:"out-1", kind:"sink", name:"Потребитель"},
+];
+const state = {route:"map-1", networkPage:"maps"};
+// The map a user built by hand: two sources (one with eight port pairs) and one
+// operation, wired with two transfers. Importing must keep all of it.
+const handmade = () => ({
+  id:"map-1", name:"Карта", releases:1, interval_ms:0,
+  steps:[
+    {id:"step-1", target:{kind:"source", id:"in-1"}, pairs:1, position:[20, 20]},
+    {id:"step-2", target:{kind:"source", id:"in-2"}, pairs:8, position:[335, 20]},
+    {id:"step-3", target:{kind:"operation", id:"op-1"}, pairs:1, position:[650, 20]},
+  ],
+  links:[
+    {id:"flow-1", from:{step:"step-1", pair:0}, to:{step:"step-3", pair:0}, product:"part", quantity:1},
+    {id:"flow-2", from:{step:"step-2", pair:0}, to:{step:"step-3", pair:0}, product:"part", quantity:2},
+  ],
+});
+let route = handmade();
+let saves = 0;
+
+const element = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+const button = (text, action, enabled = true) => {
+  const node = element("button", text);
+  node.type = "button";
+  node.disabled = !enabled;
+  node.addEventListener("click", action);
+  return node;
+};
+const field = (label, control) => {
+  const node = element("label");
+  node.append(label, control);
+  return node;
+};
+const input = (value = "", type = "text") => {
+  const node = element("input");
+  node.type = type;
+  node.value = value;
+  if (type === "number") node.min = "0";
+  return node;
+};
+const select = (value, choices) => {
+  const node = element("select");
+  for (const choice of choices) {
+    const [key, label] = typeof choice === "string" ? [choice, choice] : choice;
+    node.add(new Option(label, key));
+  }
+  if (choices.some(choice => (typeof choice === "string" ? choice : choice[0]) === value)) node.value = value;
+  return node;
+};
+const row = (...items) => {
+  const node = element("div", "", "actions route-row");
+  node.append(...items);
+  return node;
+};
+const form = (...items) => {
+  const node = element("div", "", "route-form");
+  node.append(...items);
+  return node;
+};
+
+const graph = () => ({
+  system:{routes:[route], operations, assignments:[], capacities:[]},
+  nodes,
+});
+
+function render() {
+  const block = element("div", "", "route-editor");
+  root.replaceChildren(block);
+  renderTechnology({block, graph:graph(), stand:() => "{}", state, apply, refresh:render, legacyMap:true,
+    passages:[], presets:[], calendarStart:"2026-01-05T08:00:00", sceneParts:[],
+    materialize(){}, canMaterialize:false,
+    element, button, row, input, select, field, form});
+  block.querySelector(".technology-diagram")?.dispatchEvent(new Event("graph-mounted"));
+}
+
+function apply(edit) {
+  if (edit.kind !== "network") return false;
+  if (edit.edit.kind === "save_route") {
+    route = structuredClone(edit.edit.route);
+    saves++;
+    render();
+    return true;
+  }
+  return true;
+}
+
+const findButton = text => [...document.querySelectorAll("button")].find(node => node.textContent === text);
+const settle = () => new Promise(done => setTimeout(done, 100));
+
+// Every getBoundingClientRect call made while a phase runs is counted per card, so
+// the report shows whether a card was measured once or repeatedly.
+const reads = new Map();
+const rectOf = Element.prototype.getBoundingClientRect;
+Element.prototype.getBoundingClientRect = function () {
+  if (counting) {
+    const key = this.dataset?.step ?? "unkeyed";
+    reads.set(key, (reads.get(key) ?? 0) + 1);
+  }
+  return rectOf.call(this);
+};
+let counting = false;
+async function counted(action) {
+  reads.clear();
+  counting = true;
+  try { action(); await settle(); } finally { counting = false; }
+  return Object.fromEntries(reads);
+}
+
+const round = value => Math.round(value*100)/100;
+function painted() {
+  const origin = document.querySelector(".technology-diagram").getBoundingClientRect();
+  return [...document.querySelectorAll(".technology-node")].map(node => {
+    const box = node.getBoundingClientRect();
+    return {id:node.dataset.step, name:node.querySelector(".technology-node-title").textContent,
+      left:round(box.left-origin.left), top:round(box.top-origin.top),
+      right:round(box.right-origin.left), bottom:round(box.bottom-origin.top),
+      height:round(box.height)};
+  });
+}
+
+function overlaps(items) {
+  const found = [];
+  for (const [index, one] of items.entries()) {
+    for (const other of items.slice(index + 1)) {
+      const hit = one.left < other.right - 0.5 && other.left < one.right - 0.5
+        && one.top < other.bottom - 0.5 && other.top < one.bottom - 0.5;
+      if (hit) found.push({one:one.id, other:other.id,
+        oneRect:[one.left, one.top, one.right, one.bottom],
+        otherRect:[other.left, other.top, other.right, other.bottom]});
+    }
+  }
+  return found;
+}
+
+const targetKey = step => step.target.kind + ":" + step.target.id;
+const problems = [];
+const phases = [];
+const check = (condition, message) => {
+  if (!condition) problems.push(message);
+  return Boolean(condition);
+};
+const same = (actual, expected, message) =>
+  check(JSON.stringify(actual) === JSON.stringify(expected),
+    message + " · got " + JSON.stringify(actual) + ", want " + JSON.stringify(expected));
+const probes = () => document.querySelectorAll(".technology-measure").length;
+// A probe must be removed as soon as its height is read, not left in the map until
+// the next re-render drops the whole diagram, so every probe is tracked: attached,
+// removed on its own, or still inside a removed subtree.
+let probeStats = {attached:0, detached:0, droppedWithDiagram:0};
+const resetProbes = () => {probeStats = {attached:0, detached:0, droppedWithDiagram:0};};
+new MutationObserver(records => {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (node.nodeType === 1 && node.classList.contains("technology-measure")) probeStats.attached++;
+    }
+    for (const node of record.removedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.classList.contains("technology-measure")) probeStats.detached++;
+      else probeStats.droppedWithDiagram += node.querySelectorAll?.(".technology-measure").length ?? 0;
+    }
+  }
+}).observe(root, {childList:true, subtree:true});
+function probeCheck(phase) {
+  check(probes() === 0, phase + ": " + probes() + " measurement probes stay in the DOM");
+  check(probeStats.attached === probeStats.detached,
+    phase + ": a measurement probe was not removed after its height was read: " + JSON.stringify(probeStats));
+  check(probeStats.droppedWithDiagram === 0,
+    phase + ": a measurement probe survived until the diagram was replaced: " + JSON.stringify(probeStats));
+  return {...probeStats, left:probes()};
+}
+const noOverlap = (phase, cards) => {
+  const found = overlaps(cards);
+  check(found.length === 0, phase + ": cards overlap " + JSON.stringify(found));
+  return found;
+};
+const fits = (cards, map) => {
+  for (const card of cards) {
+    const step = map.find(item => item.id === card.id);
+    check(Math.abs(card.left - step.position[0]) < 0.5 && Math.abs(card.top - step.position[1]) < 0.5,
+      "painted card " + card.id + " sits at " + card.left + "," + card.top
+      + " but the map stores " + JSON.stringify(step.position));
+  }
+};
+
+// Synthetic pointer events cannot capture a real pointer, so the gesture runs with
+// pointer capture disabled; the drag logic itself stays exactly as shipped.
+function dragTitle(title, dx, dy) {
+  const box = title.getBoundingClientRect();
+  const base = {bubbles:true, cancelable:true, composed:true, pointerId:1, pointerType:"mouse",
+    isPrimary:true, clientX:box.left + box.width/2, clientY:box.top + box.height/2};
+  const capture = Element.prototype.setPointerCapture;
+  Element.prototype.setPointerCapture = function () {};
+  try {
+    title.dispatchEvent(new PointerEvent("pointerdown", {...base, button:0, buttons:1}));
+    title.dispatchEvent(new PointerEvent("pointermove", {...base, clientX:base.clientX + dx,
+      clientY:base.clientY + dy, button:-1, buttons:1}));
+    title.dispatchEvent(new PointerEvent("pointerup", {...base, clientX:base.clientX + dx,
+      clientY:base.clientY + dy, button:0, buttons:0}));
+  } finally {
+    Element.prototype.setPointerCapture = capture;
+  }
+}
+
+try {
+  // One addition from the operation library lands on a free slot.
+  resetProbes();
+  state.libraryOpen = true;
+  state.operation = structuredClone(operations[6]);
+  render();
+  findButton("Добавить шаг операции").click();
+  await settle();
+  const added = painted();
+  phases.push({name:"add", cards:added, overlaps:noOverlap("add", added),
+    extraTargets:route.steps.length - handmade().steps.length, saves, probes:probeCheck("add")});
+
+  // Mass import on the hand-made map: one save, no overlap, nothing lost.
+  state.libraryOpen = false;
+  state.operation = undefined;
+  route = handmade();
+  render();
+  resetProbes();
+  const before = {steps:structuredClone(route.steps), links:structuredClone(route.links)};
+  const savesBefore = saves;
+  const importReads = await counted(() => findButton("Импортировать всё").click());
+  const imported = painted();
+  const importOverlaps = noOverlap("import", imported);
+  check(imported.length === 11, "import must paint 11 cards, painted " + imported.length);
+  check(route.steps.length === 11, "import must store 11 cards, stored " + route.steps.length);
+  check(saves - savesBefore === 1, "import must save once, saved " + (saves - savesBefore));
+  for (const step of before.steps) {
+    const now = route.steps.find(item => item.id === step.id);
+    check(now && JSON.stringify(now) === JSON.stringify(step),
+      "import changed the hand-made card " + step.id + ": " + JSON.stringify(now));
+  }
+  same(route.links, before.links, "import must keep the hand-made transfers");
+  check(new Set(route.steps.map(item => item.id)).size === route.steps.length,
+    "import produced duplicate card ids: " + JSON.stringify(route.steps.map(item => item.id)));
+  check(new Set(route.steps.map(targetKey)).size === route.steps.length,
+    "import produced duplicate card targets: " + JSON.stringify(route.steps.map(targetKey)));
+  fits(imported, route.steps);
+  const measuredIds = Object.keys(importReads);
+  check(measuredIds.length === 11,
+    "each of the 11 cards must be measured once, measured " + measuredIds.length + " cards: " + JSON.stringify(importReads));
+  check(Object.values(importReads).every(count => count === 1),
+    "a card was measured more than once during one import: " + JSON.stringify(importReads));
+  const tallSource = imported.find(card => card.id === "step-2");
+  const longCard = imported.find(card => card.name === longName);
+  check(tallSource.height >= 240, "the eight-pair source must paint at least 240px, painted " + tallSource.height);
+  check(longCard.height > 170, "the wrapped title must paint taller than one grid row, painted " + longCard.height);
+  const importProbes = probeCheck("import");
+  phases.push({name:"import", cards:imported, overlaps:importOverlaps, saves:saves - savesBefore,
+    reads:importReads, probes:importProbes, ids:route.steps.map(item => item.id),
+    targets:route.steps.map(targetKey), links:route.links.length,
+    heights:{tallSource:tallSource.height, longTitle:longCard.height}});
+
+  // A second import changes nothing and saves nothing.
+  resetProbes();
+  const repeatBefore = {steps:structuredClone(route.steps), saved:saves};
+  const repeatReads = await counted(() => findButton("Импортировать всё").click());
+  same(route.steps, repeatBefore.steps, "a repeated import must not touch the cards");
+  check(saves === repeatBefore.saved, "a repeated import must not save, saved " + (saves - repeatBefore.saved));
+  check(Object.keys(repeatReads).length === 0,
+    "a repeated import must not measure anything, measured " + JSON.stringify(repeatReads));
+  noOverlap("repeat", painted());
+  const repeatProbes = probeCheck("repeat");
+  phases.push({name:"repeat", saves:saves - repeatBefore.saved, reads:repeatReads,
+    probes:repeatProbes, steps:route.steps.length});
+
+  // Deleting the wrapped card removes only it, and keeps the transfers of the rest.
+  resetProbes();
+  const longStep = route.steps.find(item => item.target.id === "op-4");
+  const remaining = route.steps.filter(item => item.id !== longStep.id);
+  const deleteSaves = saves;
+  document.querySelector('.technology-node[data-step="' + longStep.id + '"] .technology-node-title').click();
+  await settle();
+  findButton("Удалить узел карты").click();
+  await settle();
+  const afterDelete = painted();
+  check(route.steps.every(item => item.id !== longStep.id), "the deleted card is still stored");
+  check(afterDelete.length === 10, "deleting must paint 10 cards, painted " + afterDelete.length);
+  check(saves - deleteSaves === 1, "deleting must save once, saved " + (saves - deleteSaves));
+  same(route.links, before.links, "deleting one card must keep the hand-made transfers");
+  same(route.steps, remaining, "deleting must not move the other cards");
+  noOverlap("delete", afterDelete);
+  const deleteProbes = probeCheck("delete");
+  phases.push({name:"delete", cards:afterDelete, saves:saves - deleteSaves, probes:deleteProbes});
+
+  // Importing again restores the deleted card on the slot the deletion freed.
+  resetProbes();
+  const restoreBefore = {steps:structuredClone(route.steps), saved:saves};
+  const restoreReads = await counted(() => findButton("Импортировать всё").click());
+  const restored = painted();
+  check(route.steps.length === 11, "the restored map must store 11 cards, stored " + route.steps.length);
+  check(saves - restoreBefore.saved === 1, "restoring must save once, saved " + (saves - restoreBefore.saved));
+  same(route.steps.filter(item => restoreBefore.steps.some(old => old.id === item.id)),
+    restoreBefore.steps, "restoring must not move the cards that stayed");
+  same(route.links, before.links, "restoring must not touch transfers");
+  const restoreOverlaps = noOverlap("restore", restored);
+  check(Object.values(restoreReads).every(count => count === 1),
+    "restoring measured a card twice: " + JSON.stringify(restoreReads));
+  const restoreProbes = probeCheck("restore");
+  phases.push({name:"restore", cards:restored, overlaps:restoreOverlaps,
+    saves:saves - restoreBefore.saved, reads:restoreReads, probes:restoreProbes});
+
+  // A hand-made move survives the re-render and is saved exactly once.
+  route = handmade();
+  render();
+  resetProbes();
+  const moveBefore = painted();
+  const neighbourBefore = moveBefore.filter(card => card.id !== "step-1");
+  const moveSaves = saves;
+  dragTitle(document.querySelector('.technology-node[data-step="step-1"] .technology-node-title'), 37, 53);
+  await settle();
+  const movedStep = route.steps.find(item => item.id === "step-1");
+  same(movedStep.position, [57, 73], "the dropped card must keep the position it was dropped at");
+  check(saves - moveSaves === 1, "a drop must save once, saved " + (saves - moveSaves));
+  const moveAfter = painted();
+  const moved = moveAfter.find(card => card.id === "step-1");
+  check(Math.abs(moved.left - moveBefore.find(card => card.id === "step-1").left - 37) < 1
+    && Math.abs(moved.top - moveBefore.find(card => card.id === "step-1").top - 53) < 1,
+    "the painted card must follow the drop: " + JSON.stringify(moved));
+  same(moveAfter.filter(card => card.id !== "step-1"), neighbourBefore, "moving a card must not move the others");
+  noOverlap("move", moveAfter);
+  same(route.links, before.links, "moving a card must not touch transfers");
+  check(route.steps.length === 3, "moving a card must not add cards");
+  const moveProbes = probeCheck("move");
+  phases.push({name:"move", cards:moveAfter, saves:saves - moveSaves, probes:moveProbes});
+
+  result.textContent = JSON.stringify({saves, problems, phases}, null, 2);
+  document.title = problems.length === 0 ? "PASS" : "FAIL";
+} catch (error) {
+  result.textContent = JSON.stringify({error:String(error && error.stack || error), problems, phases}, null, 2);
+  document.title = "FAIL";
+}
+</script>
+</body>
+</html>

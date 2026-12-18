@@ -31,6 +31,8 @@ pub struct ControllerMetadata {
     pub backend: String,
     pub backend_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_artifact_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
     pub period_ticks: u32,
     pub program_sha256: String,
@@ -71,6 +73,8 @@ pub enum FailureStatus {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sample {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setup: bool,
     pub node: String,
     pub instance: String,
     pub product: String,
@@ -167,7 +171,8 @@ impl ObservationFile {
                     && !c.backend.is_empty()
                     && c.period_ticks > 0
                     && valid_hash(&c.program_sha256)
-                    && valid_hash(&c.config_sha256),
+                    && valid_hash(&c.config_sha256)
+                    && c.backend_artifact_sha256.as_deref().is_none_or(valid_hash),
                 "invalid controller metadata for {}",
                 c.id
             );
@@ -191,9 +196,10 @@ impl ObservationFile {
                 conditions.validate(end_tick)?;
             }
             for sample in &replication.samples {
+                let has_outcome = !sample.setup && sample.end_tick.is_some();
                 ensure!(
                     sample.start_tick <= end_tick
-                        && sample.end_tick.is_some() == sample.scrap.is_some()
+                        && sample.scrap.is_some() == has_outcome
                         && sample
                             .end_tick
                             .is_none_or(|end| sample.start_tick < end && end <= end_tick)
@@ -217,7 +223,7 @@ impl Binding {
             .replications
             .iter()
             .flat_map(|run| &run.samples)
-            .filter(|sample| sample.node == self.physical_node)
+            .filter(|sample| !sample.setup && sample.node == self.physical_node)
             .filter_map(|sample| {
                 sample.end_tick.map(|end| {
                     (end - sample.start_tick) as f64 * 1000.0
@@ -260,10 +266,40 @@ pub(super) fn bind(
     mode: SampleMode,
 ) -> Result<()> {
     source.validate()?;
+    // A machine-level setup has no processing operation.
+    if operation.is_empty() {
+        use super::technology::{Kind, workforce::SetupMode};
+        let machine = updated.technology.as_mut()
+            .filter(|g| g.system.is_some())
+            .and_then(|g| g.nodes.iter_mut().find(|n| {
+                n.id == node && matches!(n.kind, Kind::Machine | Kind::Assembly)
+            }))
+            .context("Выберите станок для переналадки")?;
+        let values: Vec<_> = source.replications.iter().flat_map(|r| &r.samples)
+            .filter(|s| s.setup && s.node == physical_node)
+            .filter_map(|s| s.end_tick.map(|end| end - s.start_tick))
+            .map(|ticks| ticks as f64 * 1000. / f64::from(source.ticks_per_second))
+            .collect();
+        ensure!(!values.is_empty(), "Нет завершённых переналадок");
+        let work = machine.work.get_or_insert_with(Default::default);
+        work.setup_ms = ((values.iter().sum::<f64>() / values.len() as f64).round() as u64).max(1);
+        work.setup_samples_ms = match mode {
+            SampleMode::Mean => Vec::new(),
+            SampleMode::Sample => values.iter().map(|v| (v.round() as u64).max(1)).collect(),
+        };
+        if work.setup == SetupMode::None {
+            work.setup = SetupMode::Automatic;
+        }
+        // A new measurement replaces the previous manual law even for the same mean.
+        updated.technology.as_mut().unwrap().random_inputs.retain(|r| {
+            r.target.field != super::planning::Field::Setup || r.target.node != node
+        });
+        return Ok(());
+    }
     for replication in &mut source.replications {
         replication
             .samples
-            .retain(|sample| sample.node == physical_node);
+            .retain(|sample| !sample.setup && sample.node == physical_node);
     }
     let binding = Binding {
         physical_node,
@@ -297,6 +333,7 @@ pub(super) fn bind(
             .entry(node.into())
             .or_default()
             .insert(operation.into(), binding);
+        super::planning::sync_graph(graph);
         return Ok(());
     }
     let target = updated
@@ -315,6 +352,7 @@ pub(super) fn bind(
         target.duration_ms = None;
     }
     target.observation = Some(binding);
+    super::planning::sync(updated);
     Ok(())
 }
 

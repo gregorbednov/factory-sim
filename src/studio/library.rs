@@ -999,6 +999,7 @@ mod tests {
                             Language::English,
                             &mut viewport::Camera::default(),
                             GraphicsQuality::Performance,
+                            true,
                             project,
                             &snapshot,
                             None,

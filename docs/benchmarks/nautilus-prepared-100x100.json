@@ -1,0 +1,159 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "ticks": 24,
+  "replications": 100,
+  "seed": 42,
+  "controllers_per_replication": 100,
+  "repetitions_per_configuration": 3,
+  "library_sha256": {
+    "legacy": "2bfb0e4e47b4ca44572821a4952eef8d6eba24a1e44f5892c8067ca3c19e7de1",
+    "prepared": "a800e34faef3cefab8b2dd60387ae200b1d56f9e6f3d6ff09fa6ed0c8db5516d"
+  },
+  "series": [
+    {
+      "mode": "legacy",
+      "repeat": 1,
+      "wall_ns": 3967500491,
+      "peak_rss_kib": 49336,
+      "sum_physics_ns": 1376805258,
+      "sum_plc_ns": 456428652,
+      "sum_elapsed_ns": 3567845303,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 1,
+      "wall_ns": 3294191372,
+      "peak_rss_kib": 51324,
+      "sum_physics_ns": 1326359016,
+      "sum_plc_ns": 371164409,
+      "sum_elapsed_ns": 3053456103,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 2,
+      "wall_ns": 3213053009,
+      "peak_rss_kib": 49296,
+      "sum_physics_ns": 1318634882,
+      "sum_plc_ns": 355401166,
+      "sum_elapsed_ns": 3012516135,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 2,
+      "wall_ns": 3536513044,
+      "peak_rss_kib": 48836,
+      "sum_physics_ns": 1303557016,
+      "sum_plc_ns": 413326575,
+      "sum_elapsed_ns": 3370746849,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 3,
+      "wall_ns": 3616874381,
+      "peak_rss_kib": 49068,
+      "sum_physics_ns": 1324234167,
+      "sum_plc_ns": 407419009,
+      "sum_elapsed_ns": 3403463578,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 3,
+      "wall_ns": 3264162570,
+      "peak_rss_kib": 49564,
+      "sum_physics_ns": 1336482182,
+      "sum_plc_ns": 384140875,
+      "sum_elapsed_ns": 3092431519,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 1,
+      "wall_ns": 1387729232,
+      "peak_rss_kib": 86280,
+      "sum_physics_ns": 3374198621,
+      "sum_plc_ns": 2302623772,
+      "sum_elapsed_ns": 9633524131,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 1,
+      "wall_ns": 1558010196,
+      "peak_rss_kib": 94752,
+      "sum_physics_ns": 3311222690,
+      "sum_plc_ns": 2169888632,
+      "sum_elapsed_ns": 10903827341,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 2,
+      "wall_ns": 1563996102,
+      "peak_rss_kib": 98300,
+      "sum_physics_ns": 3340770921,
+      "sum_plc_ns": 2341370186,
+      "sum_elapsed_ns": 11022307137,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 2,
+      "wall_ns": 1451787090,
+      "peak_rss_kib": 90136,
+      "sum_physics_ns": 3621136606,
+      "sum_plc_ns": 2263331277,
+      "sum_elapsed_ns": 10083948395,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 3,
+      "wall_ns": 1420917114,
+      "peak_rss_kib": 91804,
+      "sum_physics_ns": 3348218275,
+      "sum_plc_ns": 2335154745,
+      "sum_elapsed_ns": 9883628965,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 3,
+      "wall_ns": 1641898611,
+      "peak_rss_kib": 93328,
+      "sum_physics_ns": 3469581815,
+      "sum_plc_ns": 2472129242,
+      "sum_elapsed_ns": 11605486424,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    }
+  ],
+  "binary_sha256": "7e74182829e94a00d8bde04e3dce3c1604c69d65b5cecb1126b669269979d787"
+}

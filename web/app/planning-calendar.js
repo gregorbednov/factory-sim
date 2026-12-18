@@ -1,3 +1,4 @@
+const { weeklyMinutes, maintenanceLength } = await import("./planning-inputs.js" + new URL(import.meta.url).search);
 export const el = (tag, text) => {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -57,219 +58,203 @@ function row(parent, ...children) {
 }
 const week = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const hhmm = (m) => [Math.floor(m / 60), m % 60].map((v) => String(v).padStart(2, "0")).join(":");
-function shifts(host, rows, weekly, refresh) {
-  rows.forEach((s, index) => {
-    const days = el("div");
-    days.className = "actions";
-    if (weekly)
-      week.forEach((label, i) => {
-        const c = input("checkbox", "", (b) => {
-          const d = new Set(s.days.length ? s.days : [1, 2, 3, 4, 5, 6, 7]);
-          if (b.checked) d.add(i + 1);
-          else d.delete(i + 1);
-          if (!d.size) {
-            b.checked = true;
-            return;
-          }
-          s.days = [...d].sort();
-        });
-        c.checked = !s.days.length || s.days.includes(i + 1);
-        days.append(field(label, c));
-      });
-    const clock = (key) =>
-      input("time", hhmm(s[key] % 1440), (b) => {
-        const [h, m] = b.value.split(":").map(Number);
-        s[key] = key === "end_minute" && h === 0 && m === 0 ? 1440 : h * 60 + m;
-      });
-    row(
-      host,
-      days,
-      field("Начало", clock("start_minute")),
-      field("Конец", clock("end_minute")),
-      button("Удалить смену", () => {
-        rows.splice(index, 1);
-        refresh();
-      })
-    );
-  });
-  host.append(
-    button("Добавить смену", () => {
-      rows.push({ days: weekly ? [1, 2, 3, 4, 5] : [], start_minute: 480, end_minute: 960 });
-      refresh();
-    })
-  );
+const defaultShift = () => ({days:[1,2,3,4,5], start_minute:480, end_minute:960});
+function block(parent, cls, ...children) {
+  const d = el("div");
+  d.className = cls;
+  d.append(...children);
+  parent.append(d);
+  return d;
 }
-export function calendarEditor({ host, model, epoch, save, importStaff, error }) {
-  const graph = model.technology;
-  if (!graph) return;
-  const p = structuredClone(
-    graph.workplace ?? {
-      clock: {
-        start: dateValue(epoch, 0),
-        calendars: {
-          "24/7": { weekly: [{ days: [], start_minute: 0, end_minute: 1440 }], overrides: {} }
-        }
-      },
-      crews: ["operator", "technician"].map((role) => ({
-        area: "shop",
-        role,
-        count: 1,
-        calendar: "24/7"
-      }))
-    }
-  );
-  p.clock.start = dateValue(epoch, 0);
-  const windows = Object.fromEntries(
-    graph.nodes
-      .filter((n) => n.kind === "machine")
-      .map((n) => [n.id, structuredClone(n.maintenance ?? [])])
-  );
-  function draw() {
-    const opened = new Set(
-      [...host.querySelectorAll("details[open]")].map((d) => d.firstChild.textContent)
-    );
-    host.replaceChildren(button("Загрузить смены и персонал стенда", importStaff));
-    const calendars = p.clock.calendars;
-    for (const [name, cal] of Object.entries(calendars)) {
-      const group = box(name);
-      host.append(group);
-      shifts(group, cal.weekly, true, draw);
-      cal.overrides ??= {};
-      for (const [day, times] of Object.entries(cal.overrides)) {
-        const d = box(day + (times.length ? "" : " · выходной"));
-        group.append(d);
-        shifts(d, times, false, draw);
-        d.append(
-          button("Снять исключение", () => {
-            delete cal.overrides[day];
-            draw();
-          })
-        );
-      }
-      const day = input("date", "", () => {});
-      row(
-        group,
-        field("Исключение на дату", day),
-        button("Добавить исключение", () => {
-          if (day.value) {
-            cal.overrides[day.value] ??= [];
-            draw();
-          }
-        })
-      );
-    }
-    const name = input("text", "", () => {});
-    row(
-      host,
-      field("Название календаря", name),
-      button("Добавить календарь", () => {
-        const k = name.value.trim();
-        if (k && !Object.hasOwn(calendars, k)) {
-          Object.defineProperty(calendars, k, {
-            value: { weekly: [], overrides: {} },
-            enumerable: true,
-            configurable: true
-          });
-          draw();
-        }
-      })
-    );
-    host.append(el("h3", "Персонал участка"));
-    p.crews.forEach((c, i) => {
-      const count = input("number", c.count, (b) => {
-        c.count = b.valueAsNumber;
-      });
-      count.min = "1";
-      row(
-        host,
-        field(
-          "Участок",
-          input("text", c.area, (b) => {
-            c.area = b.value;
-          })
-        ),
-        field(
-          "Роль",
-          choice(
-            [
-              ["operator", "Оператор"],
-              ["technician", "Наладчик"]
-            ],
-            c.role,
-            (v) => {
-              c.role = v;
-            }
-          )
-        ),
-        field("Численность", count),
-        field(
-          "Календарь",
-          choice(
-            Object.keys(calendars).map((k) => [k, k]),
-            c.calendar,
-            (v) => {
-              c.calendar = v;
-            }
-          )
-        ),
-        button("Удалить", () => {
-          p.crews.splice(i, 1);
-          draw();
-        })
-      );
-    });
-    host.append(
-      button("Добавить персонал", () => {
-        p.crews.push({
-          area: "shop",
-          role: "operator",
-          count: 1,
-          calendar: Object.keys(calendars)[0] ?? ""
+function remove(label, fn) {
+  const b=button("×",fn);
+  b.className="calendar-remove";
+  b.title=label;
+  b.setAttribute("aria-label",label);
+  return b;
+}
+function clock(range, key, end) {
+  const box=input("time",hhmm(range[key]%1440),b=>{
+    if(!b.value)return;
+    const min=b.valueAsNumber/60000;
+    range[key]=end && !min ? 1440 : min;
+  });
+  box.required=true;
+  box.setAttribute("aria-label",end?"Конец":"Начало");
+  return box;
+}
+function shifts(host, rows, weekly, update) {
+  rows.forEach((s,index)=>{
+    const line=block(host,"shift-line");
+    const controls=block(line,"actions",el("strong","Смена "+(index+1)));
+    if(weekly) {
+      const days=block(controls,"calendar-days");
+      week.forEach((label,i)=>{
+        const on=!s.days?.length || s.days.includes(i+1);
+        const day=button(label,()=>{
+          const selected=new Set(s.days?.length?s.days:[1,2,3,4,5,6,7]);
+          if(on)selected.delete(i+1);else selected.add(i+1);
+          if(!selected.size)return;
+          s.days=[...selected].sort();
+          update();
         });
-        draw();
-      }),
-      el("h3", "График ТО")
-    );
-    for (const n of graph.nodes.filter((n) => n.kind === "machine")) {
-      const group = box(n.name);
-      host.append(group);
-      const list = windows[n.id];
-      list.forEach((w, i) => {
-        const date = (key) => {
-          const b = input("datetime-local", dateValue(epoch, w[key]), (b) => {
-            w[key] = b.valueAsNumber - epoch;
-          });
-          b.step = "0.001";
+        day.setAttribute("aria-pressed",String(on));
+        days.append(day);
+      });
+    }
+    controls.append(clock(s,"start_minute",false),el("span","–"),clock(s,"end_minute",true));
+    if(s.end_minute<s.start_minute)controls.append(el("small","+1 день"));
+    controls.append(remove("Удалить смену",()=>{rows.splice(index,1); update();}));
+    for(const [i,period] of (s.breaks??[]).entries()){
+      block(line,"actions shift-pause",el("span","Перерыв"),clock(period,0,false),el("span","–"),clock(period,1,true),
+        remove("Удалить перерыв",()=>{s.breaks.splice(i,1);update();}));
+    }
+    line.append(button("+ Перерыв",()=>{
+      const length=(s.end_minute-s.start_minute+1440)%1440 || 1440;
+      let best=0, gap=0, start=0;
+      for (let i=0; i<length; i++) {
+        const m=(s.start_minute+i)%1440;
+        const paused=(s.breaks??[]).some(([a,b])=>a<b ? a<=m && m<b : m>=a || m<b);
+        gap=paused ? 0 : gap+1;
+        if(gap>best) {best=gap; start=s.start_minute+i+1-gap;}
+      }
+      if (best<2) return;
+      const span=Math.min(60,Math.floor(best/2)), a=start+Math.floor((best-span)/2);
+      (s.breaks??=[]).push([a%1440,(a+span)%1440]);
+      update();
+    }));
+  });
+  host.append(button("+ Добавить смену",()=>{
+    rows.push({...defaultShift(),...(!weekly?{days:[]}: {})});
+    update();
+  }));
+}
+function weekStrip(parent,cal) {
+  const minutes=weeklyMinutes(cal);
+  const total=minutes.reduce((a,b)=>a+b,0);
+  block(parent,"actions calendar-total",el("strong","Рабочая неделя"),el("span",Math.floor(total/60)+" ч "+total%60+" мин"));
+  const strip=block(parent,"calendar-strip");
+  week.forEach((name,i)=>{
+    const day=minutes.slice(i*1440,(i+1)*1440);
+    const n=day.reduce((x,y)=>x+y,0);
+    const column=block(strip,"",el("span",name));
+    const track=block(column,"day-track");
+    for(let m=0;m<1440;) {
+      if(!day[m]){m++;continue;}
+      const start=m;
+      while(m<1440 && day[m])m++;
+      const interval=el("span");
+      interval.style.left=start/14.4+"%";
+      interval.style.width=(m-start)/14.4+"%";
+      interval.title=hhmm(start)+" – "+hhmm(m);
+      track.append(interval);
+    }
+    column.append(el("small",n?hhmm(n):"—"));
+  });
+}
+export function calendarEditor({host, model, epoch, save, importStaff, error}) {
+  const graph=model.technology;
+  if(!graph)return;
+  const p=structuredClone(graph.workplace??{
+    clock:{calendars:{"24/7":{weekly:[{days:[],start_minute:0,end_minute:1440}],overrides:{}}}},
+    crews:["operator","technician"].map(role=>({area:"shop",role,count:1,calendar:"24/7"}))
+  });
+  p.clock.start=dateValue(epoch,0);
+  const calendars=p.clock.calendars;
+  const machines=graph.nodes.filter(n=>["machine","assembly"].includes(n.kind));
+  const windows=Object.fromEntries(machines.map(n=>[n.id,structuredClone(n.maintenance??[])]));
+  const recurring=Object.fromEntries(machines.map(n=>[n.id,n.work?.maintenance_calendar??""]));
+  const state=host.calendarView??={page:0};
+  async function update() {
+    try {
+      if([...host.querySelectorAll("input:invalid")].some(i=>!i.reportValidity()))return;
+      if(Object.values(windows).flat().some(w=>!Number.isSafeInteger(w.start_ms)||!Number.isSafeInteger(w.end_ms)||w.start_ms<0||w.end_ms<=w.start_ms))
+        throw Error("Проверьте начало и окончание ТО");
+      await save(p,windows,recurring);
+    } catch(e) {error(String(e));draw();}
+  }
+  function draw(){
+    host.replaceChildren();
+    const top=block(host,"actions calendar-nav");
+    for(const [i,label] of ["Графики смен","Персонал","Обслуживание"].entries()){
+      const item=button(label,()=>{state.page=i;draw();});
+      item.setAttribute("aria-pressed",String(state.page===i));
+      top.append(item);
+    }
+    top.append(button("Загрузить со стенда",importStaff));
+    const body=block(host,"calendar-content");
+    body.addEventListener("change",e=>{
+      if(!e.target.closest(".calendar-local"))update();
+    });
+    const names=Object.keys(calendars);
+    if(!names.includes(state.name))state.name=names[0];
+    if(state.page===0){
+      const title=input("text","",()=>{});
+      title.placeholder="Название графика";
+      title.setAttribute("aria-label","Название календаря");
+      const create=button("+ Создать",()=>{
+        const key=title.value.trim();
+        if(!key || Object.hasOwn(calendars,key))return;
+        Object.defineProperty(calendars,key,{value:{weekly:[defaultShift()],overrides:{}},enumerable:true,configurable:true});
+        state.name=key;update();
+      });
+      const pick=choice(names.map(n=>[n,n]),state.name,n=>{state.name=n;draw();});
+      pick.setAttribute("aria-label","Календарь");
+      block(body,"actions calendar-local",el("span","Календарь"),pick,title,create);
+      const cal=calendars[state.name];
+      if(!cal)return;
+      const cols=block(body,"calendar-columns");
+      const main=block(cols,"calendar-panel");
+      weekStrip(main,cal);
+      shifts(main,cal.weekly,true,update);
+      const dates=block(cols,"calendar-panel",el("strong","Исключения по датам"),
+        el("p","В выходной смен нет. Для особого графика добавьте смену."));
+      const date=input("date","",()=>{});
+      date.setAttribute("aria-label","Дата исключения");
+      cal.overrides??={};
+      block(dates,"actions calendar-local",date,button("+ Исключение",()=>{
+        if(date.value){cal.overrides[date.value]??=[];update();}
+      }));
+      for(const [d,times] of Object.entries(cal.overrides)){
+        block(dates,"actions exception-heading",el("strong",d.split("-").reverse().join(".")),el("span",times.length?"Особые смены":"Выходной"),
+          remove("Вернуть обычный график",()=>{delete cal.overrides[d];update();}));
+        shifts(dates,times,false,update);
+      }
+    } else if(state.page===1) {
+      const staff=block(body,"calendar-panel",el("strong","Персонал по участкам"));
+      p.crews.forEach((c,i)=>{
+        const count=input("number",c.count,b=>{c.count=b.valueAsNumber;});
+        count.min=1;count.max=1000;count.required=true;
+        row(staff,field("Участок",input("text",c.area,b=>{c.area=b.value;})),
+          field("Роль",choice([["operator","Оператор"],["technician","Наладчик"]],c.role,v=>{c.role=v;})),
+          field("Численность",count),field("График",choice(names.map(k=>[k,k]),c.calendar,v=>{c.calendar=v;})),
+          remove("Удалить",()=>{p.crews.splice(i,1);update();}));
+      });
+      staff.append(button("+ Добавить персонал",()=>{p.crews.push({area:"shop",role:"operator",count:1,calendar:state.name});update();}));
+    } else {
+      const section=block(body,"calendar-panel",el("strong","Окна ТО"));
+      if(!machines.length){section.append(el("p","Добавьте оборудование на схему."));return;}
+      const node=machines.find(n=>n.id===state.machine)??machines[0];
+      const list=windows[node.id];
+      const machine=choice(machines.map(n=>[n.id,n.name+" · "+windows[n.id].length]),node.id,id=>{state.machine=id;draw();});
+      machine.className="calendar-local";
+      row(section,field("Оборудование",machine),field("Повторяющееся ТО",choice([["","Нет"],...names.map(k=>[k,k])],recurring[node.id],v=>{recurring[node.id]=v;})));
+      if(!list.length)section.append(el("p","Разовых окон нет"));
+      list.forEach((w,i)=>{
+        const date=key=>{
+          const b=input("datetime-local",dateValue(epoch,w[key]),b=>{w[key]=b.valueAsNumber-epoch;});
+          b.step="0.001";b.required=true;
           return b;
         };
-        row(
-          group,
-          field("Начало ТО", date("start_ms")),
-          field("Конец ТО", date("end_ms")),
-          button("Удалить окно", () => {
-            list.splice(i, 1);
-            draw();
-          })
-        );
+        const start=date("start_ms"),end=date("end_ms");
+        row(section,field("Начало ТО",start),field("Конец ТО",end),maintenanceLength(p.clock,w,start,end,epoch),
+          remove("Удалить окно",()=>{list.splice(i,1);update();}));
       });
-      group.append(
-        button("Добавить окно ТО", () => {
-          const t = list.at(-1)?.end_ms ?? 0;
-          list.push({ start_ms: t, end_ms: t + 3600000 });
-          draw();
-        })
-      );
+      section.append(button("+ Добавить окно ТО",()=>{
+        const from=Math.max(0,...list.map(w=>w.end_ms));
+        list.push({start_ms:from,end_ms:from+3600000});update();
+      }));
     }
-    host.append(
-      button("Сохранить календарь и график ТО", async () => {
-        try {
-          await save(p, windows);
-        } catch (e) {
-          error(String(e));
-        }
-      })
-    );
-    for (const d of host.querySelectorAll("details")) d.open = opened.has(d.firstChild.textContent);
   }
   draw();
 }

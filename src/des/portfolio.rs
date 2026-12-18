@@ -7,8 +7,10 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Order {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_work: Option<super::planning::WorkTime>,
     pub route: String,
     pub sink: String,
     pub product: String,

@@ -46,6 +46,7 @@ pub(in crate::studio) struct Teach {
     drag: Option<Drag>,
     row: Option<usize>,
     unreachable: bool,
+    guard_blocked: bool,
     last_tick: Option<u64>,
     pub(in crate::studio) change: Option<(String, StandRobot)>,
 }
@@ -127,6 +128,7 @@ impl Teach {
                 (
                     key,
                     StandRobot {
+                        collaborative: false,
                         arm,
                         base: base.to_array(),
                         table: None,
@@ -144,6 +146,10 @@ impl Teach {
         };
         robot.base = base.to_array();
         robot.table = table.map(|p| p.id.clone());
+        if let Some(top) = table.and_then(TableTop::of) {
+            if let Some(base) = top.clamp_mount(&robot, robot.base) { robot.base = base; }
+            // If impossible, keep binding; set_robot returns a diagnostic instead of silently detaching.
+        }
         self.change = Some((key, robot));
     }
     fn sync(&mut self, id: &str, s: &Snapshot) {
@@ -198,6 +204,15 @@ impl Teach {
         let l = |en, ru| if lang == Language::Russian { ru } else { en };
         self.sync(id, s);
         ui.heading(&r.arm.name);
+        let mut collaborative = r.collaborative;
+        if ui.add_enabled(
+            !s.running,
+            egui::Checkbox::new(&mut collaborative, lang.text("Collaborative robot")),
+        ).changed() {
+            let mut edited = r.clone();
+            edited.collaborative = collaborative;
+            return Some(edited);
+        }
         ui.label(format!("{} · {}", l("Tool", "Инструмент"), r.arm.tip));
         let next = s.robots.get(id).map_or(0, |s| s.next);
         ui.label(format!(
@@ -238,7 +253,12 @@ impl Teach {
             "Потяните за ось или кольцо на стенде и запишите позу.",
         ));
         if self.unreachable {
-            ui.colored_label(COLORS[0], l("Target unreachable", "Цель недостижима"));
+            let reason = if self.guard_blocked {
+                lang.text("Robot motion blocked by guard")
+            } else {
+                l("Target unreachable", "Цель недостижима")
+            };
+            ui.colored_label(COLORS[0], reason);
         }
         for (i, q) in r.points.iter().enumerate() {
             if ui
@@ -407,7 +427,9 @@ impl Teach {
                                 .and_then(|id| p.parts.iter().find(|part| &part.id == id))
                                 .and_then(TableTop::of)
                         {
-                            base = top.clamp_base(base.to_array()).into();
+                            if let Some(clamped) = top.clamp_mount(r, base.to_array()) {
+                                base = clamped.into();
+                            }
                         }
                         self.base = Some(base);
                     } else {
@@ -430,21 +452,28 @@ impl Teach {
                             target,
                             self.mode == Mode::Rotate,
                         ) {
+                            Ok(q) if crate::sim::teach_guard_blocked(p, s, r,
+                                self.draft.as_deref().unwrap_or(&d.seed), &q) => {
+                                self.guard_blocked = true;
+                                self.unreachable = true;
+                            }
                             Ok(q) => {
                                 self.draft = Some(q);
                                 self.unreachable = false;
                             }
-                            Err(_) => self.unreachable = true,
+                            Err(_) => { self.guard_blocked = false; self.unreachable = true; }
                         }
                     }
                 }
                 if response.drag_stopped_by(primary) || !ui.input(|i| i.pointer.primary_down()) {
+                    let vertical_base_drag = self.mode == Mode::Base && d.axis == 1;
                     self.drag = None;
                     if self.base.is_some() || self.base_yaw.is_some() {
                         let mut changed = r.clone();
                         if let Some(base) = self.base.take() {
                             changed.base = base.to_array();
-                            if let Some(table) = &changed.table
+                            if vertical_base_drag
+                                && let Some(table) = &changed.table
                                 && !p
                                     .parts
                                     .iter()

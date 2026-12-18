@@ -1,10 +1,5 @@
 # DWSIM water tank reference
 
-> For this release branch, use the [optional module and its acceptance test](dwsim-module.md).
-> The separate PLC commissioning suite below also targets the development build with
-> `--enable-io`, `--plc-scan-log` and `--lag-tolerance-ms`. Those options are outside the
-> standalone module release. The full commissioning suite requires that build.
-
 For a relocatable Linux bundle with the worker, Nautilus, commissioning projects and acceptance checks, see the [commissioning stand guide](dwsim-commissioning-stand.md). The [relocation acceptance report](commissioning/dwsim-portable-stand.json) covers the reference and Studio-assembled projects.
 
 The native CLI can run the isolated water tank from the DWSIM reference experiment using the FactorySim physical clock. Build the DWSIM WaterTankReference console project first. Then build and verify the FactorySim command from the FactorySim repository root.

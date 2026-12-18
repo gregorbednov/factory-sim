@@ -1366,8 +1366,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "factory-controller"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "factory-core"
+version = "0.8.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "zip",
+]
+
+[[package]]
 name = "factory-sim"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-opcua",
@@ -1376,21 +1398,28 @@ dependencies = [
  "chrono",
  "clap",
  "eframe",
+ "egui",
  "env_logger",
+ "epaint_default_fonts",
+ "factory-controller",
+ "factory-core",
  "fasteval",
  "flate2",
  "getrandom 0.2.17",
  "glam",
+ "indexmap",
  "js-sys",
  "k",
  "libloading",
  "log",
  "open",
  "parry3d",
+ "pdf-writer",
  "percent-encoding",
  "rand",
  "rand_chacha",
  "rapier3d",
+ "rayon",
  "rfd",
  "rmcp",
  "roxmltree",
@@ -1407,6 +1436,7 @@ dependencies = [
  "truck-meshalgo",
  "truck-modeling",
  "truck-stepio",
+ "ttf-parser",
  "urdf-rs",
  "ureq",
  "wasm-bindgen",
@@ -3209,6 +3239,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df94ce210e5bc13cb6651479fa48d14f601d9858cfe0467f43ae157023b938d3"
 
 [[package]]
+name = "pdf-writer"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5df03c7d216de06f93f398ef06f1385a60f2c597bb96f8195c8d98e08a26b1d5"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
+]
+
+[[package]]
 name = "pem-rfc7468"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4866,6 +4908,12 @@ dependencies = [
  "truck-base",
  "truck-geotrait",
 ]
+
+[[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "type-map"

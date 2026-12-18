@@ -25,9 +25,6 @@ impl Backend for Fmu {
             ..Default::default()
         }
     }
-    fn create(&self, cfg: &Config) -> Result<Box<dyn SoftPlc>> {
-        self.create_at_hz(cfg, crate::sim::HZ)
-    }
     fn create_at_hz(&self, cfg: &Config, hz: u32) -> Result<Box<dyn SoftPlc>> {
         ensure!(
             hz > 0 && cfg.tasks.is_empty() && cfg.libraries.is_empty(),
@@ -115,24 +112,25 @@ impl SoftPlc for Instance {
     fn ports(&self) -> &[Binding] {
         &self.ports
     }
-    fn scan(&mut self, tick: u64, inputs: &[(usize, Value)]) -> Result<Vec<(usize, Value)>> {
+    fn scan(
+        &mut self,
+        tick: u64,
+        inputs: &[(usize, Value)],
+        outputs: &mut Vec<(usize, Value)>,
+    ) -> Result<()> {
         let inputs: BTreeMap<_, _> = inputs
             .iter()
-            .map(|(i, v)| (&self.ports[*i].signal, numeric(*v)))
-            .collect();
+            .map(|(i, v)| Ok((&self.ports[*i].signal, numeric(*v)?)))
+            .collect::<Result<_>>()?;
         let reply = self
             .worker
             .request(serde_json::json!({"tick":tick,"inputs":inputs}))?;
-        self.ports
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.direction == Direction::Actuator)
-            .map(|(i, p)| {
-                let v = reply["outputs"][&p.signal]
-                    .as_f64()
-                    .context("missing numeric FMU output")?;
-                Ok((i, typed(v, p.value_type)?))
-            })
-            .collect()
+        for (i, port) in self.ports.iter().enumerate().filter(|(_, p)| p.direction == Direction::Actuator) {
+            let value = reply["outputs"][&port.signal]
+                .as_f64()
+                .context("missing numeric FMU output")?;
+            outputs.push((i, typed(value, port.value_type)?));
+        }
+        Ok(())
     }
 }

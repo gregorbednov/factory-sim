@@ -140,7 +140,7 @@ function ensureProductionModule() {
   productionModule ??= import("./production.js" + appRevision).then(async module => {
     module.connectProjectHistory(await historyState(), () => physicalDemo?.record_scene_history());
     if (activeTab?.source && (JSON.parse(activeTab.source).production_model || JSON.parse(activeTab.source).experiments?.length)) {
-      module.openProjectModel(JSON.parse(activeTab.source), "");
+      module.openProjectModel(JSON.parse(activeTab.source), "", await projectEngine());
     }
     return module;
   }).catch(error => {
@@ -177,6 +177,10 @@ document.addEventListener("production-draft-change", event => {
 
 function projectFeedback(message, error = false) {
   const target = byId("project-feedback");
+  // Keep the testbed height stable when opening a project or undoing an edit.
+  const footer = byId("physical-workspace").querySelector(".status");
+  if (!error && !byId("physical-workspace").hidden) footer.append(target);
+  else byId("empty-workspace").before(target);
   target.textContent = message;
   target.hidden = !message;
   target.classList.toggle("error", error);
@@ -266,6 +270,9 @@ async function projectAction(action) {
 }
 
 let preferredQuality;
+byId("access-zones").addEventListener("change", ({currentTarget}) => {
+  physicalDemo?.set_access_zones(currentTarget.checked);
+});
 byId("settings").addEventListener("click", () => {
   byId("settings-dialog").showModal();
 });
@@ -308,6 +315,7 @@ async function switchProject(next) {
     }
   }
   activeTab = next;
+  projectFeedback("");
   projectDocument = next ? source : undefined;
   projectFilename = next?.filename ?? "line.factory";
   historyController = next ? nextHistory : undefined;
@@ -316,7 +324,7 @@ async function switchProject(next) {
   if (module) {
     module.connectProjectHistory(nextHistory, () => physicalDemo?.record_scene_history());
     if (next?.model) module.restoreProjectModel(next.model);
-    else module.openProjectModel(opened, fallback);
+    else module.openProjectModel(opened, fallback, engine);
     notifyProduction(module);
   }
   if (next) {
@@ -345,8 +353,9 @@ async function hydrateActiveProject() {
 async function installProject(source, filename, message, deferred) {
   const {name, production_model} = JSON.parse(source);
   const optimization = Boolean(production_model?.optimization_preset);
+  const continueEditing = activeTab?.productionTab === "modeling" && production_model?.technology?.system;
   const tab = {name, source, filename,deferred, workspace: deferred || optimization || (production_model && !JSON.parse(source).parts.length) ? "#production-model" : "#physical",
-    productionTab: deferred || optimization ? "calculation" : "modeling"};
+    productionTab: optimization ? "optimization" : deferred && !continueEditing ? "calculation" : "modeling"};
   tabs.push(tab);
   try {
     await switchProject(tab);
@@ -563,7 +572,7 @@ document.addEventListener("keydown", event => {
   const command = {c: "copy", x: "cut", v: "paste"}[event.key.toLowerCase()];
   if (!command) return;
   if (!byId("production-workspace").hidden) {
-    const button = byId(command + "-equipment");
+    const button = (command === "copy" ? byId("copy-route-card") : null) ?? byId(command + "-equipment");
     if (!button || button.disabled || !button.getClientRects().length) return;
     button.click();
   } else {
@@ -608,7 +617,7 @@ document.addEventListener("keydown", event => {
 function applyPhysicalView() {
   const diagram = window.location.hash === "#process-diagram";
   physicalDemo?.set_process_diagram(diagram);
-  byId("physical-stage").setAttribute("aria-label", diagram ? "Функциональная схема автоматизации" : "Трёхмерная сцена");
+  byId("physical-stage").setAttribute("aria-label", diagram ? "Схема автоматизации" : "Трёхмерная сцена");
   byId("scene").setAttribute("aria-label", diagram
     ? "Схема водяного контура. Выбирайте и перемещайте оборудование и линии."
     : "Производственная линия. Перетаскивайте оборудование на паузе.");
@@ -659,13 +668,16 @@ function selectProductionTab(tab) {
   if(tab==="modeling" && activeTab?.deferred && location.hash==="#production-model") {
     hydrateActiveProject().then(()=>notifyProductionModule()).catch(showProductionError);
   }
-  if (tab==="orders" && byId("orders-view").hidden) tab="calculation";
-  byId("run").closest(".ribbon-group").hidden=tab==="orders";
+  if (["orders","optimization"].includes(tab) && byId(tab + "-view").hidden) tab = "calculation";
+  byId("run").closest(".ribbon-group").hidden = tab !== "calculation";
+  byId("planning-context").hidden = tab === "calculation";
+  for (const hint of document.querySelectorAll("[data-planning-hint]")) {
+    hint.hidden = hint.dataset.planningHint !== tab;
+  }
   if (activeTab) activeTab.productionTab = tab;
   const graph = tab === "modeling";
   byId("planning-graph-tools").hidden = !graph;
   byId("planning-calculation-tools").hidden = graph;
-  document.querySelector("[data-planning-calculation]").setAttribute("aria-pressed",String(!graph));
   for (const control of document.querySelectorAll(".ribbon-tabs [data-technology-page]")) {
     control.setAttribute("aria-pressed",String(graph && control.dataset.current === "true"));
   }
@@ -702,7 +714,9 @@ function openProductionPanel(tab) {
   panel?.scrollIntoView({block: "start"});
   panel?.focus({preventScroll: true});
 }
-document.querySelector("[data-planning-calculation]").addEventListener("click", () => selectProductionTab(byId("orders-view").hidden?"calculation":"orders"));
+byId("planning-open-routes").addEventListener("click", () => {
+  document.querySelector('[data-technology-page="maps"]').click();
+});
 for (const control of document.querySelectorAll(".ribbon-tabs [data-technology-page]")) {
   control.addEventListener("click", () => selectProductionTab("modeling"));
 }
@@ -715,6 +729,7 @@ for (const button of document.querySelectorAll("[data-production-tab]")) {
 
 function showWorkspace() {
   window.scrollTo(0, 0);
+  projectFeedback("");
   byId("empty-workspace").hidden = Boolean(activeTab);
   document.querySelector(".mode-navigation").hidden = !activeTab;
   if (!activeTab) {
@@ -758,7 +773,8 @@ function showWorkspace() {
 
 function showProductionError(error) {
   if (location.hash !== "#production-model") projectFeedback(errorText(error),true);
-  const status = byId("scenario-status");
+  const status = byId("production-error");
+  status.hidden = false;
   status.textContent = errorText(error);
   status.classList.add("error");
 }
@@ -775,6 +791,7 @@ async function boot() {
   }
   physicalDemo = demo;
   restoreRequestedView(demo, activeTab);
+  demo.set_access_zones(byId("access-zones").checked);
   if (preferredQuality) demo.set_graphics_quality(preferredQuality);
   else byId("graphics-quality").value = demo.graphics_quality();
   byId("reset-view").disabled = false;
@@ -806,6 +823,7 @@ async function boot() {
     const nextAction = running ? "Пауза" : "Пуск";
     playback.disabled = false;
     playback.title = nextAction;
+    byId("playback-label").textContent = nextAction;
     playback.setAttribute("aria-label", nextAction);
     byId("play-icon").toggleAttribute("hidden", running);
     byId("pause-icon").toggleAttribute("hidden", !running);

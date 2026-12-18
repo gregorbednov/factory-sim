@@ -54,3 +54,6 @@ for file in LICENSE NOTICE THIRD_PARTY_LICENSES.txt; do
     cmp "$file" "$work/mounted/Factory Sim.app/Contents/Resources/$file"
 done
 "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim" examples > /dev/null
+if [[ -n "${4:-}" ]]; then
+    python3 packaging/test-nautilus.py "$work/mounted/Factory Sim.app/Contents/MacOS/factory-sim"       "$work/mounted/Factory Sim.app/Contents/Resources"
+fi

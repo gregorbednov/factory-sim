@@ -1,5 +1,6 @@
 //! Calendar-aware work on routed production lines. All resource assignments happen
 //! at the current event time so a future breakdown cannot reserve a technician.
+use crate::des::planning::{Draws, Field::{Repair, Uptime, Setup}};
 use super::{Kind, Technology};
 use crate::{
     des::{
@@ -42,9 +43,21 @@ pub struct MachineWork {
     pub requires_operator: bool,
     pub setup: SetupMode,
     pub setup_ms: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub setup_samples_ms: Vec<u64>,
     pub setup_role: Role,
     pub initial_operation: String,
     pub maintenance_calendar: String,
+}
+impl MachineWork {
+    pub fn mean_setup_ms(&self) -> u64 {
+        let n = self.setup_samples_ms.len() as u128;
+        if n == 0 {
+            return self.setup_ms;
+        }
+        let total: u128 = self.setup_samples_ms.iter().copied().map(u128::from).sum();
+        ((total + n / 2) / n) as u64
+    }
 }
 impl Default for MachineWork {
     fn default() -> Self {
@@ -53,6 +66,7 @@ impl Default for MachineWork {
             requires_operator: false,
             setup: SetupMode::None,
             setup_ms: 60000,
+            setup_samples_ms: Vec::new(),
             setup_role: Role::Operator,
             initial_operation: String::new(),
             maintenance_calendar: String::new(),
@@ -80,6 +94,7 @@ impl Default for Workplace {
             "24/7".into(),
             Calendar {
                 weekly: vec![Shift {
+                    breaks: vec![],
                     days: vec![],
                     start_minute: 0,
                     end_minute: 1440,
@@ -129,7 +144,7 @@ impl Workplace {
         Ok((counts, next))
     }
 }
-pub(super) fn next_boundary(cal: &Calendar, time: NaiveDateTime) -> Option<NaiveDateTime> {
+pub(crate) fn next_boundary(cal: &Calendar, time: NaiveDateTime) -> Option<NaiveDateTime> {
     let today = time.date();
     let state = cal.on_duty(time);
     // A full week plus the preceding overnight shift covers every weekly transition.
@@ -151,6 +166,7 @@ pub(super) fn next_boundary(cal: &Calendar, time: NaiveDateTime) -> Option<Naive
         for d in [Some(date), date.pred_opt()].into_iter().flatten() {
             for s in cal.overrides.get(&d).unwrap_or(&cal.weekly) {
                 minutes.extend([s.start_minute, s.end_minute]);
+                minutes.extend(s.breaks.iter().flatten().copied());
             }
         }
         minutes.sort_unstable();
@@ -195,6 +211,7 @@ pub fn validate(g: &Technology) -> Result<()> {
             ensure!(
                 matches!(n.kind, Kind::Machine | Kind::Assembly)
                     && !w.area.trim().is_empty()
+                    && w.setup_samples_ms.iter().all(|v| (1..=MAX_TIME).contains(v))
                     && (w.setup == SetupMode::None || (1..=MAX_TIME).contains(&w.setup_ms)),
                 "Проверьте условия работы станка {}",
                 n.name
@@ -225,6 +242,7 @@ struct Center {
     repair: u64,
     life: u64,
     rng: ChaCha8Rng,
+    setup_rng: ChaCha8Rng,
     activity: Option<Phase>,
     state: &'static str,
     requested: u64,
@@ -268,6 +286,7 @@ mod tests {
     }
 }
 pub(super) struct Shop<'a> {
+    draws: Draws,
     graph: &'a Technology,
     workplace: Workplace,
     centers: BTreeMap<String, Center>,
@@ -302,6 +321,7 @@ impl<'a> Shop<'a> {
                         repair: 0,
                         life: u64::MAX,
                         rng: ChaCha8Rng::seed_from_u64(hash),
+                        setup_rng: ChaCha8Rng::seed_from_u64(hash ^ 0x5e7a_910b),
                         activity: None,
                         state: "",
                         requested: 0,
@@ -311,6 +331,7 @@ impl<'a> Shop<'a> {
             })
             .collect();
         Some(Self {
+            draws: Draws::new(&graph.random_inputs, seed, &[Repair, Uptime, Setup]),
             graph,
             workplace: graph.workplace.clone().unwrap_or_default(),
             centers,
@@ -321,10 +342,8 @@ impl<'a> Shop<'a> {
             staffing: None,
         })
     }
-    pub fn setup_time(&self, id: &str, op: &str) -> u64 {
-        let Some(c) = self.centers.get(id) else {
-            return 0;
-        };
+    fn changeover(&self, id: &str, op: &str) -> Option<&'a MachineWork> {
+        let c = self.centers.get(id)?;
         let current = c
             .job
             .as_ref()
@@ -335,7 +354,11 @@ impl<'a> Shop<'a> {
             .find(|n| n.id == id)
             .and_then(|n| n.work.as_ref())
             .filter(|w| w.setup != SetupMode::None && current != op)
-            .map_or(0, |w| w.setup_ms)
+    }
+
+    // Planning must never consume random draws.
+    pub fn setup_time(&self, id: &str, op: &str) -> u64 {
+        self.changeover(id, op).map_or(0, MachineWork::mean_setup_ms)
     }
     pub fn worked(&self, id: &str) -> u64 {
         self.centers.get(id).map_or(0, |c| c.worked)
@@ -353,8 +376,16 @@ impl<'a> Shop<'a> {
         route: String,
     ) {
         self.idle_from = None;
-        let setup = self.setup_time(id, &operation);
+        let work = self.changeover(id, &operation);
         let c = self.centers.get_mut(id).unwrap();
+        let setup = work.map_or(0, |w| {
+            let values = &w.setup_samples_ms;
+            if values.is_empty() {
+                self.draws.time(Setup, id, "", w.setup_ms)
+            } else {
+                values[c.setup_rng.gen_range(0..values.len() as u64) as usize]
+            }
+        });
         c.requested = self.now;
         c.worked = 0;
         c.job = Some(Job {
@@ -438,7 +469,7 @@ impl<'a> Shop<'a> {
                             .unwrap()
                             .reliability
                             .unwrap();
-                        c.repair = reliability.repair_ms;
+                        c.repair = self.draws.time(Repair, id, "", reliability.repair_ms);
                         c.life = u64::MAX;
                         c.requested = now;
                         metrics.failures += 1;
@@ -548,8 +579,11 @@ impl<'a> Shop<'a> {
                     if let Some(r) = n.reliability
                         && c.life == u64::MAX
                     {
-                        let u = c.rng.sample::<f64, _>(rand::distributions::Open01);
-                        c.life = (u.ln() / (-1.0 / r.mtbf_ms as f64).ln_1p()).floor() as u64 + 1;
+                        let life = self.draws.sample(Uptime, &id, "", "").map_or_else(
+                            || crate::des::planning::geometric(&mut c.rng, r.mtbf_ms),
+                            |v| v as u64,
+                        );
+                        c.life = life;
                     }
                     left.min(c.life)
                 } else {

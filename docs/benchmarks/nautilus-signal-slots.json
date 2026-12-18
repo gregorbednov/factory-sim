@@ -1,0 +1,68 @@
+{
+  "binary_sha256": {
+    "names": "5eda87c95fc6845b2291816cc60eaab00422848c7c4f63dfa1879a9844b8a930",
+    "slots": "e673b8451888bf4dc1ed0f0df09ff12c6517c0309476021e33ef01ddf88a0f6f"
+  },
+  "library_sha256": "a01d8b8ad50cf7328fc522ebd427a710f212d526f59ab28e551b15b358e19873",
+  "go_threads": 1,
+  "repetitions_per_configuration": 3,
+  "series": [
+    {
+      "mode": "names",
+      "repeat": 1,
+      "wall_ns": 1098947259,
+      "peak_rss_kib": 300716,
+      "elapsed_ns": 836042494,
+      "hz": 120,
+      "ticks": 3600
+    },
+    {
+      "mode": "slots",
+      "repeat": 1,
+      "wall_ns": 754485890,
+      "peak_rss_kib": 300716,
+      "elapsed_ns": 614250662,
+      "hz": 120,
+      "ticks": 3600
+    },
+    {
+      "mode": "slots",
+      "repeat": 2,
+      "wall_ns": 574550487,
+      "peak_rss_kib": 300716,
+      "elapsed_ns": 534692847,
+      "hz": 120,
+      "ticks": 3600
+    },
+    {
+      "mode": "names",
+      "repeat": 2,
+      "wall_ns": 663683181,
+      "peak_rss_kib": 300716,
+      "elapsed_ns": 611922653,
+      "hz": 120,
+      "ticks": 3600
+    },
+    {
+      "mode": "names",
+      "repeat": 3,
+      "wall_ns": 2431197483,
+      "peak_rss_kib": 300716,
+      "elapsed_ns": 2389606163,
+      "hz": 120,
+      "ticks": 3600
+    },
+    {
+      "mode": "slots",
+      "repeat": 3,
+      "wall_ns": 2209599428,
+      "peak_rss_kib": 300716,
+      "elapsed_ns": 2059900922,
+      "hz": 120,
+      "ticks": 3600
+    }
+  ],
+  "controllers_per_replication": 100,
+  "ticks": 3600,
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44"
+}

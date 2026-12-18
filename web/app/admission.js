@@ -1,3 +1,4 @@
+const { dateOffset } = await import("./planning-inputs.js" + new URL(import.meta.url).search);
 const { el, button, box, dateValue, stamp, calendarEditor } = await import(
   "./planning-calendar.js" + new URL(import.meta.url).search
 );
@@ -39,6 +40,7 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
         sink,
         product,
         quantity: f("quantity").valueAsNumber,
+        deadline_work:offsets[0].work(),
         deadline_ms: f("deadline").valueAsNumber - epoch
       },
       at_ms: f("at").valueAsNumber - epoch,
@@ -50,10 +52,29 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
   };
   const current = () =>
     Boolean(source === scenario.value && f("output").value && key === JSON.stringify(request()));
+  const outputScope = () => {
+    const [route,sink,product] = JSON.parse(f("output").value || "[]");
+    return route ? {kind:"output",route,sink,product} : {kind:"calendar"};
+  };
+  const offsets = [
+    dateOffset(f("deadline"),()=>model,()=>epoch,1,outputScope),
+    dateOffset(f("at"),()=>model,()=>epoch,0,()=>({kind:"calendar"}))
+  ];
+  f("output").addEventListener("change",()=>offsets[0].refresh());
   const resetInputs = () => {
+    offsets.forEach(close=>close());
     if (!model) return;
+    const planned = model.output_plan?.route;
+    if (planned) {
+      const option = [...f("output").options].find(o=>JSON.parse(o.value)[0]===planned);
+      if (option) f("output").value = option.value;
+    }
     f("quantity").value = model.target_good ?? 1;
     f("deadline").value = dateValue(epoch, model.horizon_ms || 28800000);
+    if (model.horizon_work && f("output").value) {
+      offsets[0](model.horizon_work);
+      offsets[0].refresh();
+    }
     f("at").value = dateValue(epoch, model.plan_history?.at(-1)?.until_ms ?? 0);
     f("threshold").value = 90;
     f("trials").value = 200;
@@ -305,7 +326,7 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
   function finish() {
     worker?.terminate();
     worker = undefined;
-    f("check").disabled = false;
+    f("check").disabled = !f("output").options.length;
     f("cancel").hidden = true;
   }
   f("form").onsubmit = (e) => {
@@ -360,7 +381,7 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
       }
     };
   function calendars() {
-    if (!model?.technology || !byId("planning-calendar").open) return;
+    if (!model?.technology || byId("planning-calendar").hidden) return;
     const snapshot = scenario.value;
     if (calendarSource === snapshot) return;
     calendarSource = snapshot;
@@ -369,12 +390,19 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
       model,
       epoch,
       error: message,
-      save: async (p, w) => {
+      save: async (p, w, recurring) => {
         const engine = await loadEngine();
         if (scenario.value !== snapshot)
           throw Error("Модель изменилась. Откройте календарь повторно.");
-        setScenario(engine.save_planning_calendar(snapshot, JSON.stringify(p), JSON.stringify(w)));
-        message("Календарь сохранён");
+        const next=JSON.parse(snapshot);
+        for (const n of next.technology.nodes) {
+          if(Object.hasOwn(recurring,n.id) && recurring[n.id] !== (n.work?.maintenance_calendar??""))
+            (n.work??={}).maintenance_calendar=recurring[n.id];
+        }
+        const json=engine.save_planning_calendar(JSON.stringify(next),JSON.stringify(p),JSON.stringify(w));
+        calendarSource=undefined;
+        setScenario(json);
+        message("");
       },
       importStaff: async () => {
         try {
@@ -388,10 +416,23 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
       }
     });
   }
-  byId("planning-calendar").ontoggle = calendars;
+  function selectSection(key) {
+    for (const tab of byId("admission").querySelectorAll("[data-order-section]")) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.orderSection === key));
+    }
+    for (const panel of byId("admission").querySelectorAll("[data-order-page]")) {
+      panel.hidden = panel.dataset.orderPage !== key;
+    }
+    calendars();
+  }
+  for (const tab of byId("admission").querySelectorAll("[data-order-section]")) {
+    tab.onclick = () => selectSection(tab.dataset.orderSection);
+  }
   return {
     running: () => !!worker,
     capture: () => ({
+      section: byId("admission").querySelector('[data-order-section][aria-pressed="true"]').dataset.orderSection,
+      working:offsets.map(o=>o.work()),
       values: Object.fromEntries(fields.map((k) => [k, f(k).value])),
       source,
       key,
@@ -399,11 +440,14 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
     }),
     restore(state) {
       finish();
+      selectSection(state?.section ?? "new");
       source = state?.source;
       key = state?.key;
       result = state?.result ?? [];
       resetInputs();
+      if(state?.working)offsets.forEach((o,i)=>o(state.working[i]));
       if (state?.values) for (const k of fields) f(k).value = state.values[k];
+      if (model && state?.working) offsets.forEach(o=>o.refresh());
       message("");
       render();
     },
@@ -411,9 +455,10 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
       model = s;
       const graph = s.technology;
       const routes = graph?.system?.routes ?? [];
-      byId("admission").hidden = byId("orders-view").hidden = !routes.length;
+      byId("admission").hidden = byId("orders-view").hidden = byId("optimization-view").hidden = !routes.length;
+      byId("planning-output-hint").hidden = true;
       if (!routes.length) {
-        if (!byId("admission").parentElement.hidden)
+        if (!byId("admission").parentElement.hidden || !byId("optimization-panel").hidden)
           document.dispatchEvent(new CustomEvent("production-panel", { detail: "calculation" }));
         return;
       }
@@ -441,12 +486,12 @@ export function mountAdmission({ byId, scenario, spawnWorker, setScenario, loadE
           );
         }
       }
+      byId("planning-output-hint").hidden = Boolean(f("output").options.length);
+      f("check").disabled = Boolean(worker) || !f("output").options.length;
       if ([...f("output").options].some((o) => o.value === choice)) f("output").value = choice;
-      if (!lastInput) resetInputs();
+      if (!lastInput) resetInputs();else offsets.forEach(o=>o.refresh());
       lastInput = scenario.value;
       const accepted = (s.accepted_plan ?? s.portfolio)?.orders ?? [];
-      if (accepted.length && !byId("commitments").querySelector("table"))
-        byId("commitments-title").parentElement.open = true;
       byId("commitments-title").textContent = "Действующие заказы (" + accepted.length + ")";
       byId("commitments").replaceChildren(
         accepted.length

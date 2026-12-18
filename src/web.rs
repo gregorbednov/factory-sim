@@ -1,8 +1,8 @@
-#![cfg(all(target_arch = "wasm32", feature = "web"))]
-
 mod des;
 mod exchange;
-mod factory;
+use factory_core as factory;
+mod fsa_drawing;
+mod fsa_release;
 mod experiment;
 mod history;
 
@@ -141,6 +141,7 @@ struct Demo {
     reset_view: bool,
     library: Option<library::Library>,
     selection: Option<String>,
+    testbed_selection: editor_ui::TestbedSelection,
     clipboard: Option<crate::project::PartCopy>,
     show_tags: bool,
     show_fault_settings: bool,
@@ -178,6 +179,7 @@ impl Demo {
             reset_view: false,
             library: None,
             selection: None,
+            testbed_selection: Default::default(),
             clipboard: None,
             show_tags: !view.hide_fault_settings && !view.hide_inspector,
             show_fault_settings: !view.hide_fault_settings,
@@ -459,6 +461,7 @@ impl Demo {
                                         format!("{value:.6}")
                                     }
                                     Value::Float(value) => format!("{value:.3}"),
+                                    Value::Extended(value) => value.to_string(),
                                 };
                                 ui.monospace(text).on_hover_text(&tag.id);
                             }
@@ -499,15 +502,9 @@ impl Demo {
 
     fn inspector_ui(&mut self, ui: &mut egui::Ui, close_button: bool) {
         let language = Language::Russian;
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.show_tags, false, language.text("Inspector"));
-            ui.selectable_value(&mut self.show_tags, true, language.text("All tags"));
-            if close_button && editor_ui::panel_close(ui, language, SidePanel::Inspector) {
-                self.set_panel(SidePanel::Inspector, false);
-            }
-        });
-        ui.separator();
-
+        if editor_ui::inspector_heading(ui, language, &mut self.show_tags, close_button) {
+            self.set_panel(SidePanel::Inspector, false);
+        }
         if self.show_tags {
             ui.checkbox(
                 &mut self.show_fault_settings,
@@ -519,7 +516,7 @@ impl Demo {
         let mut name_action = None;
         let mut pipes = None;
         let changed = egui::ScrollArea::vertical()
-            .id_salt(self.show_tags)
+            .id_salt((self.show_tags, &self.selection))
             .max_height(ui.available_height())
             .show(ui, |ui| {
                 if self.show_tags {
@@ -623,34 +620,46 @@ impl Demo {
     fn scene_ui(&mut self, ui: &mut egui::Ui, close_button: bool) {
         let language = Language::Russian;
         let running = self.snapshot.running;
-        if close_button {
-            ui.horizontal(|ui| {
-                ui.heading(language.text("Scene"));
-                if editor_ui::panel_close(ui, language, SidePanel::Scene) {
-                    self.set_panel(SidePanel::Scene, false);
-                }
-            });
-            ui.separator();
+        if close_button && editor_ui::equipment_heading(ui, language) {
+            self.set_panel(SidePanel::Scene, false);
         }
-        let mut selection = self.selection.clone();
-        let remove = editor_ui::scene_list(
+        match editor_ui::scene_list(
             ui,
             language,
             self.project(),
-            &mut selection,
+            self.selection.as_deref(),
             running,
             self.show_process_diagram,
-        );
-        if selection != self.selection {
-            self.show_tags = false;
-            self.selection = selection;
-        }
-        if let Some(id) = remove {
-            self.remove_equipment(&id);
-            if self.selection.as_deref() == Some(&id) {
-                self.selection = None;
+        ) {
+            Some(editor_ui::SceneAction::Select(id)) => self.select_object(Some(id)),
+            Some(editor_ui::SceneAction::Remove(id)) => {
+                self.remove_equipment(&id);
+                if self.selection.as_deref() == Some(&id) {
+                    self.selection = None;
+                }
             }
+            None => {}
         }
+    }
+
+    fn select_object(&mut self, selection: Option<String>) {
+        editor_ui::select_object(&mut self.selection, &mut self.show_tags, selection);
+    }
+
+    fn switch_diagram(&mut self, open: bool) {
+        if open == self.show_process_diagram {
+            return;
+        }
+        let project = self.draft.as_ref().unwrap_or(&self.sim.project);
+        if open {
+            self.library = None;
+            self.testbed_selection
+                .enter_diagram(project, &mut self.selection);
+        } else {
+            self.testbed_selection
+                .leave_diagram(project, &mut self.selection);
+        }
+        self.show_process_diagram = open;
     }
 
     fn refresh(&mut self) {
@@ -696,6 +705,7 @@ pub struct WebApp {
     demo: Rc<RefCell<Demo>>,
     runner: eframe::WebRunner,
     quality: Rc<Cell<render::GraphicsQuality>>,
+    show_zones: Rc<Cell<bool>>,
 }
 
 #[wasm_bindgen]
@@ -794,6 +804,11 @@ impl WebApp {
         self.demo.borrow_mut().toggle_panel(SidePanel::Scene);
     }
 
+    pub fn set_access_zones(&self, enabled: bool) {
+        self.show_zones.set(enabled);
+        self.demo.borrow().context.request_repaint();
+    }
+
     pub fn graphics_quality(&self) -> String {
         use render::GraphicsQuality::*;
         match self.quality.get() {
@@ -822,13 +837,7 @@ impl WebApp {
 
     pub fn set_process_diagram(&self, open: bool) {
         let mut demo = self.demo.borrow_mut();
-        demo.show_process_diagram = open;
-        if open {
-            demo.library = None;
-            if !process_ui::View::has_selected_node(demo.project(), demo.selection.as_deref()) {
-                demo.selection = None;
-            }
-        }
+        demo.switch_diagram(open);
         demo.context.request_repaint();
     }
 
@@ -1199,6 +1208,7 @@ impl WebApp {
         self.swap_simulation(Simulation::new(project).map_err(js_error)?);
         let mut demo = self.demo.borrow_mut();
         demo.reset_view = true;
+        demo.testbed_selection = Default::default();
         let view = demo.sim.project.instructor_view;
         demo.panels = [PanelVisibility::on_open(view); 2];
         demo.drawer = [None; 2];
@@ -1229,6 +1239,7 @@ impl WebApp {
 struct WebStudio {
     demo: Rc<RefCell<Demo>>,
     quality: Rc<Cell<render::GraphicsQuality>>,
+    show_zones: Rc<Cell<bool>>,
 }
 
 impl eframe::App for WebStudio {
@@ -1310,7 +1321,7 @@ impl eframe::App for WebStudio {
                     };
                     demo.update_diagram(&mut edit);
                     if let Some(selection) = edit.selection {
-                        demo.selection = selection;
+                        demo.select_object(selection);
                     }
                     if let Some(pipes) = edit.pipes {
                         demo.update_pipes(pipes);
@@ -1323,6 +1334,7 @@ impl eframe::App for WebStudio {
                     Language::Russian,
                     camera,
                     self.quality.get(),
+                    self.show_zones.get(),
                     demo.project(),
                     &demo.snapshot,
                     demo.selection.as_deref(),
@@ -1331,7 +1343,7 @@ impl eframe::App for WebStudio {
                     object_drag,
                 );
                 if let Some(selection) = interaction.selection {
-                    demo.selection = selection;
+                    demo.select_object(selection);
                 }
                 if let Some((entry, at)) = interaction.library_drop {
                     placed = Some((entry, Some(at)));
@@ -1372,7 +1384,7 @@ impl eframe::App for WebStudio {
         }
         if let Some((entry, at)) = placed {
             match demo.place(entry, at) {
-                Ok(id) => demo.selection = Some(id),
+                Ok(id) => demo.select_object(Some(id)),
                 Err(error) => demo.tag_error = Some(error.to_string()),
             }
             ui.ctx().request_repaint();
@@ -1382,7 +1394,7 @@ impl eframe::App for WebStudio {
         if !wide && demo.library.is_none() {
             if demo.panel_visible(SidePanel::Scene) {
                 let mut open = true;
-                egui::Window::new(Language::Russian.text("Scene"))
+                egui::Window::new(Language::Russian.text("Equipment"))
                     .open(&mut open)
                     .anchor(egui::Align2::LEFT_TOP, egui::vec2(12.0, 12.0))
                     .max_height((ctx.content_rect().height() - 48.0).max(100.0))
@@ -1461,6 +1473,8 @@ pub async fn start_app(
         render::GraphicsQuality::Balanced
     }));
     let shared_quality = quality.clone();
+    let show_zones = Rc::new(Cell::new(true));
+    let shared_zones = show_zones.clone();
     let runner = eframe::WebRunner::new();
     runner
         .start(
@@ -1484,6 +1498,7 @@ pub async fn start_app(
                 Ok(Box::new(WebStudio {
                     demo: state,
                     quality: shared_quality,
+                    show_zones: shared_zones,
                 }))
             }),
         )
@@ -1492,6 +1507,7 @@ pub async fn start_app(
         demo,
         runner,
         quality,
+        show_zones,
     })
 }
 
@@ -1514,6 +1530,26 @@ pub fn planning_variant(json:&str,name:&str,create:bool)->Result<String,JsValue>
     serde_json::to_string_pretty(&s).map_err(js_error)
 }
 #[wasm_bindgen]
+pub fn planning_deadline(json: &str, work: &str, scope: Option<String>) -> Result<f64, JsValue> {
+    let s = des::Editor::parse(json).map_err(js_error)?.scenario;
+    let input: des::planning::WorkTime = serde_json::from_str(work).map_err(js_error)?;
+    let scope: des::planning::WorkScope = scope
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(js_error)?
+        .unwrap_or_default();
+    Ok(input.resolve_for(&s, &scope).map_err(js_error)? as f64)
+}
+
+#[wasm_bindgen]
+pub fn recalculate_planning_dates(json: &str) -> Result<String, JsValue> {
+    let mut editor = des::Editor::parse(json).map_err(js_error)?;
+    des::planning::recalculate(&mut editor.scenario).map_err(js_error)?;
+    editor.json().map_err(js_error)
+}
+
+#[wasm_bindgen]
 pub fn save_planning_calendar(json:&str,data:&str,windows:&str)->Result<String,JsValue>{
     let mut s=des::Editor::parse(json).map_err(js_error)?.scenario;
     let place:des::technology::workforce::Workplace=serde_json::from_str(data).map_err(js_error)?;
@@ -1523,6 +1559,7 @@ pub fn save_planning_calendar(json:&str,data:&str,windows:&str)->Result<String,J
     for n in &mut graph.nodes{if let Some(w)=dates.get(&n.id){n.maintenance=w.clone();}}
     des::technology::workforce::validate(graph).map_err(js_error)?;
     for n in &graph.nodes{if n.maintenance.iter().any(|w|w.end_ms<=w.start_ms || w.end_ms>des::MAX_TIME){return Err(JsValue::from_str("Окончание ТО должно быть после начала"));}}
+    des::planning::recalculate(&mut s).map_err(js_error)?;
     serde_json::to_string_pretty(&s).map_err(js_error)
 }
 #[wasm_bindgen]
@@ -1534,6 +1571,7 @@ pub fn planning_staff(json:&str,scene:&str)->Result<String,JsValue>{
     let graph=s.technology.as_mut().ok_or_else(||JsValue::from_str("Нужна технологическая система"))?;
     des::admission::import_staff(graph,&p);
     graph.workplace.as_mut().unwrap().clock.start=Some(origin);
+    des::planning::recalculate(&mut s).map_err(js_error)?;
     serde_json::to_string_pretty(&s).map_err(js_error)
 }
 #[wasm_bindgen]
@@ -1659,6 +1697,7 @@ pub fn set_planned_transfer_norm(
     product: &str,
     ms: &str,
     measurement: Option<String>,
+    duration_unit: Option<String>,
 ) -> Result<String, JsValue> {
     let mut s = des::Editor::parse(scenario).map_err(js_error)?.scenario;
     des::measurement_review::set_travel_norm(
@@ -1672,6 +1711,7 @@ pub fn set_planned_transfer_norm(
             .map(serde_json::from_str)
             .transpose()
             .map_err(js_error)?,
+        duration_unit.unwrap_or_default(),
     )
     .map_err(js_error)?;
     serde_json::to_string_pretty(&s).map_err(js_error)
@@ -1836,7 +1876,7 @@ pub fn sample_project_preview(index: usize) -> Result<Vec<u8>, JsValue> {
     let snapshot = Simulation::new(project.clone())
         .map_err(js_error)?
         .snapshot();
-    let image = viewport::project_thumbnail(&project, &snapshot);
+    let image = viewport::project_thumbnail(&project, &snapshot, viewport::THUMBNAIL_SIZE);
     let mut bytes = Vec::with_capacity(2 + image.pixels.len() * 4);
     bytes.extend(image.size.map(|dimension| dimension as u8));
     bytes.extend(image.pixels.iter().flat_map(|pixel| pixel.to_array()));
@@ -1926,6 +1966,12 @@ pub fn production_editor_state(json: &str, selected: &str) -> Result<String, JsV
     };
     serde_json::to_string(&serde_json::json!({
         "scenario": editor.scenario,
+        "builtin_products": crate::product::BOXES.iter().map(|(id, spec)| {
+            (*id, serde_json::json!({"name": spec.name}))
+        }).collect::<std::collections::BTreeMap<_, _>>(),
+        "legacy_material_mappings": editor.scenario.technology.as_ref().and_then(|graph| {
+            graph.system.as_ref().map(|system| system.legacy_material_candidates(graph))
+        }).unwrap_or_default(),
         "operations": editor.operations(),
         "material_choices": editor.material_choices(),
         "next_operation_id": editor.next_operation_id(),
@@ -1958,10 +2004,52 @@ pub fn production_assignment_impact(
 }
 
 #[wasm_bindgen]
-pub fn production_editor_edit(json: &str, edit: &str) -> Result<String, JsValue> {
+pub fn production_route_delete_impact(json: &str, step: &str) -> Result<String, JsValue> {
+    let editor = des::Editor::parse(json).map_err(js_error)?;
+    serde_json::to_string(&editor.route_delete_impact(step).map_err(js_error)?).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn preview_route_migration(bytes: &[u8]) -> Result<String, JsValue> {
+    let preview =
+        des::technology::route_migration::preview_route_migration(bytes).map_err(js_error)?;
+    serde_json::to_string(&preview).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn apply_route_migration(bytes: &[u8], source_sha256: &str) -> Result<Vec<u8>, JsValue> {
+    des::technology::route_migration::apply_route_migration(bytes, source_sha256).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_planning(json: &str, preview: Option<String>) -> Result<String, JsValue> {
+    let editor = des::Editor::parse(json).map_err(js_error)?;
+    let request = preview
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(js_error)?;
+    let result = des::planning::inspect(&editor.scenario, request).map_err(js_error)?;
+    serde_json::to_string(&result).map_err(js_error)
+}
+
+#[wasm_bindgen]
+pub fn production_editor_edit(
+    json: &str,
+    edit: &str,
+    project: Option<String>,
+) -> Result<String, JsValue> {
     let mut editor = des::Editor::parse(json).map_err(js_error)?;
+    let project = project
+        .as_deref()
+        .map(serde_json::from_str::<Project>)
+        .transpose()
+        .map_err(js_error)?;
     editor
-        .apply(serde_json::from_str(edit).map_err(js_error)?)
+        .apply_with_project(
+            serde_json::from_str(edit).map_err(js_error)?,
+            project.as_ref(),
+        )
         .map_err(js_error)?;
     editor.json().map_err(js_error)
 }

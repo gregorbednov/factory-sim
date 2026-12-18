@@ -73,6 +73,7 @@ pub(super) trait ScenePhysics: Send + Sync {
     fn body_velocity(&self, body: BodyId) -> Vector<f32>;
     fn wake(&mut self, body: BodyId);
     fn apply_impulse(&mut self, body: BodyId, impulse: Vector<f32>);
+    fn stop_at(&mut self, body: BodyId, target: Isometry<f32>);
     fn set_pose(&mut self, body: BodyId, target: Isometry<f32>);
     fn move_kinematic(&mut self, body: BodyId, target: Isometry<f32>);
     fn commanded_pose(&self, body: BodyId) -> Isometry<f32>;

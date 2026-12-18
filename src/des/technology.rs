@@ -1,3 +1,4 @@
+use crate::des::planning::{Draws, Field::{Duration, Scrap, Interval}};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, BinaryHeap},
@@ -11,17 +12,22 @@ use serde::{Deserialize, Serialize};
 use super::{
     MAX_TIME, Scenario,
     engine::{Event, Remaining, Summary},
-    identifier,
+    identifier, plc,
 };
 
 mod availability;
-pub mod workforce;
+pub mod materials;
+pub use materials::{MaterialEdit, MaterialRecord};
 mod supplies;
+pub mod workforce;
 use availability::Availability;
 pub use availability::{Maintenance, Reliability};
 pub mod network;
+#[path = "technology/route_migration.rs"]
+pub mod route_migration;
 
 pub const FULL: u32 = 10_000;
+const MAX_NODES: usize = 256;
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -105,6 +111,8 @@ pub struct Port {
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Recipe {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub duration_unit: String,
     pub id: String,
     pub name: String,
     pub duration_ms: u64,
@@ -119,6 +127,7 @@ impl Recipe {
         Self {
             id,
             name,
+            duration_unit: String::new(),
             duration_ms: 1000,
             scrap: 0,
             scrap_mode: ScrapMode::default(),
@@ -138,6 +147,8 @@ pub struct MachineOperation {
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Node {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub time_units: BTreeMap<String, String>,
     pub id: String,
     pub name: String,
     pub kind: Kind,
@@ -158,6 +169,8 @@ pub struct Node {
     pub supply: Option<Supply>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub orders: BTreeMap<String, ConsumerOrder>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub materials: Vec<MaterialRecord>,
     pub ports: Vec<Port>,
     #[serde(default)]
     pub recipes: Vec<Recipe>,
@@ -192,6 +205,8 @@ pub struct Link {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Technology {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub random_inputs: Vec<crate::des::planning::Binding>,
     #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
     pub observations:BTreeMap<String,BTreeMap<String,super::observations::Binding>>,
     #[serde(default, skip_serializing_if="Vec::is_empty")]
@@ -227,6 +242,10 @@ pub enum Change {
     Save {
         node: Node,
     },
+    Material {
+        node: String,
+        edit: MaterialEdit,
+    },
     Move {
         id: String,
         position: [f32; 2],
@@ -240,6 +259,19 @@ pub enum Change {
     Disconnect {
         link: Link,
     },
+}
+
+fn preserve_consumer_order_on_detach(before: &network::Route, after: &network::Route, nodes: &mut [Node]) {
+    let first_port_removed = before.steps.iter().find(|s| matches!(s.target, network::Target::Sink(_)))
+        .is_some_and(|first| after.steps.iter().all(|step| step.id != first.id));
+    if first_port_removed {
+        for node in nodes.iter_mut().filter(|n| after.has_consumer(&n.id)) {
+            let previous = before.order_for(node);
+            if after.order_for(node).count != previous.count {
+                node.orders.insert(after.id.clone(), previous);
+            }
+        }
+    }
 }
 
 impl Technology {
@@ -260,15 +292,87 @@ impl Technology {
     }
 
     pub fn apply(&mut self, change: Change) -> Result<()> {
+        self.apply_checked_change(change, None)
+    }
+
+    /// Apply an edit with access to the project's product library. Material records
+    /// on the edited node are checked against the supplied library lookup.
+    pub fn apply_with_material_catalog(
+        &mut self,
+        change: Change,
+        product_exists: impl Fn(&str) -> bool,
+    ) -> Result<()> {
+        self.apply_checked_change(change, Some(&product_exists))
+    }
+
+    fn apply_checked_change(
+        &mut self,
+        change: Change,
+        product_exists: Option<&dyn Fn(&str) -> bool>,
+    ) -> Result<()> {
+        let route_command = matches!(
+            &change,
+            Change::Network {
+                edit: network::Edit::RouteView { .. }
+            }
+        );
+        let has_view = self
+            .system
+            .as_ref()
+            .is_some_and(|system| system.route_view.is_some());
+        let material_command = matches!(&change, Change::Material { .. });
+        if !(route_command || has_view || material_command) {
+            self.apply_change(change, product_exists)?;
+            super::planning::sync_graph(self);
+            return self.structure();
+        }
+        let mut draft = self.clone();
+        draft.apply_change(change, product_exists)?;
+        if has_view && !route_command {
+            let mut system = draft
+                .system
+                .take()
+                .context("missing technological system")?;
+            system.edit_route_view(&mut draft, network::RouteViewEdit::Sync)?;
+            draft.system = Some(system);
+        }
+        super::planning::sync_graph(&mut draft);
+        draft.structure()?;
+        *self = draft;
+        Ok(())
+    }
+
+    fn apply_change(
+        &mut self,
+        change: Change,
+        product_exists: Option<&dyn Fn(&str) -> bool>,
+    ) -> Result<()> {
         match change {
             Change::Start => {
                 if self.nodes.is_empty() {
                     self.system.get_or_insert_with(Default::default);
                 }
             }
+            Change::Network {
+                edit: network::Edit::RouteView { edit },
+            } => {
+                ensure!(
+                    self.system.is_some() || self.nodes.is_empty(),
+                    "a legacy DES without a technological system cannot be changed automatically"
+                );
+                let mut system = self.system.take().unwrap_or_default();
+                system.edit_route_view(self, edit)?;
+                self.system = Some(system);
+            }
             Change::Network { edit } => {
                 let system = self.system.get_or_insert_with(Default::default);
+                let before = if system.route_view.is_some() && matches!(&edit, network::Edit::SaveRoute { .. }) {
+                    system.routes.first().cloned()
+                } else { None };
                 system.edit(edit, &self.nodes)?;
+                if let Some(before) = &before && let Some(after) = system.routes.first() {
+                    preserve_consumer_order_on_detach(before, after, &mut self.nodes);
+                }
                 for node in &mut self.nodes {
                     node.operation_settings.retain(|op, _| {
                         system
@@ -292,6 +396,7 @@ impl Technology {
             } => {
                 let id = self.allocate_node_id()?;
                 let mut node = Node {
+                    time_units: BTreeMap::new(),
                     id,
                     kind,
                     name,
@@ -304,6 +409,7 @@ impl Technology {
                     operation_settings: BTreeMap::new(),
                     supply: None,
                     orders: BTreeMap::new(),
+                    materials: Vec::new(),
                     ports: Vec::new(),
                     recipes: Vec::new(),
                     releases: 1,
@@ -339,6 +445,7 @@ impl Technology {
                 mut node,
                 operations,
             } => {
+                materials::validate_node(&node, &node.materials, product_exists)?;
                 node.id = self.allocate_node_id()?;
                 node.equipment = None;
                 node.orders.clear(); // The copy has no route steps yet.
@@ -382,6 +489,7 @@ impl Technology {
                 }
             }
             Change::Save { node } => {
+                materials::validate_node(&node, &node.materials, product_exists)?;
                 let entry = self
                     .nodes
                     .iter_mut()
@@ -402,6 +510,9 @@ impl Technology {
                 if let Some(bindings)=self.observations.get_mut(&node.id){bindings.retain(|op,_|entry.operation_settings.get(op).and_then(|v|v.duration_ms)==node.operation_settings.get(op).and_then(|v|v.duration_ms));}
                 *entry = node;
             }
+            Change::Material { node, edit } => {
+                return self.apply_material(&node, edit, product_exists);
+            }
             Change::Move { id, position } => {
                 self.nodes
                     .iter_mut()
@@ -411,7 +522,14 @@ impl Technology {
             }
             Change::Remove { id } => {
                 if let Some(system) = &mut self.system {
+                    let before = system.route_view.as_ref().and_then(|_| system.routes.first().cloned());
                     system.remove_equipment(&id);
+                    if let Some(before) = &before && let Some(after) = system.routes.first() {
+                        preserve_consumer_order_on_detach(before, after, &mut self.nodes);
+                        for node in &mut self.nodes {
+                            if !after.has_consumer(&node.id) { node.orders.remove(&after.id); }
+                        }
+                    }
                 }
                 self.observations.remove(&id);
                 self.handoff_delays.retain(|d| d.from_node!=id && d.to_node!=id);
@@ -426,7 +544,7 @@ impl Technology {
             }
             Change::Disconnect { link } => self.links.retain(|item| *item != link),
         }
-        self.structure()
+        Ok(())
     }
 
     fn port(&self, endpoint: &Endpoint) -> Option<&Port> {
@@ -439,15 +557,20 @@ impl Technology {
     }
 
     fn structure(&self) -> Result<()> {
+        super::planning::check_graph(self)?;
         workforce::validate(self)?;
+        if let Some(system) = &self.system {
+            system.check_view(&self.nodes)?;
+        }
         ensure!(
-            self.nodes.len() <= 256 && self.links.len() <= 2048,
+            self.nodes.len() <= MAX_NODES && self.links.len() <= 2048,
             "technology graph is too large"
         );
         let mut ids = BTreeSet::new();
         let mut equipment = BTreeSet::new();
         for node in &self.nodes {
             availability::validate(node)?;
+            materials::validate_node(node, &node.materials, None)?;
             for (op, settings) in &node.operation_settings {
                 ensure!(
                     settings
@@ -520,7 +643,7 @@ impl Technology {
                 ensure!(
                     identifier(&port.id)
                         && port_ids.insert(&port.id)
-                        && identifier(&port.product)
+                        && super::product_code(&port.product)
                         && (1..=100_000).contains(&port.quantity),
                     "invalid port {} at {}",
                     port.id,
@@ -807,6 +930,7 @@ struct State {
     fill: u64,
 }
 struct Flow<'a> {
+    draws: Draws,
     graph: &'a Technology,
     availability: Availability,
     state: Vec<State>,
@@ -818,8 +942,19 @@ struct Flow<'a> {
 }
 
 pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, Vec<Event>)> {
+    run_with_control(graph, scenario, None)
+}
+
+pub(super) fn run_with_control(
+    graph: &Technology,
+    scenario: &Scenario,
+    mut control: Option<&mut plc::Control>,
+) -> Result<(Summary, Vec<Event>)> {
     if let Some(system) = &graph.system {
-        return network::run(system, graph, scenario);
+        return match control {
+            Some(plc) => network::run_controlled(system, graph, scenario, plc),
+            None => network::run(system, graph, scenario),
+        };
     }
     let nodes: BTreeMap<_, _> = graph
         .nodes
@@ -845,6 +980,11 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
         .collect();
     let mut flow = Flow {
         graph,
+        draws: Draws::new(
+            &graph.random_inputs,
+            scenario.seed,
+            &[Duration, Scrap, Interval],
+        ),
         availability: Availability::new(graph, scenario.seed, scenario.horizon_ms),
         state: graph
             .nodes
@@ -866,15 +1006,20 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
             .map(|(i, _)| Reverse((0, i, 0)))
             .collect(),
     };
-    while let Some(Reverse((now, node, action))) = flow.queue.peek().copied() {
+    loop {
+        let scan_at = control.as_ref().and_then(|plc| plc.next_tick(flow.now));
+        let Some(now) = flow.queue.peek().map(|event| event.0.0).into_iter().chain(scan_at).min() else {
+            break;
+        };
         if scenario.horizon_ms.is_some_and(|limit| now > limit) {
             flow.now = scenario.horizon_ms.unwrap();
             break;
         }
         ensure!(now <= MAX_TIME, "technology time exceeds supported range");
-        flow.queue.pop();
+        if let Some(plc) = &mut control {
+            plc.advance_physics(now)?;
+        }
         flow.now = now;
-        flow.complete(node, action)?;
         while let Some(Reverse((stamp, node, action))) = flow.queue.peek().copied() {
             if stamp != now {
                 break;
@@ -882,7 +1027,20 @@ pub(super) fn run(graph: &Technology, scenario: &Scenario) -> Result<(Summary, V
             flow.queue.pop();
             flow.complete(node, action)?;
         }
-        flow.settle(&links)?;
+        if scan_at == Some(now) && let Some(plc) = &mut control {
+            flow.settle(&links, false, None)?;
+            let pending = graph.nodes.iter().enumerate().map(|(i, node)| {
+                matches!(node.kind, Kind::Machine | Kind::Assembly)
+                    && !flow.state[i].busy
+                    && node.recipes.iter().any(|recipe| flow.recipe_ready(i, &recipe.id))
+            });
+            plc.scan(now, pending)?;
+        }
+        flow.settle(&links, true, control.as_deref())?;
+    }
+    if let Some(plc) = &mut control {
+        flow.now = scenario.horizon_ms.unwrap_or(flow.now);
+        plc.advance_physics(flow.now)?;
     }
     flow.summary.end_ms = flow.now;
     for (index, node) in graph.nodes.iter().enumerate() {
@@ -950,12 +1108,15 @@ impl Flow<'_> {
             }
             if action + 1 < node.releases {
                 self.queue
-                    .push(Reverse((self.now + node.interval_ms, index, action + 1)));
+                    .push(Reverse((self.now + self.draws.time(Interval, &node.id, "", node.interval_ms), index, action + 1)));
             }
         } else {
             let recipe = &node.recipes[action as usize];
+            let probability = self
+                .draws
+                .probability(Scrap, &node.id, &recipe.id, recipe.scrap);
             let cycle_scrap = recipe.scrap_mode == ScrapMode::PerCycle
-                && roll_scrap(&mut self.quality, recipe.scrap);
+                && roll_scrap(&mut self.quality, probability);
             for (port, item) in
                 node.ports.iter().enumerate().filter(|(_, port)| {
                     port.direction == Direction::Output && port.recipe == recipe.id
@@ -965,7 +1126,7 @@ impl Flow<'_> {
                     ScrapMode::PerCycle if cycle_scrap => item.quantity,
                     ScrapMode::PerCycle => 0,
                     ScrapMode::PerItem => {
-                        item_scrap(&mut self.quality, recipe.scrap, item.quantity)
+                        item_scrap(&mut self.quality, probability, item.quantity)
                     }
                 };
                 let good = u64::from(item.quantity - scrap);
@@ -987,7 +1148,13 @@ impl Flow<'_> {
         Ok(())
     }
 
-    fn settle(&mut self, links: &[Transfer]) -> Result<()> {
+    fn recipe_ready(&self, index: usize, recipe: &str) -> bool {
+        self.graph.nodes[index].ports.iter().enumerate()
+            .filter(|(_, port)| port.direction == Direction::Input && port.recipe == recipe)
+            .all(|(i, port)| self.state[index].counts[i] >= u64::from(port.quantity))
+    }
+
+    fn settle(&mut self, links: &[Transfer], start: bool, control: Option<&plc::Control>) -> Result<()> {
         loop {
             let mut moved = false;
             for &((from, output), (to, input)) in links {
@@ -1087,7 +1254,7 @@ impl Flow<'_> {
                         .blocked_ms += self.now - start;
                     moved = true;
                 }
-                if self.state[index].busy {
+                if !start || self.state[index].busy || control.is_some_and(|plc| !plc.permits(index)) {
                     continue;
                 }
                 for (recipe_index, recipe) in node.recipes.iter().enumerate() {
@@ -1096,9 +1263,7 @@ impl Flow<'_> {
                             port.direction == Direction::Input && port.recipe == recipe.id
                         })
                     };
-                    if !inputs()
-                        .all(|(i, port)| self.state[index].counts[i] >= u64::from(port.quantity))
-                    {
+                    if !self.recipe_ready(index, &recipe.id) {
                         continue;
                     }
                     if self.availability.wait(&node.id, self.now, |end| {
@@ -1114,7 +1279,8 @@ impl Flow<'_> {
                     let end = self.availability.finish(
                         &node.id,
                         self.now,
-                        recipe.duration_ms,
+                        self.draws
+                            .time(Duration, &node.id, &recipe.id, recipe.duration_ms),
                         &mut self.summary,
                     )?;
                     self.queue.push(Reverse((end, index, recipe_index as u32)));
@@ -1132,7 +1298,6 @@ impl Flow<'_> {
     }
 }
 
-#[cfg(any(feature = "studio", feature = "web"))]
 #[derive(Serialize)]
 pub struct StandNode<'a> {
     pub id: &'a str,
@@ -1140,7 +1305,6 @@ pub struct StandNode<'a> {
     pub kind: Kind,
 }
 
-#[cfg(any(feature = "studio", feature = "web"))]
 pub fn stand_nodes(project: &crate::project::Project) -> Vec<StandNode<'_>> {
     use crate::project::PartKind;
 
@@ -1163,6 +1327,60 @@ pub fn stand_nodes(project: &crate::project::Project) -> Vec<StandNode<'_>> {
             })
         })
         .collect();
-    nodes.sort_by_key(|node| (node.name.to_lowercase(), node.id));
+    nodes.sort_by_cached_key(|node| {
+        let order = match node.kind {
+            Kind::Source => 0,
+            Kind::Machine | Kind::Assembly | Kind::Buffer => 1,
+            Kind::Sink => 2,
+        };
+        (order, node.name.to_lowercase(), node.id)
+    });
     nodes
+}
+
+pub fn new_node_position(index: usize) -> [f32; 2] {
+    [
+        20.0 + (index % 4) as f32 * 235.0,
+        20.0 + (index / 4) as f32 * 180.0,
+    ]
+}
+
+impl Technology {
+    /// Only called on the editor's private candidate, before committing one history entry.
+    pub(super) fn start_from_stand(
+        &mut self,
+        project: &crate::project::Project,
+        selected: Option<&[String]>,
+    ) -> Result<()> {
+        ensure!(
+            self.system.is_some() && self.nodes.is_empty() && self.links.is_empty(),
+            "Добавить группу со стенда можно только на пустую технологическую схему"
+        );
+        let mut parts = stand_nodes(project);
+        if let Some(ids) = selected {
+            let mut requested: BTreeSet<_> = ids.iter().map(String::as_str).collect();
+            ensure!(
+                requested.len() == ids.len(),
+                "Оборудование выбрано повторно"
+            );
+            parts.retain(|part| requested.remove(part.id));
+            if let Some(id) = requested.first() {
+                anyhow::bail!("Объект «{id}» отсутствует на стенде или не подходит для схемы");
+            }
+        }
+        ensure!(!parts.is_empty(), "Выберите оборудование со стенда");
+        ensure!(
+            parts.len() <= MAX_NODES,
+            "Для схемы можно выбрать не более {MAX_NODES} объектов"
+        );
+        for (index, part) in parts.into_iter().enumerate() {
+            self.apply(Change::Add {
+                node_kind: part.kind,
+                name: part.name.to_owned(),
+                equipment: Some(part.id.to_owned()),
+                position: new_node_position(index),
+            })?;
+        }
+        Ok(())
+    }
 }

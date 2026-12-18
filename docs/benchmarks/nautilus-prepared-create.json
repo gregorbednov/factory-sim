@@ -1,0 +1,82 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "toolchain": "go1.27.4",
+  "gomaxprocs": 1,
+  "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+  "runs": {
+    "CreateBridge": [
+      {
+        "operations": 6745,
+        "ns_per_op": 149597,
+        "gc_pause_ns_per_op": 3230.0,
+        "bytes_per_op": 65883,
+        "allocations_per_op": 342
+      },
+      {
+        "operations": 8848,
+        "ns_per_op": 131826,
+        "gc_pause_ns_per_op": 1957.0,
+        "bytes_per_op": 65883,
+        "allocations_per_op": 342
+      },
+      {
+        "operations": 9722,
+        "ns_per_op": 161951,
+        "gc_pause_ns_per_op": 1264.0,
+        "bytes_per_op": 65883,
+        "allocations_per_op": 342
+      },
+      {
+        "operations": 7344,
+        "ns_per_op": 166578,
+        "gc_pause_ns_per_op": 3534.0,
+        "bytes_per_op": 65883,
+        "allocations_per_op": 342
+      },
+      {
+        "operations": 7783,
+        "ns_per_op": 147214,
+        "gc_pause_ns_per_op": 3569.0,
+        "bytes_per_op": 65883,
+        "allocations_per_op": 342
+      }
+    ],
+    "CreatePreparedBridge": [
+      {
+        "operations": 22794,
+        "ns_per_op": 53124,
+        "gc_pause_ns_per_op": 314.0,
+        "bytes_per_op": 49325,
+        "allocations_per_op": 213
+      },
+      {
+        "operations": 21968,
+        "ns_per_op": 53478,
+        "gc_pause_ns_per_op": 305.7,
+        "bytes_per_op": 49325,
+        "allocations_per_op": 213
+      },
+      {
+        "operations": 23306,
+        "ns_per_op": 51874,
+        "gc_pause_ns_per_op": 286.4,
+        "bytes_per_op": 49325,
+        "allocations_per_op": 213
+      },
+      {
+        "operations": 22399,
+        "ns_per_op": 52743,
+        "gc_pause_ns_per_op": 305.7,
+        "bytes_per_op": 49325,
+        "allocations_per_op": 213
+      },
+      {
+        "operations": 23227,
+        "ns_per_op": 51694,
+        "gc_pause_ns_per_op": 268.6,
+        "bytes_per_op": 49325,
+        "allocations_per_op": 213
+      }
+    ]
+  }
+}

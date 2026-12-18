@@ -1,12 +1,44 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::{Direction, Pipe, Project, Tag};
 
+mod design;
+mod binary_logic;
+mod signal_processing;
+mod layout;
+mod auxiliary_line;
+mod circuit_table;
+mod dxf;
+mod publication;
+mod title_details;
+mod process_table;
+mod review;
 mod spds;
+mod technology;
+pub use design::*;
+pub use binary_logic::{BinaryLogic, LogicComparison, LogicFunction, LogicTerminal};
+pub use signal_processing::{
+    ProcessingFunction, ProcessingParameter, ProcessingSignalType, SignalDirection, SignalProcessing,
+};
+pub(crate) use signal_processing::ProcessingMark;
+pub use layout::*;
+pub use auxiliary_line::*;
+pub use circuit_table::*;
+pub use dxf::*;
+pub use publication::*;
+pub use title_details::*;
+pub use process_table::*;
+pub use review::*;
 pub use spds::*;
+pub use technology::*;
+mod inspection;
+#[cfg(not(target_arch = "wasm32"))]
+pub use inspection::inspect;
+#[cfg(any(feature = "studio", feature = "web"))]
+pub use inspection::{BindingIssue, binding_issues};
 
 pub const COORDINATE_LIMIT: f32 = 1_000_000.0;
 
@@ -26,6 +58,8 @@ pub struct ProcessDiagram {
     pub instruments: BTreeMap<String, Instrument>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub control_links: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "CompositionLayout::is_empty")]
+    pub composition_layout: CompositionLayout,
 }
 
 #[derive(Deserialize, Default)]
@@ -38,6 +72,7 @@ struct SavedDiagram {
     routes: Vec<DiagramRoute>,
     instruments: BTreeMap<String, SavedInstrument>,
     control_links: BTreeMap<String, String>,
+    composition_layout: CompositionLayout,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +119,7 @@ impl<'de> Deserialize<'de> for ProcessDiagram {
             routes: saved.routes,
             instruments,
             control_links,
+            composition_layout: saved.composition_layout,
         })
     }
 }
@@ -96,6 +132,8 @@ pub struct DiagramVariant {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(not(target_arch = "wasm32"), derive(clap::ValueEnum))]
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DiagramKind {
     #[default]
@@ -130,6 +168,8 @@ pub struct DiagramNode {
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scene_armature: Option<SceneArmature>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -143,6 +183,7 @@ pub struct DiagramRoute {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct LineDetails {
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -164,6 +205,7 @@ pub struct LineDetails {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[cfg_attr(all(feature = "mcp", not(target_arch = "wasm32")), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PipeEnds {
     pub from: String,
@@ -248,6 +290,7 @@ impl ProcessDiagram {
             && self.routes.is_empty()
             && self.instruments.is_empty()
             && self.control_links.is_empty()
+            && self.composition_layout.is_empty()
     }
 
     #[cfg(any(feature = "studio", feature = "web", test))]
@@ -283,7 +326,6 @@ impl ProcessDiagram {
         }
     }
 
-    #[cfg(any(feature = "studio", feature = "web"))]
     pub fn update_route(&mut self, pipe: &PipeEnds, change: impl FnOnce(&mut DiagramRoute)) {
         if let Some(index) = self.routes.iter().position(|route| &route.pipe == pipe) {
             change(&mut self.routes[index]);
@@ -341,17 +383,39 @@ impl ProcessDiagram {
                     && self.control_links.is_empty(),
                 "SPDS sheet must use the shared automation loops and GOST notation"
             );
+        } else {
+            ensure!(
+                self.composition_layout.is_empty(),
+                "composed layouts require an SPDS sheet"
+            );
         }
-        let water_parts: BTreeSet<_> = project
+        ensure!(
+            self.composition_layout.process_table.is_none() || self.spds_view == Some(SpdsView::Expanded),
+            "the FSA process table requires an expanded sheet"
+        );
+        if self.spds_view == Some(SpdsView::Structural) {
+            let layout = &self.composition_layout;
+            ensure!(layout.structural_circuit.is_some()
+                && self.nodes.is_empty() && self.routes.is_empty()
+                && layout.scope.is_none() && !layout.is_combined() && layout.circuit_table.is_none()
+                && layout.circuits.is_empty() && layout.local_signal_breaks.is_empty() && layout.continuations.is_empty(),
+                "invalid structural circuit sheet layout");
+        } else {
+            ensure!(self.composition_layout.structural_circuit.is_none(),
+                "a structural circuit selection requires a structural sheet");
+        }
+        self.composition_layout.validate()?;
+        let water_parts: BTreeMap<_, _> = project
             .parts
             .iter()
             .filter(|part| part.kind.has_water_inlet() || part.kind.has_water_outlet())
-            .map(|part| part.id.as_str())
+            .map(|part| (part.id.as_str(), &part.kind))
             .collect();
         for (id, node) in &self.nodes {
+            let kind = water_parts.get(id.as_str()).with_context(|| format!("unknown diagram node {id}"))?;
             ensure!(
-                water_parts.contains(id.as_str()),
-                "unknown diagram node {id}"
+                node.scene_armature.is_none_or(|symbol| self.spds_view.is_some() && symbol.valid_for(kind)),
+                "unsupported FSA armature symbol for scene equipment {id}"
             );
             ensure!(
                 node.position.is_none_or(valid_position)
@@ -386,7 +450,7 @@ impl ProcessDiagram {
         }
         let is_water_tag = |id: &str, direction| {
             id.split_once('.')
-                .is_some_and(|(part, _)| water_parts.contains(part))
+                .is_some_and(|(part, _)| water_parts.contains_key(part))
                 && tags.get(id).is_some_and(|tag| tag.direction == direction)
         };
         let is_measurement =
@@ -445,6 +509,7 @@ mod tests {
                 position: Some([20.0, 30.0]),
                 label: Some("Бак".into()),
                 reference: None,
+                scene_armature: None,
             },
         );
         project.process_diagram.routes.push(DiagramRoute {
@@ -544,6 +609,7 @@ mod tests {
                 position: Some([4.0, 12.0]),
                 label: Some("Reservoir".into()),
                 reference: Some("V-101".into()),
+                scene_armature: None,
             },
         );
         destination.routes.push(DiagramRoute {

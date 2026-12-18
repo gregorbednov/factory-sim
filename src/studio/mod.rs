@@ -4,7 +4,8 @@ mod documents;
 mod editor_ui;
 mod fault_ui;
 mod geometry;
-mod i18n;
+mod home;
+use crate::i18n;
 mod inspector;
 mod library;
 mod model_workspace;
@@ -15,6 +16,7 @@ mod optimization_ui;
 mod plc_ui;
 mod process_ui;
 mod production_ui;
+mod recent_projects;
 mod render;
 mod route_editor_ui;
 mod snap;
@@ -93,6 +95,8 @@ struct Settings {
     language: Language,
     #[serde(default)]
     graphics_quality: render::GraphicsQuality,
+    #[serde(default)]
+    replication_workers: Option<std::num::NonZeroUsize>,
 }
 
 fn studio_fonts() -> egui::FontDefinitions {
@@ -144,19 +148,25 @@ pub fn open(
         .transpose()?
         .unwrap_or_default();
     let backend = backend.unwrap_or(settings.backend);
-    let (project,path,import)=if let Some(path)=path {
-        let data=fs::read(&path)?;
-        let mut file=crate::factory::Reader::new(&data)?;
-        if file.kind()==crate::factory::Kind::Project {
+    let (initial, import) = if let Some(path) = path {
+        let data = fs::read(&path)?;
+        let mut file = crate::factory::Reader::new(&data)?;
+        if file.kind() == crate::factory::Kind::Project {
             let project = if dwsim_worker.is_some() {
                 Project::load_for_dwsim(&path)?
             } else {
-                Project::load(&path)?
+                Project::from_document(file.content()?)?
             };
-            (project, Some(path), None)
-        } else {(Project::empty("Новая линия"),None,Some(path))}
-    } else {(Project::demo(),None,None)};
-    let session = Studio::build_session(project.clone(), dwsim_worker.as_deref())?;
+            (Some((project, Some(path))), None)
+        } else {
+            let project = Project::empty(settings.language.text("Untitled line"));
+            (Some((project, None)), Some(path))
+        }
+    } else if run {
+        (Some((Project::demo(), None)), None)
+    } else {
+        (None, None)
+    };
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = backend.flags();
     let options = eframe::NativeOptions {
@@ -186,9 +196,6 @@ pub fn open(
                     adapter.name
                 })
                 .unwrap_or_else(|| "GPU".to_owned());
-            if run {
-                session.runtime.handle.execute(Action::Run)?;
-            }
             let config = documents::Config {
                 backend,
                 settings,
@@ -197,14 +204,10 @@ pub fn open(
                 fps_limit,
                 dwsim_worker,
             };
-            let mut window=documents::Window::new(
-                config,
-                project,
-                path,
-                session,
-                &cc.egui_ctx,
-            )?;
-            if let Some(path)=import {window.open_project(path)?;}
+            let mut window = documents::Window::new(config, initial, run, &cc.egui_ctx)?;
+            if let Some(path) = import {
+                window.open_project(path)?;
+            }
             Ok(Box::new(window))
         }),
     )
@@ -417,7 +420,7 @@ impl Workspace {
         match self {
             Self::Physical => "Simulation testbed",
             Self::Production => "Planning and technology",
-            Self::ProcessDiagram => "Functional automation diagram",
+            Self::ProcessDiagram => "Automation diagram",
         }
     }
 
@@ -450,26 +453,15 @@ fn ribbon_tab(ui: &mut Ui, label: &str, selected: bool, enabled: bool) -> bool {
     );
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, enabled, selected, label));
     let rect = response.rect;
-    if selected || (enabled && response.hovered()) {
-        ui.painter().rect(
-            rect,
-            egui::CornerRadius {
-                nw: 5,
-                ne: 5,
-                sw: 0,
-                se: 0,
-            },
-            if selected {
-                ui.visuals().selection.bg_fill
-            } else {
-                ui.visuals().widgets.hovered.bg_fill
-            },
-            if selected {
-                egui::Stroke::new(1.0, ACCENT)
-            } else {
-                egui::Stroke::NONE
-            },
-            egui::StrokeKind::Inside,
+    if response.hovered() && enabled || response.has_focus() {
+        ui.painter()
+            .rect_filled(rect, 3, ui.visuals().widgets.hovered.bg_fill);
+    }
+    if selected || response.has_focus() {
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom() - 1.5,
+            egui::Stroke::new(2.0, ACCENT),
         );
     }
     let origin = rect.center() - text.size() / 2.0;
@@ -527,7 +519,8 @@ fn draw_card_text(ui: &Ui, rect: egui::Rect, inset: f32, title: &str, descriptio
     );
 }
 
-const WORKSPACE_CARD_HEIGHT: f32 = 53.0;
+const WORKSPACE_TRIGGER_WIDTH: f32 = 256.0;
+const WORKSPACE_TRIGGER_HEIGHT: f32 = 36.0;
 const WORKSPACE_RIBBON_HEIGHT: f32 = 81.0;
 
 fn workspace_card(
@@ -541,7 +534,11 @@ fn workspace_card(
     let title = language.text(workspace.label());
     let description = language.text(workspace.purpose());
     let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(314.0, WORKSPACE_CARD_HEIGHT),
+        if trigger {
+            egui::vec2(WORKSPACE_TRIGGER_WIDTH, WORKSPACE_TRIGGER_HEIGHT)
+        } else {
+            egui::vec2(310.0, 52.0)
+        },
         egui::Sense::click(),
     );
     response.widget_info(|| {
@@ -568,10 +565,18 @@ fn workspace_card(
         ui.painter(),
         image,
         icon,
-        if selected { ACCENT } else { MUTE },
+        if selected || trigger { ACCENT } else { MUTE },
     );
-    draw_card_text(ui, rect, 42.0, title, description);
-    if trigger {
+    if !trigger {
+        draw_card_text(ui, rect, 42.0, title, description);
+    } else {
+        ui.painter().text(
+            rect.left_center() + egui::vec2(41.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            title,
+            egui::FontId::proportional(13.5),
+            TEXT,
+        );
         let center = rect.right_center() - egui::vec2(14.0, 0.0);
         ui.painter().add(egui::Shape::line(
             vec![
@@ -608,7 +613,9 @@ struct Studio {
     path: Option<PathBuf>,
     gpu: String,
     selection: Option<String>,
+    testbed_selection: editor_ui::TestbedSelection,
     camera: viewport::Camera,
+    show_zones: bool,
     process: process_ui::View,
     object_drag: Option<viewport::ObjectDrag>,
     dirty: bool,
@@ -819,7 +826,7 @@ impl Studio {
     fn build_session(project: Project, worker: Option<&Path>) -> Result<Session> {
         let mut simulation = crate::sim::Simulation::new(project)?;
         simulation.select_dwsim(worker.map(Path::to_owned));
-        Session::from_simulation(simulation, true)
+        Session::from_simulation(simulation, false)
     }
 
     fn apply_edits(&mut self) -> Result<()> {
@@ -1037,8 +1044,8 @@ impl Studio {
                     let tabs = ui.horizontal(|ui| {
                         for (tab, label) in [
                             (StandRibbon::Simulation, "Simulation"),
-                            (StandRibbon::Experiment, "Experiment"),
                             (StandRibbon::Library, "Library"),
+                            (StandRibbon::Experiment, "Experiment"),
                             (StandRibbon::Plc, "PLC"),
                             (StandRibbon::View, "View"),
                         ] {
@@ -1294,7 +1301,13 @@ impl Studio {
                     language.text("Choose what to record and press Run testbed experiment. To edit the scene, return to the Simulation tab."),
                 );
             }
-            StandRibbon::View => self.panel_tools(ui),
+            StandRibbon::View => {
+                self.panel_tools(ui);
+                ribbon_group(ui, language.text("View"), |ui| {
+                    ui.checkbox(&mut self.show_zones, language.text("Highlight access zones"))
+                        .on_hover_text(language.text("Advisory only. Not a safety assessment."));
+                });
+            }
             StandRibbon::Library => {
                 ribbon_group(ui, language.text("Element categories"), |ui| {
                     let active = match self.dialog.as_ref() {
@@ -1387,10 +1400,10 @@ impl Studio {
                 });
                 if apply {
                     let result = (|| {
-                        let mut project = self.project.clone();
-                        project.drivers = editor.drivers()?;
-                        project.controllers = editor.controllers.clone();
-                        let session = Self::build_session(project.clone(), self.dwsim_worker.as_deref())?;
+                        let mut simulation = editor.prepare(&self.project)?;
+                        simulation.select_dwsim(self.dwsim_worker.clone());
+                        let project = simulation.project.clone();
+                        let session = Session::from_simulation(simulation, false)?;
                         session
                             .runtime
                             .handle
@@ -1403,7 +1416,9 @@ impl Studio {
                             self.session = session;
                             self.dirty = false;
                             editor.error = None;
-                            editor.section = plc_ui::Section::Status;
+                            if !matches!(editor.section, plc_ui::Section::Embedded | plc_ui::Section::ProjectSignals) {
+                                editor.section = plc_ui::Section::Status;
+                            }
                             self.note_scene_change();
                         }
                         Err(error) => editor.error = Some(format!("{error:#}")),
@@ -1697,10 +1712,14 @@ impl Studio {
         let include_model =
             self.workspace == Workspace::Production || self.model.has_unsaved_draft();
         let mut document = self.project.clone();
+        if self.path.as_deref() == Some(path) && path.exists() {
+            document.preserve_design_data_from(path)?;
+        }
         if include_model {
             document.production_model = Some(self.model.project_model()?);
         }
         document.save(path)?;
+        self.project.design_data = document.design_data;
         self.project.production_model = document.production_model;
         if include_model {
             self.model.mark_draft_saved();
@@ -1711,52 +1730,62 @@ impl Studio {
         Ok(())
     }
 
+    fn switch_workspace(&mut self, next: Workspace) {
+        if next == self.workspace {
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::Library(_))) {
+            self.dialog = None;
+        }
+        self.object_drag = None;
+        if next == Workspace::ProcessDiagram {
+            self.testbed_selection
+                .enter_diagram(&self.project, &mut self.selection);
+        } else if self.workspace == Workspace::ProcessDiagram {
+            self.testbed_selection
+                .leave_diagram(&self.project, &mut self.selection);
+        }
+        self.workspace = next;
+    }
+
     fn left(&mut self, ui: &mut Ui, running: bool) {
         let language = self.settings.language;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(language.text("Scene")).size(19.0).strong());
-            if editor_ui::panel_close(ui, language, SidePanel::Scene) {
-                self.panels().scene = false;
-            }
-        });
-        ui.separator();
-        let mut selection = self.selection.clone();
-        let remove = editor_ui::scene_list(
+        if editor_ui::equipment_heading(ui, language) {
+            self.panels().scene = false;
+        }
+        match editor_ui::scene_list(
             ui,
             language,
             &self.project,
-            &mut selection,
+            self.selection.as_deref(),
             running,
             self.workspace == Workspace::ProcessDiagram,
-        );
-        if selection != self.selection {
-            self.selection = selection;
-            self.show_tags = false;
-        }
-        if let Some(id) = remove {
-            if self.project.robots.contains_key(&id) {
-                self.set_stand_robot(id, None);
-            } else {
-                self.remove_part(&id);
+        ) {
+            Some(editor_ui::SceneAction::Select(id)) => {
+                editor_ui::select_object(&mut self.selection, &mut self.show_tags, Some(id));
             }
+            Some(editor_ui::SceneAction::Remove(id)) => {
+                if self.project.robots.contains_key(&id) {
+                    self.set_stand_robot(id, None);
+                } else {
+                    self.remove_part(&id);
+                }
+            }
+            None => {}
         }
     }
 
     fn right(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
         let language = self.settings.language;
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.show_tags, false, language.text("Inspector"));
-            ui.selectable_value(&mut self.show_tags, true, language.text("All tags"));
-            if editor_ui::panel_close(ui, language, SidePanel::Inspector) {
-                self.panels().inspector = false;
-            }
-        });
-        ui.separator();
+        if editor_ui::inspector_heading(ui, language, &mut self.show_tags, true) {
+            self.panels().inspector = false;
+        }
         ui.checkbox(
             &mut self.show_fault_settings,
             language.text("Show fault settings"),
         );
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        let properties = egui::ScrollArea::vertical().id_salt((self.show_tags, &self.selection));
+        properties.show(ui, |ui| {
             if self.show_tags {
                 if self.workspace == Workspace::ProcessDiagram
                     && !process_ui::View::has_nodes(&self.project)
@@ -2069,7 +2098,7 @@ impl Studio {
             return Ok(());
         };
         let mut reader = crate::factory::Reader::new(bytes)?;
-        let mut project: Project = serde_json::from_value(reader.content()?)?;
+        let mut project = Project::from_document(reader.content()?)?;
         project.instructor_view = self.project.instructor_view;
         project.library_allowlist.clone_from(&self.project.library_allowlist);
         project.validate()?;
@@ -2105,11 +2134,11 @@ impl Studio {
                     ui.set_min_height(WORKSPACE_RIBBON_HEIGHT);
                     let response = ui
                         .allocate_ui_with_layout(
-                            egui::vec2(314.0, WORKSPACE_RIBBON_HEIGHT),
+                            egui::vec2(WORKSPACE_TRIGGER_WIDTH, WORKSPACE_RIBBON_HEIGHT),
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
                                 ui.add_space(
-                                    (WORKSPACE_RIBBON_HEIGHT - WORKSPACE_CARD_HEIGHT) / 2.0,
+                                    (WORKSPACE_RIBBON_HEIGHT - WORKSPACE_TRIGGER_HEIGHT) / 2.0,
                                 );
                                 workspace_card(ui, self.workspace, language, false, true)
                             },
@@ -2130,20 +2159,7 @@ impl Studio {
                             )
                             .clicked()
                             {
-                                if self.workspace != workspace
-                                    && matches!(self.dialog, Some(Dialog::Library(_)))
-                                {
-                                    self.dialog = None;
-                                }
-                                self.workspace = workspace;
-                                if workspace == Workspace::ProcessDiagram
-                                    && !process_ui::View::has_selected_node(
-                                        &self.project,
-                                        self.selection.as_deref(),
-                                    )
-                                {
-                                    self.selection = None;
-                                }
+                                self.switch_workspace(workspace);
                                 ui.close();
                             }
                         }
@@ -2176,8 +2192,15 @@ impl Studio {
                 model_before_ribbon.unwrap_or_else(|| self.model.scenario_text().to_owned());
             let change = egui::CentralPanel::default()
                 .show(ui, |ui| {
-                    self.model
-                        .ui(ui, language, &mut self.project, paused, frame, on_stand)
+                    self.model.ui(
+                        ui,
+                        language,
+                        &mut self.project,
+                        paused,
+                        frame,
+                        on_stand,
+                        self.settings.replication_workers,
+                    )
                 })
                 .inner;
             if self.model.stand_requested {
@@ -2235,7 +2258,14 @@ impl Studio {
                     let editor = self
                         .plc
                         .get_or_insert_with(|| plc_ui::Editor::new(&self.project));
-                    editor.show(ui, &self.project, &snapshot, self.settings.language);
+                    editor.show(
+                        ui,
+                        &self.project,
+                        &snapshot,
+                        &mut self.session,
+                        self.dirty,
+                        self.settings.language,
+                    );
                 });
             });
             self.dialogs(ui.ctx(), &snapshot);
@@ -2256,7 +2286,7 @@ impl Studio {
         }
         if panels.inspector {
             egui::Panel::right("inspector")
-                .default_size(268.0)
+                .default_size(285.0)
                 .min_size(224.0)
                 .show(ui, |ui| self.right(ui, &snapshot));
         }
@@ -2277,8 +2307,11 @@ impl Studio {
                         self.note_scene_change();
                     }
                     if let Some(selection) = edit.selection {
-                        self.selection = selection;
-                        self.show_tags = false;
+                        editor_ui::select_object(
+                            &mut self.selection,
+                            &mut self.show_tags,
+                            selection,
+                        );
                     }
                     if let Some(pipes) = edit.pipes {
                         self.update_pipes(pipes);
@@ -2290,6 +2323,7 @@ impl Studio {
                     self.settings.language,
                     &mut self.camera,
                     self.settings.graphics_quality,
+                    self.show_zones,
                     &self.project,
                     &snapshot,
                     self.selection.as_deref(),
@@ -2307,10 +2341,7 @@ impl Studio {
                     self.place_library_entry(entry, Some(at));
                 }
                 if let Some(selection) = interaction.selection {
-                    self.selection = selection;
-                    if self.selection.is_some() {
-                        self.show_tags = false;
-                    }
+                    editor_ui::select_object(&mut self.selection, &mut self.show_tags, selection);
                 }
                 if let Some((id, movement)) = interaction.movement
                     && let Some(index) = self.project.parts.iter().position(|part| {
@@ -2367,21 +2398,37 @@ enum PlaybackIcon {
 fn playback_button(ui: &mut Ui, label: &str, icon: PlaybackIcon, enabled: bool) -> egui::Response {
     let mut button = egui::Button::new("")
         .min_size(egui::vec2(34.0, 32.0))
-        .corner_radius(0)
+        .corner_radius(3)
         .stroke(egui::Stroke::NONE);
-    if matches!(icon, PlaybackIcon::Play | PlaybackIcon::Pause) {
-        button = button.fill(Color32::from_rgb(49, 87, 77));
+    let primary = matches!(icon, PlaybackIcon::Play | PlaybackIcon::Pause);
+    if primary {
+        button = button
+            .min_size(egui::vec2(81.0, 32.0))
+            .fill(editor_ui::PRIMARY);
     }
     let response = ui.add_enabled(enabled, button);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let color = ui.style().interact(&response).fg_stroke.color;
-    let color = if enabled {
+    let color = if primary {
+        Color32::WHITE
+    } else if enabled {
         color
     } else {
         color.gamma_multiply(0.5)
     };
     let stroke = egui::Stroke::new(1.8, color);
-    let center = response.rect.center();
+    let center = if primary {
+        ui.painter().text(
+            response.rect.left_center() + egui::vec2(30.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(13.0),
+            color,
+        );
+        response.rect.left_center() + egui::vec2(16.0, 0.0)
+    } else {
+        response.rect.center()
+    };
     let point = |x, y| center + egui::vec2(x, y);
     let painter = ui.painter();
 
@@ -2444,6 +2491,7 @@ mod localization_tests {
     fn settings_without_language_open_in_russian() {
         let settings: Settings = serde_json::from_str(r#"{"backend":"vulkan"}"#).unwrap();
         assert_eq!(settings.language, Language::Russian);
+        assert!(settings.replication_workers.is_none());
         assert_eq!(settings.backend, Backend::Vulkan);
         assert_eq!(settings.graphics_quality, render::GraphicsQuality::Balanced);
         let english = Settings {

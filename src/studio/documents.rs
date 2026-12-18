@@ -29,7 +29,8 @@ pub(super) struct Window {
     active: usize,
     close: Option<Closing>,
     notice: Option<String>,
-    sample_previews: Vec<egui::TextureHandle>,
+    recent: recent_projects::RecentProjects,
+    sample_previews: home::SamplePreviews,
     reveal_active: bool,
     settings_open: bool,
     instructor_open: bool,
@@ -68,8 +69,10 @@ impl Config {
             gpu: self.gpu.clone(),
             path,
             selection: None,
+            testbed_selection: Default::default(),
             clipboard: None,
             camera: viewport::Camera::default(),
+            show_zones: true,
             process: process_ui::View::default(),
             object_drag: None,
             dirty: false,
@@ -102,29 +105,46 @@ impl Config {
 impl Window {
     pub fn new(
         config: Config,
-        project: Project,
-        path: Option<PathBuf>,
-        session: Session,
+        initial: Option<(Project, Option<PathBuf>)>,
+        run: bool,
         ctx: &egui::Context,
     ) -> Result<Self> {
-        let studio = config.document(project, path, session)?;
-        Ok(Self {
-            updates: update::Check::start(ctx.clone()),
+        let mut window = Self::empty(config, update::Check::start(ctx.clone()));
+        if let Some((project, path)) = initial {
+            window.insert(project, path)?;
+            if run {
+                window.tabs[window.active]
+                    .studio
+                    .session
+                    .runtime
+                    .handle
+                    .execute(Action::Run)?;
+            }
+            window.remember_active_project();
+        }
+        Ok(window)
+    }
+
+    fn empty(config: Config, updates: update::Check) -> Self {
+        let recent = recent_projects::RecentProjects::load(config.path_for_settings.as_deref());
+        Self {
+            updates,
             config,
             equipment_import: None,
-            tabs: vec![Tab { id: 0, studio }],
-            next_id: 1,
+            tabs: Vec::new(),
+            next_id: 0,
             active: 0,
             close: None,
             notice: None,
-            sample_previews: Vec::new(),
-            reveal_active: true,
+            recent,
+            sample_previews: home::SamplePreviews::default(),
+            reveal_active: false,
             settings_open: false,
             instructor_open: false,
-            instructor_packages:Vec::new(),
+            instructor_packages: Vec::new(),
             shown: false,
             exit: false,
-        })
+        }
     }
 
     fn activate(&mut self, index: usize) {
@@ -159,6 +179,28 @@ impl Window {
         )
     }
 
+    fn remember_project(&mut self, path: &Path) {
+        if let Err(error) = self.recent.record(path) {
+            log::warn!("Recent projects: {error:#}");
+        }
+    }
+
+    fn remember_active_project(&mut self) {
+        if let Some(path) = self.tabs[self.active].studio.path.clone() {
+            self.remember_project(&path);
+        }
+    }
+
+    fn save_active_project(&mut self, save_as: bool, frame: &eframe::Frame) -> bool {
+        let saved = self.tabs[self.active]
+            .studio
+            .save_project_command(save_as, frame);
+        if saved {
+            self.remember_active_project();
+        }
+        saved
+    }
+
     pub(super) fn open_project(&mut self, path: PathBuf) -> Result<()> {
         let canonical = fs::canonicalize(&path)?;
         if let Some(index) = self.tabs.iter().position(|tab| {
@@ -170,6 +212,7 @@ impl Window {
                 == Some(&canonical)
         }) {
             self.activate(index);
+            self.remember_project(&canonical);
             return Ok(());
         }
         if matches!(canonical.extension().and_then(|s|s.to_str()),Some("sdf"|"urdf")) {
@@ -188,8 +231,12 @@ impl Window {
             let editor=if kind==crate::factory::Kind::RobotCell {robot_editor::RobotEditor::new(serde_json::from_value(file.content()?)?)?}
                 else {robot_editor::RobotEditor::model(serde_json::from_value(file.content()?)?)?};
             let doc=Project::empty(editor.name());
-            self.insert(doc,(kind==crate::factory::Kind::RobotCell).then_some(canonical))?;
+            self.insert(
+                doc,
+                (kind == crate::factory::Kind::RobotCell).then(|| canonical.clone()),
+            )?;
             self.tabs[self.active].studio.robot=Some(editor);
+            self.remember_project(&canonical);
             return Ok(());
         }
         if kind == crate::factory::Kind::Project {
@@ -200,20 +247,30 @@ impl Window {
                     .is_some_and(|t| t.studio.workspace == Workspace::Production)
             {
                 let preview: Project = serde_json::from_value(file.planning_overview()?)?;
+                let continue_editing = !self.tabs[self.active].studio.model.calculation_only()
+                    && preview
+                        .production_model
+                        .as_ref()
+                        .and_then(|plan| plan.technology.as_ref())
+                        .is_some_and(|graph| graph.system.is_some());
                 let placeholder = Project::empty(&preview.name);
-                self.insert(placeholder, Some(canonical))?;
+                self.insert(placeholder, Some(canonical.clone()))?;
                 let doc = &mut self.tabs[self.active].studio;
                 doc.model.load_project_model(&preview)?;
-                doc.model.open_calculation();
+                if !continue_editing {
+                    doc.model.open_calculation();
+                }
                 doc.workspace = Workspace::Production;
                 doc.history_base = preview.clone();
                 doc.project = preview;
                 doc.deferred_project = Some(data);
-                return Ok(());
+            } else {
+                let project = Project::from_document(file.content()?)?;
+                project.validate()?;
+                self.insert(project, Some(canonical.clone()))?;
             }
-            let project: Project = serde_json::from_value(file.content()?)?;
-            project.validate()?;
-            return self.insert(project, Some(canonical));
+            self.remember_project(&canonical);
+            return Ok(());
         }
         if self.tabs.is_empty() {
             self.new_project()?;
@@ -240,6 +297,29 @@ impl Window {
 
     fn report(&mut self, result: Result<()>) {
         self.notice = result.err().map(|error| format!("{error:#}"));
+    }
+
+    fn choose_project(&mut self, frame: &eframe::Frame) {
+        let current = self
+            .tabs
+            .get(self.active)
+            .and_then(|tab| tab.studio.path.as_deref());
+        let title = self.config.settings.language.text("Open project");
+        if let Some(path) = file_dialog(frame, title, current)
+            .add_filter("Factory Sim / SDF / URDF", &["factory", "sdf", "urdf"])
+            .pick_file()
+        {
+            let result = self.open_project(path);
+            self.report(result);
+        }
+    }
+
+    fn open_sample(&mut self, example: &examples::Example) {
+        let result = example
+            .project()
+            .map_err(anyhow::Error::from)
+            .and_then(|project| self.insert(project, None));
+        self.report(result);
     }
 
     fn remove(&mut self, index: usize) {
@@ -307,7 +387,7 @@ impl Window {
         if discard {
             self.finish_close(closing, ctx);
         } else if save {
-            if studio.save_project_command(false, frame) {
+            if self.save_active_project(false, frame) {
                 self.finish_close(closing, ctx);
             }
         } else if !cancel && !response.should_close() {
@@ -322,6 +402,7 @@ impl Window {
         let settings = &mut self.config.settings;
         let language = settings.language;
         let quality = settings.graphics_quality;
+        let workers = settings.replication_workers;
         let backend = settings.backend;
         egui::Window::new(language.text("Language and graphics"))
             .open(&mut self.settings_open)
@@ -334,6 +415,32 @@ impl Window {
                     ui.radio_value(&mut settings.language, Language::Russian, "Русский");
                     ui.radio_value(&mut settings.language, Language::English, "English");
                 });
+                ui.separator();
+                ui.label(language.text("Physical replication workers"));
+                let native = crate::experiment::native_workers().get();
+                let mut automatic = settings.replication_workers.is_none();
+                if ui
+                    .checkbox(
+                        &mut automatic,
+                        format!("{} ({native})", language.text("Automatic")),
+                    )
+                    .changed()
+                {
+                    settings.replication_workers = if automatic {
+                        None
+                    } else {
+                        std::num::NonZeroUsize::new(native)
+                    };
+                }
+                if let Some(limit) = settings.replication_workers {
+                    let mut count = limit.get();
+                    if ui
+                        .add(egui::DragValue::new(&mut count).range(1..=native))
+                        .changed()
+                    {
+                        settings.replication_workers = std::num::NonZeroUsize::new(count);
+                    }
+                }
                 ui.separator();
                 editor_ui::graphics_quality(ui, language, &mut settings.graphics_quality);
                 ui.separator();
@@ -362,6 +469,7 @@ impl Window {
                 }
             });
         if settings.language != language
+            || settings.replication_workers != workers
             || settings.graphics_quality != quality
             || settings.backend != backend
         {
@@ -465,9 +573,26 @@ impl Window {
         let mut example = None;
         let mut settings = false;
         let mut instructor = false;
-        egui::Panel::top("document-toolbar").show(ui, |ui| {
+        let header = egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(10, 4))
+            .fill(editor_ui::HEADER);
+        let toolbar = egui::Panel::top("document-toolbar").frame(header);
+        toolbar.show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Factory Sim").strong().color(ACCENT));
+                let (mark, _) =
+                    ui.allocate_exact_size(egui::vec2(21.0, 21.0), egui::Sense::hover());
+                let point = |x, y| mark.center() + egui::vec2(x, y);
+                for y in [-4.0, 0.0, 4.0] {
+                    ui.painter().add(egui::Shape::line(
+                        vec![point(-9.0, y), point(0.0, y + 4.5), point(9.0, y)],
+                        egui::Stroke::new(1.7, ACCENT),
+                    ));
+                }
+                ui.painter().add(egui::Shape::line(
+                    vec![point(-9.0, -4.0), point(0.0, -8.5), point(9.0, -4.0)],
+                    egui::Stroke::new(1.7, ACCENT),
+                ));
+                ui.label(RichText::new("Factory Sim").size(14.0).strong().color(TEXT));
                 ui.separator();
                 let shortcut = |key, modifiers| {
                     ui.input_mut(|input| {
@@ -491,7 +616,9 @@ impl Window {
                 let undo_key = history_keys && !redo_key && shortcut(egui::Key::Z, command);
                 let samples = language.text("Samples");
                 let button = command_icons::button(ui, Icon::Samples, samples, samples, allowed);
-                egui::Popup::menu(&button).show(|ui| example = self.sample_menu(ui));
+                egui::Popup::menu(&button).show(|ui| {
+                    example = home::sample_menu(ui, language, &mut self.sample_previews);
+                });
                 let file = ui.add(egui::Button::new(language.text("File")).frame(false));
                 egui::Popup::menu(&file).show(|ui| {
                     if ui
@@ -545,6 +672,14 @@ impl Window {
                         ui.close();
                     }
                 });
+                if self.tabs.is_empty() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = language.text("Settings");
+                        settings = command_icons::button(ui, Icon::Settings, label, label, allowed)
+                            .clicked();
+                    });
+                    return;
+                }
                 let label = language.text("Save project");
                 if command_icons::button(
                     ui,
@@ -602,11 +737,11 @@ impl Window {
                                         .clamp(70.0, 258.0);
                                     let buttons = ui.push_id(tab.id, |ui| {
                                         let fill = if active {
-                                            Color32::from_rgb(57, 63, 67)
+                                            ui.visuals().selection.bg_fill
                                         } else {
-                                            Color32::from_rgb(33, 39, 43)
+                                            editor_ui::PANEL
                                         };
-                                        egui::Frame::new().fill(fill).corner_radius(5).show(
+                                        egui::Frame::new().fill(fill).corner_radius(3).show(
                                             ui,
                                             |ui| {
                                                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -650,6 +785,13 @@ impl Window {
                                             },
                                         );
                                     });
+                                    if active {
+                                        let rect = buttons.response.rect;
+                                        ui.painter().hline(
+                                            rect.x_range(), rect.top() + 1.0,
+                                            egui::Stroke::new(2.0, ACCENT),
+                                        );
+                                    }
                                     if active && self.reveal_active {
                                         buttons.response.scroll_to_me(None);
                                     }
@@ -693,25 +835,11 @@ impl Window {
             self.settings_open = !self.settings_open;
         }
         if open {
-            let current = self
-                .tabs
-                .get(self.active)
-                .and_then(|tab| tab.studio.path.as_deref());
-            if let Some(path) = file_dialog(frame, language.text("Open project"), current)
-                .add_filter("Factory Sim / SDF / URDF", &["factory","sdf","urdf"])
-                .pick_file()
-            {
-                let result = self.open_project(path);
-                self.report(result);
-            }
+            self.choose_project(frame);
         }
         if let Some(example) = example {
             egui::Popup::close_all(ui.ctx());
-            let result = example
-                .project()
-                .map_err(anyhow::Error::from)
-                .and_then(|project| self.insert(project, None));
-            self.report(result);
+            self.open_sample(example);
         }
         if new {
             let result = self.new_project();
@@ -724,76 +852,11 @@ impl Window {
             self.tabs[self.active].studio.step_history(redo);
         }
         if let Some(save_as) = save {
-            self.tabs[self.active]
-                .studio
-                .save_project_command(save_as, frame);
+            self.save_active_project(save_as, frame);
         }
         if let Some(index) = close {
             self.request_close_tab(index);
         }
-    }
-    fn sample_menu(&mut self, ui: &mut Ui) -> Option<&'static examples::Example> {
-        let language = self.config.settings.language;
-        let mut selected = None;
-        if self.sample_previews.is_empty() {
-            for example in examples::PROJECTS {
-                let image = (|| {
-                    let project = example.project()?;
-                    let snapshot = crate::sim::Simulation::new(project.clone())?.snapshot();
-                    Ok::<_, anyhow::Error>(viewport::project_thumbnail(&project, &snapshot))
-                })()
-                .unwrap_or_else(|_| {
-                    egui::ColorImage::filled([176, 104], Color32::from_rgb(23, 32, 37))
-                });
-                self.sample_previews.push(ui.ctx().load_texture(
-                    example.id,
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
-            }
-        }
-        ui.heading(language.text("Samples"));
-        egui::ScrollArea::vertical()
-            .max_height(450.0)
-            .show(ui, |ui| {
-                for (example, preview) in examples::PROJECTS.iter().zip(&self.sample_previews) {
-                    let title = language.text(example.title);
-                    let description = language.text(examples::project_description(example.id));
-                    let (rect, response) =
-                        ui.allocate_exact_size(egui::vec2(328.0, 64.0), egui::Sense::click());
-                    response.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            true,
-                            format!("{title}. {description}"),
-                        )
-                    });
-                    let style = ui.style().interact(&response);
-                    ui.painter().rect(
-                        rect,
-                        5.0,
-                        style.weak_bg_fill,
-                        style.bg_stroke,
-                        egui::StrokeKind::Inside,
-                    );
-                    let image = egui::Rect::from_min_size(
-                        rect.min + egui::vec2(5.0, 5.0),
-                        egui::vec2(91.0, 54.0),
-                    );
-                    ui.painter().image(
-                        preview.id(),
-                        image,
-                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                    draw_card_text(ui, rect, 106.0, title, description);
-                    if response.clicked() {
-                        selected = Some(example);
-                        ui.close();
-                    }
-                }
-            });
-        selected
     }
 }
 
@@ -887,11 +950,40 @@ impl eframe::App for Window {
                 frame,
             );
         } else {
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.label(self.config.settings.language.text("No open projects"))
-                });
-            });
+            let action = home::show(
+                ui,
+                self.config.settings.language,
+                &self.recent,
+                &mut self.sample_previews,
+                self.close.is_none()
+                    && !self.settings_open
+                    && !self.instructor_open
+                    && !self.updates.available(),
+            );
+            match action {
+                Some(home::Action::New) => {
+                    let result = self.new_project();
+                    self.report(result);
+                }
+                Some(home::Action::Open) => self.choose_project(frame),
+                Some(home::Action::Recent(path)) => {
+                    let language = self.config.settings.language;
+                    let result = self.open_project(path.clone()).with_context(|| {
+                        format!("{}\n{}", language.text("Could not open project"), path.display())
+                    });
+                    self.report(result);
+                }
+                Some(home::Action::RemoveRecent(path)) => {
+                    let language = self.config.settings.language;
+                    let result = self.recent.remove(&path).with_context(|| {
+                        language.text("Could not remove from recent projects").to_owned()
+                    });
+                    self.report(result);
+                    ui.ctx().request_repaint();
+                }
+                Some(home::Action::Sample(example)) => self.open_sample(example),
+                None => {}
+            }
         }
         if let Some(project) = self
             .tabs
@@ -920,5 +1012,74 @@ impl eframe::App for Window {
         {
             self.notice = Some(error.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn switching_workspaces_and_tabs_preserves_the_unsaved_testbed() -> Result<()> {
+        let config = Config {
+            backend: Backend::default(),
+            settings: Settings::default(),
+            path_for_settings: None,
+            gpu: String::new(),
+            fps_limit: None,
+            dwsim_worker: None,
+        };
+        let mut window = Window::empty(config, update::Check::Done);
+        window.insert(Project::demo(), None)?;
+        window.new_project()?;
+        window.activate(0);
+        let first = &mut window.tabs[0].studio;
+        let name = first.project.name.clone();
+        let belt = first
+            .project
+            .parts
+            .iter_mut()
+            .find(|p| p.id == "feed")
+            .unwrap();
+        let original = belt.name.clone();
+        belt.name = "Edited infeed".into();
+        first.edit();
+        first.selection = Some("feed".into());
+        first.switch_workspace(Workspace::Production);
+        first.switch_workspace(Workspace::ProcessDiagram);
+        assert!(first.selection.is_none());
+        first.switch_workspace(Workspace::ProcessDiagram);
+        first.switch_workspace(Workspace::Physical);
+        assert_eq!(first.selection.as_deref(), Some("feed"));
+        assert!(first.has_project_changes());
+
+        window.activate(1);
+        let second = &window.tabs[1].studio;
+        assert!(second.project.parts.is_empty());
+        assert!(second.selection.is_none());
+        assert!(!second.has_project_changes());
+        assert!(!second.history.can_step(false));
+
+        window.activate(0);
+        let first = &mut window.tabs[0].studio;
+        assert!(first.workspace == Workspace::Physical);
+        assert_eq!(first.project.name, name);
+        assert_eq!(first.selection.as_deref(), Some("feed"));
+        let infeed = |s: &Studio| {
+            s.project
+                .parts
+                .iter()
+                .find(|p| p.id == "feed")
+                .unwrap()
+                .name
+                .clone()
+        };
+        assert_eq!(infeed(first), "Edited infeed");
+        assert!(first.has_project_changes());
+        first.step_history(false);
+        assert_eq!(infeed(first), original);
+        first.step_history(true);
+        assert_eq!(infeed(first), "Edited infeed");
+        Ok(())
     }
 }

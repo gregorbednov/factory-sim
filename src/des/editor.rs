@@ -18,6 +18,13 @@ use crate::{
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Edit {
+    WorkHorizon { time: super::planning::WorkTime },
+    PlanningValue {
+        #[serde(default, skip_serializing_if="Option::is_none")]
+        unit: Option<String>,
+        target: super::planning::Key,
+        law: super::planning::Law,
+    },
     Plan {
         trials: u32,
         horizon_ms: Option<u64>,
@@ -28,6 +35,12 @@ pub enum Edit {
     Technology {
         edit: super::technology::Change,
     },
+    /// Seed an empty technological system with the specified stand part IDs.
+    AddFromStand {
+        equipment: Vec<String>,
+    },
+    /// Seed an empty technological system with all eligible stand parts.
+    AddAllFromStand,
     Product {
         id: String,
     },
@@ -122,6 +135,23 @@ pub enum Edit {
     },
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl Edit {
+    pub fn uses_stand(&self) -> bool {
+        matches!(self, Self::AddFromStand { .. } | Self::AddAllFromStand)
+    }
+
+    pub fn starts_diagram(&self) -> bool {
+        self.uses_stand()
+            || matches!(
+                self,
+                Self::Technology {
+                    edit: super::technology::Change::Start
+                }
+            )
+    }
+}
+
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AccumulatorBinding {
@@ -179,7 +209,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    #[cfg(any(feature = "studio", feature = "web"))]
     pub fn empty_technology(name: &str) -> String {
         serde_json::json!({
             "version": super::VERSION,
@@ -291,9 +320,95 @@ impl Editor {
         Ok(Some(id))
     }
 
+    pub fn routes(&self) -> Result<serde_json::Value> {
+        let graph = self
+            .scenario
+            .technology
+            .as_ref()
+            .context("no technological system")?;
+        let system = graph.system.as_ref().context("no technological system")?;
+        Ok(serde_json::json!({
+            "route": system.presentation_route(),
+            "view": system.route_view,
+            "legacy_material_mappings": system.legacy_material_candidates(graph),
+            "legacy_route_ids": if system.routes.len() > 1 {
+                system.routes.iter().map(|r| &r.id).collect::<Vec<_>>()
+            } else { Vec::new() },
+        }))
+    }
+
+    pub fn route_delete_impact(&self, step: &str) -> Result<serde_json::Value> {
+        let graph = self
+            .scenario
+            .technology
+            .as_ref()
+            .context("no technological system")?;
+        let system = graph.system.as_ref().context("no technological system")?;
+        let impact = system.preview_delete(graph, step)?;
+        let route = &system.routes[0];
+        let execution_changed = route.steps.iter().any(|s| impact.steps.contains(&s.id));
+        let affected_orders = |schedule: Option<&super::portfolio::Schedule>| {
+            schedule
+                .into_iter()
+                .flat_map(|p| &p.orders)
+                .filter(|o| execution_changed && o.route == route.id)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let portfolio = affected_orders(self.scenario.portfolio.as_ref());
+        let accepted = affected_orders(self.scenario.accepted_plan.as_ref());
+        let history: Vec<_> = self
+            .scenario
+            .plan_history
+            .iter()
+            .filter_map(|revision| {
+                let orders = affected_orders(revision.schedule.as_ref());
+                (!orders.is_empty())
+                    .then(|| serde_json::json!({"until_ms": revision.until_ms, "orders": orders}))
+            })
+            .collect();
+        let output_plan = self
+            .scenario
+            .output_plan
+            .as_ref()
+            .filter(|p| execution_changed && p.route == route.id);
+        let mut blockers = Vec::new();
+        if !portfolio.is_empty() || !accepted.is_empty() || !history.is_empty() {
+            blockers.push("The route is used by a production portfolio or its history. Revise those commitments before deleting the object.");
+        }
+        if output_plan.is_some() {
+            blockers.push("The route is used by the output plan. Clear the output plan before deleting the object.");
+        }
+        Ok(serde_json::json!({
+            "impact": impact,
+            "portfolio_orders": portfolio,
+            "accepted_orders": accepted,
+            "history": history,
+            "output_plan": output_plan,
+            "blockers": blockers,
+        }))
+    }
+
     pub fn apply(&mut self, edit: Edit) -> Result<()> {
+        self.apply_with_project(edit, None)
+    }
+
+    pub fn apply_with_project(&mut self, edit: Edit, project: Option<&Project>) -> Result<()> {
+        self.apply_with_catalog(edit, project, |id| {
+            project.is_some_and(|p| p.product(id).is_some())
+        })
+    }
+
+    pub fn apply_with_catalog(
+        &mut self,
+        edit: Edit,
+        project: Option<&Project>,
+        product_exists: impl Fn(&str) -> bool,
+    ) -> Result<()> {
         let mut candidate = self.scenario.clone();
         match edit {
+            Edit::WorkHorizon { time } => { candidate.horizon_unit = time.unit.clone(); candidate.horizon_work = Some(time); }
+            Edit::PlanningValue { target, law, unit } => super::planning::apply(&mut candidate, target, law, unit)?,
             Edit::Plan {
                 trials,
                 horizon_ms,
@@ -301,6 +416,7 @@ impl Editor {
                 output_plan,
             } => {
                 candidate.trials = trials;
+                if candidate.horizon_ms != horizon_ms { candidate.horizon_work = None; }
                 candidate.horizon_ms = horizon_ms;
                 candidate.target_good = target_good;
                 candidate.output_plan = output_plan;
@@ -308,7 +424,7 @@ impl Editor {
             }
             Edit::Product { id } => {
                 ensure!(
-                    identifier(&id) && !candidate.products.contains_key(&id),
+                    super::product_code(&id) && !candidate.products.contains_key(&id),
                     "invalid or duplicate product {id}"
                 );
                 candidate.products.insert(
@@ -374,11 +490,38 @@ impl Editor {
                         .map(|(id, item)| (id.as_str(), &item.bom)),
                 )?;
             }
-            Edit::Technology { edit } => {
-                candidate
+            Edit::AddFromStand { .. } | Edit::AddAllFromStand => {
+                let project = project.context("Для добавления оборудования нужен стенд")?;
+                let selected = match &edit {
+                    Edit::AddFromStand { equipment } => Some(equipment.as_slice()),
+                    _ => None,
+                };
+                let graph = candidate
                     .technology
-                    .get_or_insert_with(Default::default)
-                    .apply(edit)?;
+                    .as_mut()
+                    .context("Откройте пустую технологическую схему")?;
+                graph.start_from_stand(project, selected)?;
+            }
+            Edit::Technology { edit } => {
+                let materials = self.material_choices();
+                if let super::technology::Change::Network {
+                    edit:
+                        super::technology::network::Edit::RouteView {
+                            edit: super::technology::network::RouteViewEdit::Delete { step },
+                        },
+                } = &edit
+                {
+                    let preview = self.route_delete_impact(step)?;
+                    if let Some(blocker) = preview["blockers"][0].as_str() {
+                        anyhow::bail!("{blocker}");
+                    }
+                }
+                let graph = candidate.technology.get_or_insert_with(Default::default);
+                graph.apply_with_material_catalog(edit, |id| {
+                    materials.contains_key(id)
+                        || product_exists(id)
+                        || crate::product::BOXES.iter().any(|(key, _)| *key == id)
+                })?;
             }
             Edit::Stage { id, capacity } => {
                 ensure!(identifier(&id), "invalid stage ID {id}");
@@ -444,8 +587,8 @@ impl Editor {
                 ensure!(
                     identifier(&id)
                         && !definition.name.trim().is_empty()
-                        && definition.input.as_deref().is_none_or(identifier)
-                        && definition.output.as_deref().is_none_or(identifier),
+                        && definition.input.as_deref().is_none_or(super::product_code)
+                        && definition.output.as_deref().is_none_or(super::product_code),
                     "invalid operation definition {id}"
                 );
                 candidate.operation_catalog.insert(id, definition);
@@ -632,6 +775,8 @@ impl Editor {
                 route.insert(to, step);
             }
         }
+        super::planning::recalculate(&mut candidate)?;
+        super::planning::sync(&mut candidate);
         self.scenario = candidate;
         Ok(())
     }

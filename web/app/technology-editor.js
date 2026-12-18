@@ -1,4 +1,7 @@
-const {renderNetwork, dragCard, socket, wireDrag, drawSelectableWire, fitGraphCards, titleHeight, cardWidth: width} = await import("./network-editor.js" + new URL(import.meta.url).search);
+const { durationField, maintenanceLength, statistic, formatDuration } = await import("./planning-inputs.js" + new URL(import.meta.url).search);
+const revision = new URL(import.meta.url).search;
+const {renderNetwork, emptyOperation, dragCard, socket, wireDrag, drawSelectableWire, fitGraphCards, titleHeight, cardWidth: width} = await import("./network-editor.js" + revision);
+const {appendDeleteImpact, projectRoute, renderRouteMap, routeViewEdit} = await import("./route-map.js" + revision);
 const kinds = {
   source: "Источник",
   machine: "Обрабатывающий центр",
@@ -14,26 +17,84 @@ const equipmentIcons = {
   sink: "M8 12 L8 16 L18 16 L18 5 M2 8 L15 8 M11 4 L15 8 L11 12",
 };
 const rowHeight = 26;
-const operationLabel = op => op.name+" · "+op.duration_ms+" мс · "+op.scrap/100+"%";
+
 const directions = ["input", "output"];
 const portLabel = port => port.name || port.product;
 const portCaption = port => portLabel(port) + (port.quantity > 1 ? " ×" + port.quantity : "");
 const scrapHelp = "При малом объёме производства и экономии материала чаще учитывают брак отдельных изделий. При высокой серийности чаще оценивают брак всего раскроя за цикл.";
 const samePort = (a, b) => a?.node === b.node && a?.port === b.port;
 const svgNS = "http://www.w3.org/2000/svg";
+function equipmentIcon(kind) {
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("equipment-kind-icon");
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("d", equipmentIcons[kind]);
+  svg.append(path);
+  return svg;
+}
+
 function nextId(prefix, values) {
   let i = 1;
   while (values.some(item => item.id === prefix + "-" + i)) i++;
   return prefix + "-" + i;
 }
 
-export function renderTechnology({block, graph, stand, state, apply, refresh, passages, presets, calendarStart, sceneParts, materialize, canMaterialize, element, button, row, field, input, select, form}) {
+function renderStandStart({block, stand, total, state, start, refresh, element, button}) {
+  const panel = element("section", "", "stand-start");
+  panel.setAttribute("aria-label", "Оборудование со стенда");
+  const summary = stand.length ? `Доступно для схемы · ${stand.length} из ${total}` : "На стенде нет подходящего оборудования";
+  panel.append(element("h2", "Оборудование со стенда"), element("p", summary));
+
+  const list = element("div", "", "stand-start-list");
+  const checked = new Set(stand.filter(part => state.standSelection?.has(part.id)).map(part => part.id));
+  state.standSelection = checked;
+  const empty = button("Начать с пустой схемы", () => {
+    state.startDismissed = true;
+    state.standSelection = undefined;
+    refresh();
+  });
+  const all = button("Добавить всё · " + stand.length, () => start({kind:"add_all_from_stand"}), stand.length > 0);
+  const selected = button("", () => start({kind:"add_from_stand", equipment:[...checked]}));
+  const updateCount = () => {
+    selected.textContent = "Добавить выбранное · " + checked.size;
+    selected.disabled = checked.size === 0;
+  };
+  updateCount();
+  const names = new Map();
+  for (const {name} of stand) names.set(name, (names.get(name) ?? 0) + 1);
+  for (const part of stand) {
+    const label = element("label");
+    const name = names.get(part.name) > 1 ? part.name + " · " + part.id : part.name;
+    label.title = part.id;
+    const box = element("input");
+    box.type = "checkbox";
+    box.value = part.id;
+    box.checked = checked.has(part.id);
+    box.addEventListener("change", () => {
+      if (box.checked) checked.add(part.id);
+      else checked.delete(part.id);
+      updateCount();
+    });
+    label.append(box, equipmentIcon(part.kind), element("span", name), element("small", kinds[part.kind]));
+    list.append(label);
+  }
+  if (stand.length) panel.append(list);
+  const actions = element("div", "", "stand-start-actions");
+  actions.append(empty, all, selected);
+  panel.append(actions);
+  block.classList.add("stand-start-canvas");
+  block.append(panel);
+}
+
+export function renderTechnology({block, graph, stand, state, start, apply, refresh, passages, presets, calendarStart, sceneParts, materialize, canMaterialize, element, button, row, field, input, select, form, products = {}, outputPlan, syncError, legacyMappings = [], previewDelete, migration, legacyMap = false}) {
   if (!graph) {
     block.append(element("p", "Постройте путь от источников до потребителей. DES рассчитает поток по соединённым портам."),
       button("Создать технологическую схему", () => apply({kind: "start"})));
     return;
   }
-  const layout = element("div", "", "planning-layout");
+  const layout = element("div", "", state.networkPage === "maps" && !legacyMap ? "planning-layout route-map-layout" : "planning-layout");
   const canvas = element("div", "", "planning-graph");
   const inspector = element("aside", "", "graph-inspector");
   inspector.setAttribute("aria-label","Свойства");
@@ -41,12 +102,16 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   layout.append(canvas, inspector);
   block = canvas;
   function openOperation(operation) {
-    if (state.operation?.id !== operation.id) state.operation = structuredClone(operation);
+    if (!operation.id || state.operation?.id !== operation.id) state.operation = structuredClone(operation);
     state.operationFilter = "";
     state.libraryOpen = state.revealOperation = true;
     refresh();
   }
-  if (graph.system && renderNetwork({block,graph,state,apply,refresh,openOperation,element,button,row,input,select,field,form,passages})) {
+  const renderRoutes = legacyMap ? undefined : controls => renderRouteMap({block, graph, state, refresh, openOperation,
+    element, button, row, form, equipmentIcon, products, outputPlan, syncError, legacyMappings, previewDelete, migration, ...controls});
+  const suppressLibrary = state.networkPage === "maps" && (graph.system?.routes.length > 1 || Boolean(syncError) ||
+    legacyMappings.some(entry => entry.candidates.length !== 1));
+  if (graph.system && renderNetwork({block,graph,state,apply,refresh,openOperation,element,button,row,input,select,field,form,passages,renderRoutes,suppressLibrary})) {
     return;
   }
   if (!graph.system) block.append(button("Разделить оборудование и технологические карты",()=>apply({kind:"network",edit:{kind:"enable"}})));
@@ -61,13 +126,7 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     add.className = "icon-command";
     add.title = name;
     add.setAttribute("aria-label", name);
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", "0 0 20 20");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(svgNS, "path");
-    path.setAttribute("d", equipmentIcons[node_kind]);
-    svg.append(path);
-    add.append(svg);
+    add.append(equipmentIcon(node_kind));
     palette.append(add);
   }
   const available = stand.filter(object => !graph.nodes.some(node =>
@@ -85,7 +144,7 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   });
   const addMissing = button("Добавить недостающее на стенд", materialize,
     canMaterialize && graph.nodes.some(node => node.stand_preset));
-  if (!graph.nodes.some(node => node.stand_preset)) addMissing.title = "Сохраните тип из библиотеки в свойствах узла.";
+  if (!graph.nodes.some(node => node.stand_preset)) addMissing.title = "Выберите тип из библиотеки в свойствах узла.";
   document.querySelector("#planning-stand .ribbon-buttons").append(equipment,addMissing);
   const selected = graph.nodes.find(node => node.id === state.draft?.id);
   const paste = button("Вставить", () => {
@@ -122,6 +181,14 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     control.title ||= label;
     control.replaceChildren(template.querySelector("svg").cloneNode(true));
     tools.append(control);
+  }
+  if (graph.nodes.length) {
+    state.startDismissed = true;
+    state.standSelection = undefined;
+  } else if (start && graph.system && !state.startDismissed) {
+    inspector.hidden = true;
+    renderStandStart({block, stand, total:sceneParts.length, state, start, refresh, element, button});
+    return;
   }
   inspector.hidden = Boolean(state.hideProperties);
   const board = element("div", "", "technology-canvas");
@@ -190,11 +257,16 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   }
   function choose(node) {
     state.physicalLink=undefined;
-    if (state.draft?.id !== node.id) state.draft = structuredClone(node);
+    if (state.draft?.id !== node.id) {
+      state.draft = structuredClone(node);
+      state.equipmentPane = undefined;
+      state.nameEdit = undefined;
+    }
     refresh();
   }
+  const operationLabel = op => op.name+" · "+formatDuration(op.duration_ms,op.duration_unit,graph.workplace?.clock)+" · "+op.scrap/100+"%";
   function operationButton(operation, node) {
-    const control = button(operationLabel({...operation, ...node.operation_settings?.[operation.id]}), () => openOperation(operation));
+    const control = button(operationLabel({...operation, ...node.operation_settings?.[operation.id],duration_unit:node.time_units?.["cycle:"+operation.id]??operation.duration_unit}), () => openOperation(operation));
     control.className = "operation-properties";
     control.title = "Открыть свойства операции · "+operation.name;
     return control;
@@ -208,9 +280,10 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     card.style.top = node.position[1] + "px";
     const assignments = graph.system?.assignments.filter(item=>item.equipment===node.id) ?? [];
     cards.set(node.id,card);
-    const title = button(node.name, () => choose(node));
+    const title = button("", () => choose(node));
     title.className = "technology-node-title";
-    title.title = node.name;
+    title.append(equipmentIcon(node.kind), element("span", node.name));
+    title.title = kinds[node.kind] + " · " + node.name;
     title.setAttribute("aria-pressed", String(state.draft?.id === node.id));
     dragCard(card, node.position, next=>{
       positions.set(node.id,next);
@@ -258,6 +331,17 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
         card.append(control);
       }
     }
+    for (const record of node.materials??[]) {
+      const label=record.name || products[record.product]?.name || record.product;
+      const control=button(label,()=>{
+        state.hideProperties=false;
+        state.materialEditor={node:node.id,id:record.id,name:record.name??"",product:record.product??""};
+        choose(node);
+      });
+      control.className="technology-assignment-row operation-properties";
+      control.title=(node.kind==="source"?"Заготовка":"Изделие")+" · "+label;
+      card.append(control);
+    }
     viewport.append(card);
     if (state.revealNode === node.id) {
       state.revealNode = undefined;
@@ -276,14 +360,100 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   board.addEventListener("scroll", () => { state.scroll = [board.scrollLeft,board.scrollTop]; });
 
   const node = state.draft;
-  if (!node || !nodeById(node.id)) return;
-  const props = form(element("strong", kinds[node.kind]));
+  const original = node && nodeById(node.id);
+  if (!original) return;
+  const kind = element("span");
+  kind.title = kinds[node.kind];
+  kind.setAttribute("role", "img");
+  kind.setAttribute("aria-label", kinds[node.kind]);
+  kind.append(equipmentIcon(node.kind));
+  const nameControl = element("div", "", "equipment-name-control");
+  const heading = element("div", "", "equipment-properties-heading");
+  heading.append(kind, nameControl);
+  const props = form(heading);
+  function showName(focus = false) {
+    const edit = state.nameEdit?.id === node.id && state.nameEdit;
+    if (!edit) {
+      const start = () => {
+        state.nameEdit = {id: node.id, text: original.name};
+        showName(true);
+      };
+      const title = button(original.name, event => { if (event.detail === 0) start(); });
+      title.title = "Двойной щелчок для переименования";
+      title.addEventListener("dblclick", start);
+      nameControl.replaceChildren(title);
+      if (focus) title.focus();
+      return;
+    }
+    const box = input(edit.text);
+    box.setAttribute("aria-label", "Название узла");
+    const commit = () => {
+      const name = edit.text.trim();
+      if (!name) return;
+      state.nameEdit = undefined;
+      if (name === original.name) {
+        showName(true);
+        return;
+      }
+      node.name = name;
+      if (!apply({kind: "save", node: {...original, name}})) {
+        node.name = original.name;
+        state.nameEdit = edit;
+        box.focus();
+      }
+    };
+    box.addEventListener("input", () => {
+      edit.text=box.value;
+      box.setCustomValidity(edit.text.trim()?"":"Введите название узла");
+    });
+    box.addEventListener("blur",()=>{
+      if(state.nameEdit===edit && box.isConnected) {
+        if(edit.text.trim()) commit();
+        else {state.nameEdit=undefined;showName();}
+      }
+    });
+    box.addEventListener("keydown", event => {
+      if (event.isComposing) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        state.nameEdit = undefined;
+        showName(true);
+      }
+    });
+    nameControl.replaceChildren(box);
+    if (focus) {
+      box.focus();
+      box.select();
+    }
+  }
+  showName();
+  const machine = graph.system && ["machine","assembly"].includes(node.kind);
+  const selectedPane = state.equipmentPane?.node === node.id ? state.equipmentPane.key : "operations";
+  const pane = machine ? selectedPane : "node";
+  if (machine) {
+    const tabs = element("div", "", "planning-sections");
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-label", "Свойства оборудования");
+    for (const [key, name] of [["operations","Операции"], ["setup","Наладка"], ["service","Сервис"], ["node","Узел"]]) {
+      if (key === "service" && node.kind !== "machine") continue;
+      const tab = button(name, () => {
+        state.equipmentPane = {node:node.id, key};
+        refresh();
+      });
+      tab.setAttribute("aria-pressed", String(pane === key));
+      tabs.append(tab);
+    }
+    props.append(tabs);
+  }
   const standId = node.equipment ?? (node.stand_preset ? node.id : undefined);
   const scenePart = sceneParts.find(part => part.id === standId && (node.equipment || part.name === node.name));
-  if (scenePart) props.append(element("small", "На стенде · " + scenePart.name));
-  else if (node.equipment) props.append(element("small", "Привязанный объект стенда недоступен"));
+  if (pane === "node" && scenePart) props.append(element("small", "На стенде · " + scenePart.name));
+  else if (pane === "node" && node.equipment) props.append(element("small", "Привязанный объект стенда недоступен"));
   const choices = presets.filter(preset => preset.kind === node.kind);
-  if (!node.equipment && choices.length) {
+  if (pane === "node" && !node.equipment && choices.length) {
     const preset = select(node.stand_preset ?? "", [["", "Без шаблона"], ...choices.map(preset => [preset.id, preset.name])]);
     preset.addEventListener("change", () => { node.stand_preset = preset.value || null; });
     props.append(row(field("Тип из библиотеки стенда", preset)));
@@ -296,25 +466,40 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     box.addEventListener("input", () => { save(box.type === "number" ? box.valueAsNumber : box.value); });
     return field(label, box);
   };
+  const withStats=(control,field,operation="")=>{
+    const target={field,node:node.id,operation};
+    const active=graph.random_inputs?.some(r=>r.target.node===node.id && r.target.field===field && r.target.operation===operation);
+    if(field==="duration" && graph.observations?.[node.id]?.[operation])return control;
+    return statistic(control,target,active);
+  };
+  const unitOptions=(metric,fallback)=>({
+    key:node.time_units?.[metric]??fallback,
+    onUnit:key=>{(node.time_units??={})[metric]=key;}
+  });
+  const duration = (label,object,key,initial=1,min=1) => {
+    const metric={interval_ms:"interval",period_ms:"period",mean_delay_ms:"delay",mtbf_ms:"uptime",repair_ms:"repair",setup_ms:"setup",duration_ms:"duration"}[key];
+    const opts=metric==="duration"?{key:object.duration_unit,onUnit:key=>{object.duration_unit=key;}}:unitOptions(metric);
+    const host=durationField(label,graph.workplace?.clock,object[key],ms=>{object[key]=ms;},initial,min,undefined,opts);
+    return withStats(host,metric,object.id && metric==="duration" ? object.id : "");
+  };
   const number = (label, object, key, min, max) => value(label,object[key],v => { object[key] = v; },{type:"number",min,max});
-  const name = value("Название узла",node.name,v => { node.name = v; });
-  props.append(!graph.system && node.kind === "source" ? row(name,number("Число выпусков",node,"releases",1,100000),number("Интервал выпуска, мс",node,"interval_ms",0))
-    : row(name));
+  if (!graph.system && node.kind === "source") {
+    props.append(row(number("Число выпусков",node,"releases",1,100000),duration("Интервал выпуска",node,"interval_ms",1,0)));
+  }
   if (graph.system && node.kind === "source") {
     const mode = select(node.supply ? "lots" : "unlimited", [["unlimited","Неограниченный запас"],["lots","Поставки партиями"]]);
     mode.onchange = () => {
       node.supply = mode.value === "lots" ? {quantity:10, period_ms:1000, delay_probability:0, mean_delay_ms:1000} : null;
-      refresh();
     };
     props.append(field("Снабжение заготовками",mode));
     const s = node.supply;
-    if (s) props.append(row(number("Заготовок в поставке, шт.",s,"quantity",1,100000),
-      number("Период поставок, мс",s,"period_ms",1,Number.MAX_SAFE_INTEGER)),
-      element("strong","Задержки поставок"),row(value("Вероятность задержки, %",s.delay_probability / 100,
-        v=>{s.delay_probability=Math.round(v*100);},{type:"number",min:0,max:100,step:0.01}),
-        number("Средняя задержка при опоздании, мс",s,"mean_delay_ms",1,Number.MAX_SAFE_INTEGER)));
+    if (s) props.append(row(withStats(number("Заготовок в поставке, шт.",s,"quantity",1,100000),"quantity"),
+      duration("Период поставок",s,"period_ms")),
+      element("strong","Задержки поставок"),row(withStats(value("Вероятность задержки, %",s.delay_probability / 100,
+        v=>{s.delay_probability=Math.round(v*100);},{type:"number",min:0,max:100,step:0.01}),"chance"),
+        duration("Средняя задержка при опоздании",s,"mean_delay_ms")));
   }
-  if (node.kind === "machine") {
+  if (node.kind === "machine" && (!machine || pane === "service")) {
     const calendar = node.maintenance ??= [];
     props.append(element("strong", "Плановое обслуживание"), element("small", "Начало сценария · " + calendarStart.replace("T", " ")));
     // Treat the project's local clock as a wall clock, independent of browser time zone and DST.
@@ -333,36 +518,50 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     for (const [index, window] of calendar.entries()) {
       const end = dateField("Конец ТО", window, "end_ms");
       end.querySelector("input").dataset.maintenanceEnd = "";
-      props.append(row(dateField("Начало ТО", window, "start_ms"), end,
-        button("Удалить интервал", () => {calendar.splice(index, 1); refresh();})));
+      const start = dateField("Начало ТО", window, "start_ms");
+      props.append(row(start, end, maintenanceLength(graph.workplace?.clock,window,start.querySelector("input"),end.querySelector("input"),epoch),
+        button("Удалить интервал", () => {calendar.splice(index, 1); saveNode();})));
     }
     props.append(button("Добавить интервал", () => {
       const start = Math.min(Number.MAX_SAFE_INTEGER - 1, Math.max(0, ...calendar.map(w => w.end_ms)));
-      calendar.push({start_ms: start, end_ms: Math.min(start + 1000, Number.MAX_SAFE_INTEGER)});
-      refresh();
+      calendar.push({start_ms: start, end_ms: Math.min(start + 3600000, Number.MAX_SAFE_INTEGER)});
+      saveNode();
     }));
     const failures = input("", "checkbox");
     failures.checked = Boolean(node.reliability);
     failures.onchange = () => {
       node.reliability = failures.checked ? {mtbf_ms:3600000, repair_ms:60000} : null;
-      refresh();
     };
     props.append(field("Отказы, требующие ремонта", failures));
     if (node.reliability) props.append(element("small", "Наработка учитывает только время обработки. После ремонта операция продолжается."), row(
-      value("Средняя наработка на отказ, ч",node.reliability.mtbf_ms/3600000,v=>{node.reliability.mtbf_ms=Math.round(v*3600000);},{type:"number",min:1/3600000,step:"any"}),
-      value("Длительность ремонта, мин",node.reliability.repair_ms/60000,v=>{node.reliability.repair_ms=Math.round(v*60000);},{type:"number",min:1/60000,step:"any"})));
+      duration("Средняя наработка на отказ",node.reliability,"mtbf_ms",3),
+      duration("Длительность ремонта",node.reliability,"repair_ms",2)));
   }
-  if (graph.system && ["machine","assembly"].includes(node.kind)) {
+  if (pane === "setup") {
     const setup=select(node.work?.setup??"none",[["none","Без переналадки"],["manual","Ручная"],["automatic","Автоматическая"]]);
     const work=()=>node.work??={area:"shop",requires_operator:false,setup:"none",setup_ms:60000,setup_role:"operator",initial_operation:"",maintenance_calendar:""};
-    setup.onchange=()=>{work().setup=setup.value;refresh();};
+    setup.onchange=()=>{work().setup=setup.value;};
     const operator=input("","checkbox");operator.checked=Boolean(node.work?.requires_operator);operator.onchange=()=>{work().requires_operator=operator.checked;};
     props.append(element("strong","Персонал и переналадка"),field("Оператор нужен во время обработки",operator),
       value("Участок",node.work?.area??"shop",v=>{work().area=v;}),field("Переналадка",setup));
     if(setup.value!=="none"){
       const ops=graph.system.assignments.filter(a=>a.equipment===node.id).map(a=>[a.operation,graph.system.operations.find(o=>o.id===a.operation)?.name??a.operation]);
       const initial=select(node.work?.initial_operation??"",[["","Станок не настроен"],...ops]);initial.onchange=()=>{work().initial_operation=initial.value;};
-      props.append(row(value("Время переналадки, мин",(node.work?.setup_ms??60000)/60000,v=>{work().setup_ms=Math.round(v*60000);},{type:"number",min:0.000017,step:"any"}),field("Начальная операция",initial)));
+      const samples = node.work?.setup_samples_ms ?? [];
+      if (samples.length) {
+        const mean = Math.round(samples.reduce((a,b) => a+b, 0) / samples.length);
+        const manual = document.createElement("button");
+        manual.type = "button";
+        manual.textContent = "Задать вручную";
+        manual.onclick = () => {
+          work().setup_ms = mean;
+          delete work().setup_samples_ms;
+          refresh();
+        };
+        props.append(row(field(`Замеры переналадки · ${samples.length} значений · среднее ${mean} мс`, manual),field("Начальная операция",initial)));
+      } else {
+        props.append(row(duration("Время переналадки",work(),"setup_ms",2),field("Начальная операция",initial)));
+      }
     }
     if(setup.value==="manual"){
       const who=select(node.work?.setup_role??"operator",[["operator","Оператор"],["technician","Наладчик"]]);who.onchange=()=>{work().setup_role=who.value;};
@@ -373,7 +572,7 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
   }
   if (node.kind === "buffer") {
     const mode = select(node.capacity_mode ?? "percent", [["slots","В штуках"],["percent","В процентах"]]);
-    mode.addEventListener("change", () => { node.capacity_mode = mode.value; refresh(); });
+    mode.addEventListener("change", () => { node.capacity_mode = mode.value; });
     props.append(row(field("Режим вместимости",mode)));
     if (mode.value === "slots") {
       const limit = value("Число мест (пусто — без лимита)",node.slots ?? "",count => {
@@ -390,18 +589,18 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     const mode = select(recipe.scrap_mode ?? "per_item", [["per_item","По отдельным изделиям"],["per_cycle","По всему раскрою"]]);
     mode.title = scrapHelp;
     mode.addEventListener("change", () => { recipe.scrap_mode = mode.value; });
-    props.append(row(value("Операция",recipe.name,v => { recipe.name = v; }),number("Длительность, мс",recipe,"duration_ms",1),
-      value("Вероятность брака, %",(recipe.scrap ?? 0) / 100,v => { recipe.scrap = Math.round(v * 100); },{type:"number",min:0,max:100,step:0.01}),
+    props.append(row(value("Операция",recipe.name,v => { recipe.name = v; }),duration("Длительность",recipe,"duration_ms"),
+      withStats(value("Вероятность брака, %",(recipe.scrap ?? 0) / 100,v => { recipe.scrap = Math.round(v * 100); },{type:"number",min:0,max:100,step:0.01}),"scrap",recipe.id),
       field("Модель брака",mode),
       button("Удалить операцию", () => {
         node.recipes = node.recipes.filter(item => item !== recipe);
         for (const port of node.ports.filter(port => port.recipe === recipe.id)) port.recipe = node.recipes[0]?.id ?? "";
-        refresh();
+        saveNode();
       })));
   }
   if (!graph.system && (node.kind === "machine" || node.kind === "assembly")) props.append(row(button("Добавить операцию", () => {
     node.recipes.push({id:nextId("operation",node.recipes),name:"Операция",duration_ms:1000});
-    refresh();
+    saveNode();
   })));
   for (const port of graph.system ? [] : node.ports) {
     const fields = [element("span", port.direction === "input" ? "Вход" : "Выход"),
@@ -414,17 +613,17 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
       recipe.addEventListener("change", () => { port.recipe = recipe.value; });
       fields.push(field("Операция порта",recipe));
     }
-    fields.push(button("Удалить порт", () => { node.ports = node.ports.filter(item => item !== port); refresh(); }));
+    fields.push(button("Удалить порт", () => { node.ports = node.ports.filter(item => item !== port); saveNode(); }));
     props.append(row(...fields));
   }
   const actions = row();
-  for (const direction of directions) {
+  for (const direction of pane === "node" ? directions : []) {
     if (node.kind === "source" && direction === "input" || node.kind === "sink" && direction === "output") continue;
     if (graph.system && node.ports.some(port=>port.direction===direction)) continue;
     actions.append(button(direction === "input" ? "Добавить вход" : "Добавить выход", () => {
       node.ports.push({id:nextId("port",[...node.ports,...nodeById(node.id).ports]),name:"",direction,product:"part",quantity:1,
         recipe:node.recipes[0]?.id ?? "",...(node.kind === "buffer" && direction === "input" ? {fill:0} : {})});
-      refresh();
+      saveNode();
     }));
   }
   const saveNode = () => {
@@ -432,20 +631,92 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
       if (!box.reportValidity()) return;
     }
     if (node.kind === "machine") {
-      const invalid = node.maintenance.findIndex(w => !Number.isSafeInteger(w.start_ms) || !Number.isSafeInteger(w.end_ms) || w.end_ms <= w.start_ms);
+      const invalid = (node.maintenance ?? []).findIndex(w => !Number.isSafeInteger(w.start_ms) || !Number.isSafeInteger(w.end_ms) || w.end_ms <= w.start_ms);
       if (invalid !== -1) {
         const end = props.querySelectorAll("[data-maintenance-end]")[invalid];
+        if (!end) {
+          state.equipmentPane = {node:node.id, key:"service"};
+          refresh();
+          return;
+        }
         end.setCustomValidity("Конец ТО должен быть позже начала.");
         end.reportValidity();
         end.setCustomValidity("");
         return;
       }
     }
-    apply({kind: "save",node});
+    // Material records have separate commands and stable local IDs.
+    apply({kind: "save",node:{...node,materials:nodeById(node.id).materials ?? []}});
   };
-  actions.append(button("Сохранить узел",saveNode));
-  props.append(actions);
-  for (const link of graph.links.filter(link => link.from.node === node.id || link.to.node === node.id)) {
+  props.addEventListener("change",event=>{
+    if(event.target.closest(".material-properties,.equipment-name-control"))return;
+    if(event.target.matches("input,select"))saveNode();
+  });
+  if (pane !== "operations") props.append(actions);
+  if (graph.system && ["source", "sink"].includes(node.kind)) {
+    const section = element("section", "", "route-form");
+    section.classList.add("material-properties");
+    const source = node.kind === "source";
+    const singular = source ? "заготовку" : "изделие";
+    section.append(element("strong", source ? "Заготовки" : "Изделия"));
+    const materials = nodeById(node.id).materials ?? [];
+    const editable = graph.system.routes.length <= 1;
+    if (!materials.length) section.append(element("small", `Записей нет. Добавьте ${singular} по названию или выберите изделие из библиотеки.`));
+    if (!editable) section.append(element("small", "Документ с несколькими старыми техкартами: изменение записей недоступно."));
+    const [route] = graph.system.routes;
+    const view = graph.system.route_view;
+    const projection = route && view && projectRoute(route, view);
+    const command = edit => apply({kind:"material", node:node.id, edit});
+    const draft = state.materialEditor?.node === node.id ? state.materialEditor : undefined;
+    const begin = record => {
+      state.materialEditor = {node:node.id, id:record?.id, name:record?.name ?? "", product:record?.product ?? ""};
+      refresh();
+    };
+    for (const material of materials) {
+      const display = material.name || products[material.product]?.name || material.product;
+      const item = row(element("span", display + (material.name && material.product ? ` · ${material.product}` : "")));
+      if (editable) item.append(button("Редактировать", () => begin(material)), button(`Удалить ${singular}…`, () => {
+        section.querySelector(".route-delete-preview")?.remove();
+        const preview = form(element("strong", `Удалить «${display}» из ${source ? "источника" : "потребителя"}?`));
+        preview.classList.add("route-delete-preview");
+        const step = projection?.steps.find(step => step.target.kind === node.kind && step.target.id === node.id &&
+          Object.hasOwn(view.materials, step.id) && view.materials[step.id] === material.id);
+        if (step) appendDeleteImpact({preview, graph, step:step.id, outputPlan, previewDelete, element, button, row,
+          confirm:() => apply({kind:"network", edit:routeViewEdit("delete", {step:step.id})})});
+        else preview.append(element("small", "Удаляется локальная запись. Изделие в библиотеке останется."),
+          row(button("Подтвердить удаление", () => command({kind:"remove", id:material.id})),
+            button("Не удалять", () => preview.remove())));
+        item.after(preview);
+      }));
+      section.append(item);
+    }
+    if (editable && (!draft || (draft.id && !materials.some(item => item.id === draft.id)))) {
+      section.append(button(`Добавить ${singular}`, () => begin()));
+    } else if (editable) {
+      const label = input(draft.name);
+      const choices = [["", "Без изделия из библиотеки"], ...Object.entries(products).map(([id, product]) => [id, product.name || id])];
+      if (draft.product && !Object.hasOwn(products, draft.product)) choices.push([draft.product, draft.product]);
+      const product = select(draft.product, choices);
+      const save = button("Добавить запись", () => {
+        const fields = {name:draft.name.trim(), product:draft.product || null};
+        const edit = draft.id ? {kind:"edit", id:draft.id, ...fields}
+          : {kind:"add", record:{id:nextId(source ? "blank" : "product", materials), ...fields}};
+        if (command(edit)) state.materialEditor = undefined;
+      }, Boolean(draft.name.trim() || draft.product));
+      const enable = () => { save.disabled = !(draft.name.trim() || draft.product); };
+      label.addEventListener("input", () => { draft.name = label.value; enable(); });
+      product.addEventListener("change", () => { draft.product = product.value; enable(); });
+      if(draft.id){
+        label.addEventListener("change",()=>save.click());
+        product.addEventListener("change",()=>save.click());
+      }
+      section.append(row(field("Название записи", label), field("Изделие из библиотеки", product), ...(draft.id?[]:[save]),
+        button(draft.id?"Закрыть":"Отмена", () => { state.materialEditor = undefined; refresh(); })));
+      requestAnimationFrame(() => { if (label.isConnected && document.activeElement === document.body) label.focus({preventScroll:true}); });
+    }
+    heading.after(section);
+  }
+  if (pane === "node") for (const link of graph.links.filter(link => link.from.node === node.id || link.to.node === node.id)) {
     const label = end => graph.system ? nodeById(end.node).name : nodeById(end.node).name + " · " + portLabel(portById(nodeById(end.node),end.port));
     const endpoints = label(link.from) + " → " + label(link.to);
     const remove = button("×", () => apply({kind:"disconnect",link}));
@@ -455,9 +726,9 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
     connection.append(remove, element("span", endpoints));
     props.append(connection);
   }
-  if (graph.system && ["machine","assembly"].includes(node.kind)) {
-    const menu=element("details","","equipment-operations-menu");
-    menu.append(element("summary","Добавить операцию на оборудование"));
+  if (pane === "operations") {
+    const menu=element("section","","equipment-operations-menu");
+    let assignedCount = 0;
     const choices=element("div");
     const assign=(op,enabled)=>apply({kind:"network",edit:{kind:"assign",assignment:{equipment:node.id,operation:op.id},enabled}});
     for (const op of graph.system.operations.filter(op=>op.assembly===(node.kind==="assembly"))) {
@@ -468,10 +739,21 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
         const assigned=element("div","","equipment-assignment");
         assigned.append(remove,operationButton(op,node));
         props.append(assigned);
-        const local = element("details");
-        local.append(element("summary","Параметры на этом оборудовании"));
+        assignedCount++;
+        const local = element("section", "", "route-form");
+        local.append(row(element("strong","Этот станок"), button("Общая операция", () => openOperation(op))));
         for (const [key, label, scale] of [["duration_ms","Длительность, мс",1],["scrap","Брак, %",100]]) {
           const current = node.operation_settings?.[op.id]?.[key];
+          if (key === "duration_ms") {
+            local.append(withStats(durationField("Длительность",graph.workplace?.clock,current,ms=>{
+              node.operation_settings ??= {};
+              const settings = node.operation_settings[op.id] ??= {};
+              if (ms==null) delete settings.duration_ms;
+              else settings.duration_ms=ms;
+              if (!Object.keys(settings).length) delete node.operation_settings[op.id];
+            },1,1,op.duration_ms,unitOptions("cycle:"+op.id,op.duration_unit)),"duration",op.id));
+            continue;
+          }
           const box = input(current == null ? "" : current/scale, "number");
           box.placeholder = String((op[key] ?? 0)/scale);
           box.min = key === "scrap" ? 0 : 1;
@@ -484,30 +766,32 @@ export function renderTechnology({block, graph, stand, state, apply, refresh, pa
             else settings[key] = Math.round(box.valueAsNumber*scale);
             if (!Object.keys(settings).length) delete node.operation_settings[op.id];
           };
-          local.append(field(label,box));
+          local.append(withStats(field(label,box),"scrap",op.id));
         }
-        local.append(element("small","Пустое поле берёт значение из каталога."),button("Сохранить узел",saveNode));
+        local.append(element("small","Пустое поле берёт значение из каталога."));
         props.append(local);
       } else {
-        choices.append(button(operationLabel(op),()=>assign(op,true)));
+        choices.append(button("Назначить · " + operationLabel(op),()=>assign(op,true)));
       }
     }
-    if (!choices.childElementCount) choices.append(element("small","Нет доступных операций"));
-    menu.append(choices);
+    if (assignedCount) props.append(actions);
+    if (choices.childElementCount) menu.append(element("strong","Доступные операции"), choices);
+    else if (!assignedCount) menu.append(element("p","Создайте подходящую операцию в каталоге."));
+    menu.append(button("Создать операцию", () => openOperation({...emptyOperation(), assembly:node.kind === "assembly"})));
     props.append(menu);
   }
-  if (graph.system) {
+  if (graph.system && pane === "node") {
     const assigned = graph.system.assignments.filter(item=>item.equipment===node.id).map(item=>item.operation);
     for (const map of graph.system.routes) {
       for (const step of map.steps.filter(step=>step.target.kind==="operation" ? assigned.includes(step.target.id) : step.target.id===node.id)) {
         const op = graph.system.operations.find(op=>op.id===step.target.id);
         props.append(button(map.name+" · "+(op?.name ?? node.name)+" · "+step.id,()=>{
-          state.route=map.id;state.step=step.id;state.link=state.logicalOutput=undefined;state.networkPage="maps";refresh();
+          state.route=map.id;state.step=step.id;state.card=state.link=state.logicalOutput=undefined;state.networkPage="maps";refresh();
         }));
       }
     }
   }
-  if (scenePart && ["machine","assembly"].includes(node.kind)) props.append(button("Эксперимент на стенде",()=>{
+  if (pane === "node" && scenePart && ["machine","assembly"].includes(node.kind)) props.append(button("Эксперимент на стенде",()=>{
     document.dispatchEvent(new CustomEvent("production-experiment-node",{detail:{id:scenePart.id,name:scenePart.name}}));
   }));
   inspector.append(props);

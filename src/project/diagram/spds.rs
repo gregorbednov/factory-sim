@@ -8,15 +8,20 @@ use crate::project::{Direction, Project, Tag, Value};
 use super::Quantity;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
+#[cfg_attr(not(target_arch = "wasm32"), derive(clap::ValueEnum))]
 #[serde(rename_all = "snake_case")]
 pub enum SpdsView {
     Simplified,
     Expanded,
+    Structural,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutomationLoop {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
     pub number: u32,
     pub measurement: Measurement,
     pub function: AutomationFunction,
@@ -53,17 +58,27 @@ pub enum AutomationFunction {
 }
 
 impl AutomationLoop {
+    pub fn stable_id(&self) -> u32 {
+        self.id.unwrap_or(self.number)
+    }
+
     pub(super) fn validate_all(
         loops: &[Self],
         project: &Project,
         tags: &BTreeMap<String, Tag>,
     ) -> Result<()> {
         let mut positions = BTreeSet::new();
+        let mut ids = BTreeSet::new();
         for circuit in loops {
             ensure!(
                 circuit.number > 0 && positions.insert(circuit.number),
                 "invalid or duplicate automation loop number {}",
                 circuit.number
+            );
+            let id = circuit.stable_id();
+            ensure!(
+                id > 0 && ids.insert(id),
+                "invalid or duplicate automation loop ID {id}"
             );
             // Preserve unresolved endpoints in saved drafts so they can be repaired.
             circuit.validate(project, tags, true)?;
@@ -180,7 +195,11 @@ mod tests {
     use super::*;
 
     fn example() -> Project {
-        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/steam-water-heating.json"))).unwrap()
+        serde_json::from_str(include_str!(concat!(
+            env!("OUT_DIR"),
+            "/steam-water-heating.json"
+        )))
+        .unwrap()
     }
 
     #[test]
@@ -208,10 +227,29 @@ mod tests {
     }
 
     #[test]
+    fn inspection_keeps_the_legacy_loop_id_after_renumbering_and_archive_round_trip() -> Result<()>
+    {
+        let mut project = example();
+        let circuit = &mut project.automation_loops[0];
+        circuit.id = Some(circuit.stable_id());
+        circuit.number = 10;
+        let bytes = crate::factory::encode_typed(crate::factory::Kind::Project, &project)?;
+        let loaded: Project =
+            serde_json::from_value(crate::factory::Reader::new(&bytes)?.content()?)?;
+        loaded.validate()?;
+        let report = serde_json::to_value(super::super::inspect(&loaded, None, Some(1))?)?;
+        assert_eq!(report["loops"][0]["id"], 1);
+        assert_eq!(report["loops"][0]["number"], 10);
+        Ok(())
+    }
+
+    #[test]
     fn tank_loop_keeps_a_repairable_binding_after_valve_removal() {
         let mut project: Project =
-            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json"))).unwrap();
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/heated-tank.json")))
+                .unwrap();
         let circuit = AutomationLoop {
+            id: None,
             number: 1,
             measurement: Measurement {
                 tag: "tank.level_pct".into(),
@@ -230,6 +268,12 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&project).unwrap()).unwrap();
         loaded.validate().unwrap();
         assert_eq!(loaded.automation_loops, vec![circuit.clone()]);
+        let report =
+            serde_json::to_value(super::super::inspect(&loaded, None, Some(1)).unwrap()).unwrap();
+        assert_eq!(
+            report["loops"][0]["diagnostics"],
+            serde_json::json!([{"code": "missing_tag", "tag": "valve.opening_pct"}])
+        );
         assert!(
             circuit
                 .validate(&loaded, &loaded.tags(), false)

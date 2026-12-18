@@ -1,0 +1,59 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "toolchain": "go version go1.27.4 linux/amd64",
+  "go_max_procs": 8,
+  "seed_pattern": "alternating input level by controller and replication index",
+  "ticks_per_replication": 24,
+  "controller_period_ticks": 3,
+  "all_tracked_controllers_runtimes_definitions_and_compiled_programs_collected": true,
+  "samples": [
+    {
+      "series": 1,
+      "replications": 100,
+      "controllers_per_replication": 100,
+      "workers": 8,
+      "heap_alloc_bytes": 628888,
+      "heap_objects": 3114
+    },
+    {
+      "series": 2,
+      "replications": 100,
+      "controllers_per_replication": 100,
+      "workers": 8,
+      "heap_alloc_bytes": 636792,
+      "heap_objects": 3169
+    },
+    {
+      "series": 3,
+      "replications": 100,
+      "controllers_per_replication": 100,
+      "workers": 8,
+      "heap_alloc_bytes": 647600,
+      "heap_objects": 3195
+    },
+    {
+      "series": 4,
+      "replications": 100,
+      "controllers_per_replication": 100,
+      "workers": 8,
+      "heap_alloc_bytes": 655328,
+      "heap_objects": 3241
+    },
+    {
+      "series": 5,
+      "replications": 100,
+      "controllers_per_replication": 100,
+      "workers": 8,
+      "heap_alloc_bytes": 652432,
+      "heap_objects": 3202
+    },
+    {
+      "series": 6,
+      "replications": 100,
+      "controllers_per_replication": 100,
+      "workers": 8,
+      "heap_alloc_bytes": 658064,
+      "heap_objects": 3249
+    }
+  ]
+}

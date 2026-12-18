@@ -1,0 +1,255 @@
+{
+  "platform": "Linux-6.18.66-x86_64-with-glibc2.44",
+  "ticks": 24,
+  "replications": 100,
+  "seed": 42,
+  "controllers_per_replication": 100,
+  "repetitions_per_configuration": 3,
+  "binary_sha256": "e673b8451888bf4dc1ed0f0df09ff12c6517c0309476021e33ef01ddf88a0f6f",
+  "library_sha256": {
+    "legacy": "e2d6fb6299485c419577a075c29c2d4b8620bf2b583a7cdba5028522e7bd01d8",
+    "prepared": "8b62c93e176e60d57000c63a4d73268c65eff72d1619a77f8f20574ff838da2f"
+  },
+  "series": [
+    {
+      "mode": "legacy",
+      "repeat": 1,
+      "wall_ns": 3970970177,
+      "peak_rss_kib": 49676,
+      "sum_physics_ns": 1516916072,
+      "sum_plc_ns": 298684501,
+      "sum_elapsed_ns": 3513412377,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 1,
+      "wall_ns": 4661078384,
+      "peak_rss_kib": 50108,
+      "sum_physics_ns": 1771662656,
+      "sum_plc_ns": 309986262,
+      "sum_elapsed_ns": 4044505684,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 2,
+      "wall_ns": 3424278209,
+      "peak_rss_kib": 50048,
+      "sum_physics_ns": 1351793383,
+      "sum_plc_ns": 239836094,
+      "sum_elapsed_ns": 3093404403,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 2,
+      "wall_ns": 4722748411,
+      "peak_rss_kib": 49252,
+      "sum_physics_ns": 1885477802,
+      "sum_plc_ns": 369989747,
+      "sum_elapsed_ns": 4335958025,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 3,
+      "wall_ns": 3503614591,
+      "peak_rss_kib": 51612,
+      "sum_physics_ns": 1331679775,
+      "sum_plc_ns": 274631299,
+      "sum_elapsed_ns": 3113901916,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 3,
+      "wall_ns": 5548221528,
+      "peak_rss_kib": 50764,
+      "sum_physics_ns": 2257623115,
+      "sum_plc_ns": 414586631,
+      "sum_elapsed_ns": 5151885685,
+      "workers": 1,
+      "go_threads": 1,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 1,
+      "wall_ns": 1095151243,
+      "peak_rss_kib": 86480,
+      "sum_physics_ns": 2110710968,
+      "sum_plc_ns": 633348098,
+      "sum_elapsed_ns": 5577346163,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 1,
+      "wall_ns": 1013837594,
+      "peak_rss_kib": 86388,
+      "sum_physics_ns": 2079993165,
+      "sum_plc_ns": 694323640,
+      "sum_elapsed_ns": 5308911238,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 2,
+      "wall_ns": 991365324,
+      "peak_rss_kib": 85856,
+      "sum_physics_ns": 2156687778,
+      "sum_plc_ns": 733448907,
+      "sum_elapsed_ns": 5759742955,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 2,
+      "wall_ns": 904808041,
+      "peak_rss_kib": 85180,
+      "sum_physics_ns": 2288759036,
+      "sum_plc_ns": 723143072,
+      "sum_elapsed_ns": 5762653235,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "prepared",
+      "repeat": 3,
+      "wall_ns": 977876851,
+      "peak_rss_kib": 90020,
+      "sum_physics_ns": 2065522427,
+      "sum_plc_ns": 678659221,
+      "sum_elapsed_ns": 5538277044,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    },
+    {
+      "mode": "legacy",
+      "repeat": 3,
+      "wall_ns": 913813907,
+      "peak_rss_kib": 86552,
+      "sum_physics_ns": 2288607961,
+      "sum_plc_ns": 748857642,
+      "sum_elapsed_ns": 5843703849,
+      "workers": 8,
+      "go_threads": 8,
+      "result_sha256": "88e5fa95597685a7a29a3ae2db52f86b8f3eb723e6473e19f1e763f3af10b4e2"
+    }
+  ],
+  "c_abi": {
+    "go_threads": 1,
+    "repetitions": 5,
+    "series": [
+      {
+        "library": "old",
+        "repeat": 1,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1546276472,
+        "lifecycles": 2000,
+        "lifecycle_ns": 790740267
+      },
+      {
+        "library": "new",
+        "repeat": 1,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 946516627,
+        "lifecycles": 2000,
+        "lifecycle_ns": 175677776
+      },
+      {
+        "library": "new",
+        "repeat": 2,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 567510121,
+        "lifecycles": 2000,
+        "lifecycle_ns": 177898208
+      },
+      {
+        "library": "old",
+        "repeat": 2,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1118684556,
+        "lifecycles": 2000,
+        "lifecycle_ns": 175940567
+      },
+      {
+        "library": "old",
+        "repeat": 3,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 937766376,
+        "lifecycles": 2000,
+        "lifecycle_ns": 176870649
+      },
+      {
+        "library": "new",
+        "repeat": 3,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 432649541,
+        "lifecycles": 2000,
+        "lifecycle_ns": 222251387
+      },
+      {
+        "library": "new",
+        "repeat": 4,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 666931599,
+        "lifecycles": 2000,
+        "lifecycle_ns": 206671511
+      },
+      {
+        "library": "old",
+        "repeat": 4,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 2709574634,
+        "lifecycles": 2000,
+        "lifecycle_ns": 763486731
+      },
+      {
+        "library": "old",
+        "repeat": 5,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 1122420935,
+        "lifecycles": 2000,
+        "lifecycle_ns": 174449065
+      },
+      {
+        "library": "new",
+        "repeat": 5,
+        "nautilus_revision": "5ede237aeb975bf24a1ef82280a314cdf1ca7810",
+        "scans": 300000,
+        "scan_ns": 560787461,
+        "lifecycles": 2000,
+        "lifecycle_ns": 174176997
+      }
+    ]
+  }
+}

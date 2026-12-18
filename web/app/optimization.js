@@ -1,3 +1,4 @@
+const { dateOffset,resolveWork } = await import("./planning-inputs.js" + new URL(import.meta.url).search);
 const {dateValue,stamp}=await import("./planning-calendar.js"+new URL(import.meta.url).search);
 const rules = {queue:"По длине очереди",finish:"По времени завершения",yield:"По времени на годное изделие",quality:"По наименьшей вероятности брака"};
 export const dispatchLabel = rule => rules[rule];
@@ -15,17 +16,23 @@ export function mountOptimizer({byId,scenario,spawnWorker,setScenario,download})
   const val = id => byId("opt-"+id).value;
   const config = () => ({
     orders: val("objective")==="portfolio" ? (orders.length ? orders : draftOrder() ? [draftOrder()] : []) : [], search_budget:+val("budget-count"),
-    route:val("route"), target:+val("target"), horizon_ms:+val("horizon"), max_cycles:+val("limit"),
+    horizon_work:closeOffset.work(), route:val("route"), target:+val("target"), horizon_ms:+val("horizon"), max_cycles:+val("limit"),
     objective:val("objective"), reliability_pct:+val("threshold"), exhaustive:val("search")==="full",
     training:+val("training"), validation:+val("validation")
   });
   const epoch=()=>Date.parse((currentModel?.planning_origin??currentModel?.technology?.workplace?.clock?.start??"2026-01-05T08:00:00")+"Z");
+  const closeOffset=dateOffset(byId("opt-due"),()=>currentModel,epoch,1,()=>{
+    const route=val("route");
+    if (val("objective")!=="portfolio" || !val("output")) return {kind:"route",route};
+    const [sink,product]=JSON.parse(val("output"));
+    return {kind:"output",route,sink,product};
+  });
   const dateField=()=>{byId("opt-due").value=dateValue(epoch(),+val("horizon"));byId("opt-due").min=dateValue(epoch(),1);};
   byId("opt-due").oninput=()=>{byId("opt-horizon").value=byId("opt-due").valueAsNumber-epoch();};
   function draftOrder() {
     if(!val("output")) return null;
     const [sink,product]=JSON.parse(val("output"));
-    return {route:val("route"),sink,product,quantity:+val("target"),deadline_ms:+val("horizon")};
+    return {route:val("route"),sink,product,quantity:+val("target"),deadline_work:closeOffset.work(),deadline_ms:+val("horizon")};
   }
   function refreshOutputs() {
     const route=routeList.find(r=>r.id===val("route")), previous=val("output");
@@ -50,10 +57,15 @@ export function mountOptimizer({byId,scenario,spawnWorker,setScenario,download})
     }));
   }
   byId("opt-route").addEventListener("change",refreshOutputs);
+  for (const id of ["opt-route","opt-output","opt-objective"])
+    byId(id).addEventListener("change",()=>closeOffset.refresh());
   byId("opt-add-order").onclick=()=>{const o=draftOrder();if(o && form.reportValidity()){orders.push(o);drawOrders();canApply();}};
   function budget() {
     const cfg = config(), route = routeList.find(r=>r.id === cfg.route);
     const joint=cfg.objective==="portfolio";
+    const sinks = new Set(route?.steps.filter(s=>s.target.kind==="sink").map(s=>s.id));
+    const units = route?.links.reduce((n,l)=>n+(sinks.has(l.to.step) ? l.quantity : 0),0) ?? 0;
+    byId("opt-run").disabled = byId("optimization-inputs").disabled || !units;
     byId("opt-portfolio").hidden=!joint;
     byId("opt-budget-count").disabled=!joint;
     const automatic = joint || cfg.objective === "minimum_reserve";
@@ -66,15 +78,15 @@ export function mountOptimizer({byId,scenario,spawnWorker,setScenario,download})
       return;
     }
     if (!route) return;
-    const sinks = new Set(route.steps.filter(s=>s.target.kind==="sink").map(s=>s.id));
-    const units = route.links.reduce((n,l)=>n+(sinks.has(l.to.step) ? l.quantity : 0),0);
+    if (!units) { byId("opt-budget").textContent = "Подключите изделие к маршруту."; return; }
     const span = cfg.max_cycles-Math.ceil(cfg.target/units)+1;
     byId("opt-budget").textContent = span>0
       ? "До "+fmt(3*(1+(cfg.exhaustive ? span : Math.min(22,span)))*cfg.training+cfg.validation)+" прогонов."
       : "Проверьте выход техкарты и лимит циклов.";
   }
   function busy(value) {
-    byId("optimization-inputs").disabled = byId("opt-run").disabled = value;
+    byId("optimization-inputs").disabled = value;
+    budget();
     byId("opt-cancel").hidden = !value;
   }
   function finish() {
@@ -177,7 +189,7 @@ export function mountOptimizer({byId,scenario,spawnWorker,setScenario,download})
   byId("opt-objective").addEventListener("change",budget);
   form.onsubmit=event=>{
     event.preventDefault();
-    if(worker || !form.reportValidity()) return;
+    if(worker || byId("opt-run").disabled || !form.reportValidity()) return;
     snapshot=scenario.value; submitted=JSON.stringify(config()); result=undefined;
     byId("opt-results").hidden=true;
     byId("opt-status").textContent="Подготовка вариантов…";
@@ -200,7 +212,7 @@ export function mountOptimizer({byId,scenario,spawnWorker,setScenario,download})
   byId("opt-save").onclick=()=>{if(result) download(result.report,"optimization.json");};
   return {
     running: () => Boolean(worker),
-    capture: () => ({savedOrders:orders.map(o=>({...o})),output:val("output"),config:config(), open:byId("optimization-panel").open, snapshot, submitted, result,
+    capture: () => ({savedOrders:orders.map(o=>({...o})),output:val("output"),config:config(), snapshot, submitted, result,
       status:byId("opt-status").textContent}),
     restore(state) {
       form.reset();
@@ -214,24 +226,26 @@ export function mountOptimizer({byId,scenario,spawnWorker,setScenario,download})
         for (const [key,value] of Object.entries(fields)) byId("opt-"+key).value=value;
       }
       refreshOutputs();if(state?.output && [...byId("opt-output").options].some(o=>o.value===state.output))byId("opt-output").value=state.output;
-      dateField();
+      closeOffset(state?.config?.horizon_work);dateField();if(currentModel)closeOffset.refresh();
       snapshot=state?.snapshot; submitted=state?.submitted;
       result=state?.result;
       byId("opt-results").hidden=!result;
       if (result) show(JSON.parse(result.report));
       byId("opt-status").textContent=state?.status ?? "";
-      byId("optimization-panel").open=state?.open ?? false;
       budget();
       canApply();
     },
     refresh(model) {
     currentModel=model; dateField();
+    for (const order of orders) if(order.deadline_work) {
+      try {order.deadline_ms=resolveWork(model,order.deadline_work,{kind:"output",route:order.route,sink:order.sink,product:order.product});}
+      catch(e){order.deadline_ms=0;byId("opt-status").textContent=String(e);}
+    }
     routeList=model.technology?.system?.routes??[];
     const previous=val("route");
     byId("opt-route").replaceChildren(...routeList.map(r=>new Option(r.name,r.id)));
     if(routeList.some(r=>r.id===previous)) byId("opt-route").value=previous;
-    refreshOutputs();drawOrders();
-    byId("optimization-panel").hidden=!routeList.length;
+    refreshOutputs();closeOffset.refresh();drawOrders();
     budget(); canApply();
   }};
 }

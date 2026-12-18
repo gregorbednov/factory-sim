@@ -1,7 +1,10 @@
 use super::*;
 use crate::project::{
     Tag, ValueType,
-    diagram::{AutomationFunction, AutomationLoop, Measurement, MeasurementPoint, SpdsView},
+    diagram::{
+        AutomationFunction, AutomationLoop, BindingIssue, Measurement, MeasurementPoint, SpdsView,
+        binding_issues,
+    },
 };
 
 #[derive(Default)]
@@ -9,6 +12,7 @@ pub(super) struct Controls {
     pub open: bool,
     check: bool,
     editing: Option<Draft>,
+    design: super::design_ui::Controls,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -70,7 +74,7 @@ impl Draft {
             }
         };
         Self {
-            original: Some(circuit.number),
+            original: Some(circuit.stable_id()),
             number: circuit.number,
             function,
             measurement: circuit.measurement.tag.clone(),
@@ -96,6 +100,7 @@ impl Draft {
             },
         };
         AutomationLoop {
+            id: self.original,
             number: self.number,
             measurement: Measurement {
                 tag: self.measurement.clone(),
@@ -108,6 +113,17 @@ impl Draft {
 }
 
 impl Controls {
+    pub(super) fn focus_designation(&mut self, project: &Project, item: LayoutItem) {
+        self.open = true;
+        self.design.focus(project, item);
+    }
+
+    pub(super) fn show_structural_designation(&mut self, ui: &mut Ui, project: &Project, language: Language, edit: &mut Edit) {
+        if self.design.has_draft() {
+            self.design.show(ui, project, language, edit);
+        }
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -131,7 +147,7 @@ impl Controls {
             return view;
         }
         let tags = project.tags();
-        let errors = diagnostics(project, &tags, language);
+        let errors = diagnostics(project, &tags);
         if !errors.is_empty() && !self.check {
             ui.colored_label(
                 WARN,
@@ -148,17 +164,27 @@ impl Controls {
                     .id_salt("loop-diagnostics")
                     .max_height(90.0)
                     .show(ui, |ui| {
-                        for (number, message) in errors {
+                        for (circuit, issue) in errors {
                             ui.horizontal_wrapped(|ui| {
+                                let number = circuit.number;
                                 if ui
                                     .small_button(format!("{} {number}", language.text("Loop")))
                                     .clicked()
-                                    && let Some(circuit) =
-                                        project.automation_loops.iter().find(|c| c.number == number)
                                 {
                                     self.editing = Some(Draft::from_loop(circuit));
                                     self.open = true;
                                 }
+                                let message = match issue {
+                                    BindingIssue::MissingTag { tag } => {
+                                        format!("{} · {tag}", language.text("Binding lost"))
+                                    }
+                                    BindingIssue::InvalidBinding { detail } => {
+                                        format!(
+                                            "{} · {detail}",
+                                            language.text("Invalid PLC binding")
+                                        )
+                                    }
+                                };
                                 ui.colored_label(WARN, message);
                             });
                         }
@@ -171,7 +197,14 @@ impl Controls {
         ui.horizontal_wrapped(|ui| {
             if ui.button(language.text("New loop")).clicked() {
                 let number = (1..=u32::MAX)
-                    .find(|n| project.automation_loops.iter().all(|c| c.number != *n))
+                    .find(|n| {
+                        project.automation_loops.iter().all(|c| c.number != *n)
+                            && project
+                                .automation_design
+                                .circuits
+                                .values()
+                                .all(|c| c.number != *n)
+                    })
                     .unwrap_or(1);
                 self.editing = Some(Draft::new(number));
             }
@@ -179,7 +212,7 @@ impl Controls {
                 if ui
                     .selectable_label(
                         self.editing.as_ref().and_then(|draft| draft.original)
-                            == Some(circuit.number),
+                            == Some(circuit.stable_id()),
                         format!("{} {}", language.text("Loop"), circuit.number),
                     )
                     .clicked()
@@ -195,36 +228,24 @@ impl Controls {
                 self.editing = None;
             }
         }
+        self.design.show(ui, project, language, edit);
         view
     }
 }
 
-fn diagnostics(
-    project: &Project,
+fn diagnostics<'a>(
+    project: &'a Project,
     tags: &BTreeMap<String, Tag>,
-    language: Language,
-) -> Vec<(u32, String)> {
-    let mut errors = Vec::new();
-    for circuit in &project.automation_loops {
-        let ids = [&*circuit.measurement.tag, circuit.target_tag()];
-        let mut missing = false;
-        for id in ids {
-            if !tags.contains_key(id) {
-                missing = true;
-                errors.push((
-                    circuit.number,
-                    format!("{} · {id}", language.text("Binding lost")),
-                ));
-            }
-        }
-        if !missing && let Err(error) = circuit.validate(project, tags, false) {
-            errors.push((
-                circuit.number,
-                format!("{} · {error}", language.text("Invalid PLC binding")),
-            ));
-        }
-    }
-    errors
+) -> Vec<(&'a AutomationLoop, BindingIssue)> {
+    project
+        .automation_loops
+        .iter()
+        .flat_map(|circuit| {
+            binding_issues(project, tags, circuit)
+                .into_iter()
+                .map(move |issue| (circuit, issue))
+        })
+        .collect()
 }
 
 fn edit_form(
@@ -338,11 +359,16 @@ fn edit_form(
             ui.add(egui::DragValue::new(&mut draft.threshold).speed(0.5));
         }
     });
-    let circuit = draft.circuit();
+    let mut circuit = draft.circuit();
     let unique = project
         .automation_loops
         .iter()
-        .all(|c| c.number != circuit.number || Some(c.number) == draft.original);
+        .all(|c| c.number != circuit.number || Some(c.stable_id()) == draft.original)
+        && project
+            .automation_design
+            .circuits
+            .values()
+            .all(|c| c.number != circuit.number);
     let error = circuit.validate(project, tags, false).err();
     ui.horizontal_wrapped(|ui| {
         if ui
@@ -353,19 +379,22 @@ fn edit_form(
             .clicked()
         {
             let mut loops = project.automation_loops.clone();
-            loops.retain(|c| Some(c.number) != draft.original);
+            loops.retain(|c| Some(c.stable_id()) != draft.original);
+            if circuit.id.is_none() && loops.iter().any(|c| c.stable_id() == circuit.number) {
+                circuit.id = (1..=u32::MAX).find(|id| loops.iter().all(|c| c.stable_id() != *id));
+            }
             loops.push(circuit);
             loops.sort_by_key(|c| c.number);
             edit.automation_loops = Some(loops);
         }
-        if let Some(number) = draft.original
+        if let Some(id) = draft.original
             && ui.button(language.text("Delete loop")).clicked()
         {
             edit.automation_loops = Some(
                 project
                     .automation_loops
                     .iter()
-                    .filter(|c| c.number != number)
+                    .filter(|c| c.stable_id() != id)
                     .cloned()
                     .collect(),
             );

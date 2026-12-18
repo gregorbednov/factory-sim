@@ -245,6 +245,12 @@ impl ScenePhysics for World {
     fn apply_impulse(&mut self, body: BodyId, impulse: Vector<Real>) {
         self.bodies[RigidBodyHandle::from(body)].apply_impulse(impulse, true)
     }
+    fn stop_at(&mut self, body: BodyId, target: Isometry<Real>) {
+        let body = &mut self.bodies[RigidBodyHandle::from(body)];
+        body.set_position(target, true);
+        body.set_linvel(Vector::zeros(), true);
+        body.set_angvel(Vector::zeros(), true);
+    }
     fn set_pose(&mut self, body: BodyId, target: Isometry<Real>) {
         self.bodies[RigidBodyHandle::from(body)].set_position(target, true)
     }

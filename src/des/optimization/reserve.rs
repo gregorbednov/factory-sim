@@ -99,7 +99,9 @@ pub(super) fn parallel_batch_limit(
     limit: u32,
 ) -> u32 {
     let route = c.route;
-    if !graph.observations.is_empty() || system.routes.len() != 1
+    if !graph.random_inputs.is_empty()
+        || !graph.observations.is_empty()
+        || system.routes.len() != 1
         || route.steps.len() != 3
         || route.links.len() != 2
         || route.steps.iter().any(|s| s.pairs != 1)
@@ -219,6 +221,11 @@ pub(super) fn output_bound(
         };
         memo[i] = Some(n);
         n
+    }
+    // A stochastic duration or supply can be faster than its nominal value.
+    // Only the physical per-cycle output is a safe global cap in that case.
+    if !graph.random_inputs.is_empty() {
+        return u64::from(limit).saturating_mul(compiled.route.output_per_cycle().1);
     }
     let mut memo = vec![None; compiled.route.links.len()];
     compiled

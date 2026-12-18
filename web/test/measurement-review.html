@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>RUNNING</title>
+<pre id="result">RUNNING</pre>
+<script type="module">
+import { mountMeasurementReview } from "../app/measurement-review.js";
+import { mountTravelReview } from "../app/transfer-review.js";
+
+const byId = id => document.getElementById(id);
+const check = (value, message) => { if (!value) throw Error(message); };
+try {
+  // Use the production controls and their option values. Only the kernel is stubbed.
+  const markup = await (await fetch("../app/index.html")).text();
+  const app = new DOMParser().parseFromString(markup, "text/html");
+  for (const id of ["experiment-dock", "stand-observed-times"]) {
+    document.body.append(app.getElementById(id));
+  }
+  byId("experiment-dock").hidden = false;
+  const scenario = {value: JSON.stringify({line_name:"А", technology:{system:{}}})};
+  const loadEngine = async () => ({
+    planned_transfer_norms: () => JSON.stringify([
+      {label:"А → Б", from:"a", to:"b", product:"part", norm:50}
+    ])
+  });
+  const review = mountMeasurementReview({byId, loadEngine, scenario, observations:()=>null, busy:()=>false});
+  await review.refresh();
+  const line = byId("measurement-line");
+  check(line.querySelector('[value="current"]').text.includes("Обновить норматив · А"), "Wrong update destination");
+  check(line.querySelector('[value="variant"]').text === "Новый вариант линии", "Wrong variant destination");
+
+  const times = [100, 200].map(total_ms => ({from:"А", to:"Б", product:"part", total_ms}));
+  const travel = mountTravelReview({byId, loadEngine, scenario, times: () => times});
+  await travel.refresh();
+  check(!byId("travel-target").options.length, "Inactive task initialized a target");
+  byId("planned-transfers").hidden = false;
+  await travel.refresh();
+  const norm = byId("travel-norm"), source = byId("travel-source");
+  const choose = index => {
+    source.value = index;
+    source.dispatchEvent(new Event("change"));
+  };
+  choose("0");
+  byId("travel-use").click();
+  check(norm.value === "100", "Missing measured mean");
+  choose("1");
+  check(norm.value === "50", "Previous sample leaked into another measurement");
+  byId("travel-use").click();
+  norm.value = "175";
+  norm.dispatchEvent(new Event("input"));
+  choose("0");
+  check(norm.value === "175", "Changing the measurement discarded manual input");
+  await travel.refresh();
+  check(norm.value === "175", "Reopening the same task discarded manual input");
+  byId("result").textContent = document.title = "PASS";
+} catch (error) {
+  byId("result").textContent = error.stack;
+  document.title = "FAIL";
+}
+</script>
+</html>

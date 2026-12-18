@@ -2,18 +2,19 @@ use eframe::egui::{Color32, ColorImage};
 use glam::{Vec2, Vec3};
 
 use super::super::render::{Instance, cube_vertices};
-use super::{Camera, Scene, View, cylinder_mesh};
+use super::{Camera, Scene, THUMBNAIL_BACKGROUND, View, cylinder_mesh};
 
-const WIDTH: usize = 176;
-const HEIGHT: usize = 104;
+pub(super) const STANDARD_SIZE: [usize; 2] = [176, 104];
 
 pub(super) fn render(
     scene: &Scene<'_>,
     links: &[(&std::sync::Arc<crate::product::Mesh>, Instance)],
+    [width, height]: [usize; 2],
 ) -> ColorImage {
+    let screen = Vec2::new(width as f32, height as f32);
     let bounds = eframe::egui::Rect::from_min_size(
         eframe::egui::Pos2::ZERO,
-        eframe::egui::vec2(WIDTH as f32, HEIGHT as f32),
+        eframe::egui::vec2(screen.x, screen.y),
     );
     let view = View::new(bounds, &Camera::default());
     let mut triangles = Vec::new();
@@ -52,7 +53,7 @@ pub(super) fn render(
             add(instance, [0, 1, 2].map(|i| Vec3::from(t[i].position)));
         }
     }
-    let cylinders = cylinder_mesh(8);
+    let cylinders = cylinder_mesh(if width > STANDARD_SIZE[0] { 20 } else { 8 });
     for (mesh, instances) in std::iter::once((&cylinders, &scene.cylinders)).chain(
         scene
             .meshes
@@ -71,7 +72,7 @@ pub(super) fn render(
             add(instance, t.map(|i| Vec3::from(mesh.positions[i as usize])));
         }
     }
-    let mut image = ColorImage::filled([WIDTH, HEIGHT], Color32::from_rgb(23, 32, 37));
+    let mut image = ColorImage::filled([width, height], THUMBNAIL_BACKGROUND);
     if triangles.is_empty() {
         return image;
     }
@@ -79,11 +80,11 @@ pub(super) fn render(
         (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
         |(min, max), point| (min.min(point.truncate()), max.max(point.truncate())),
     );
-    let screen = Vec2::new(WIDTH as f32, HEIGHT as f32);
     let extent = (max - min).max(Vec2::splat(0.001));
-    let fit = ((screen - Vec2::splat(18.0)) / extent).min_element();
+    let padding = 18.0 * screen.x / STANDARD_SIZE[0] as f32;
+    let fit = ((screen - Vec2::splat(padding)) / extent).min_element();
     let offset = (screen - (max + min) * fit) * 0.5;
-    let mut depth = vec![f32::NEG_INFINITY; WIDTH * HEIGHT];
+    let mut depth = vec![f32::NEG_INFINITY; width * height];
     for (points, color) in triangles {
         let [a, b, c] = points.map(|p| (p.truncate() * fit + offset).extend(p.z));
         let edge = |u: Vec3, v: Vec3, p: Vec2| (v - u).truncate().perp_dot(p - u.truncate());
@@ -93,15 +94,15 @@ pub(super) fn render(
         }
         let lo = a.min(b).min(c).max(Vec3::ZERO);
         let hi = a.max(b).max(c).ceil();
-        for y in lo.y as usize..(hi.y as usize).min(HEIGHT) {
-            for x in lo.x as usize..(hi.x as usize).min(WIDTH) {
+        for y in lo.y as usize..(hi.y as usize).min(height) {
+            for x in lo.x as usize..(hi.x as usize).min(width) {
                 let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                 let u = edge(b, c, p) / area;
                 let v = edge(c, a, p) / area;
                 let w = 1.0 - u - v;
                 if u >= 0.0 && v >= 0.0 && w >= 0.0 {
                     let z = u * a.z + v * b.z + w * c.z;
-                    let index = y * WIDTH + x;
+                    let index = y * width + x;
                     if z > depth[index] {
                         depth[index] = z;
                         image.pixels[index] = color;

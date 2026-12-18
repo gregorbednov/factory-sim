@@ -36,7 +36,7 @@ export function mountMeasurementReview({ byId, loadEngine, scenario, observation
     byId("apply").textContent =
       !byId("measurement-destination").hidden && byId("measurement-line").value === "variant"
         ? "Создать вариант с выбранными замерами"
-        : "Принять выбранные нормативы обработки";
+        : "Принять выбранные нормативы";
     byId("measurement-count").textContent = conflict
       ? "Одна операция выбрана для нескольких станков. Уточните привязку."
       : active.length
@@ -124,7 +124,9 @@ export function mountMeasurementReview({ byId, loadEngine, scenario, observation
           mode = element("select"),
           detail = element("p");
         target.add(new Option("Не переносить", ""));
-        review.targets.forEach((t, k) => target.add(new Option(t.label, String(k))));
+        review.targets.forEach((t, k) => {
+          if ((!t.operation) === !!m.setup) target.add(new Option(t.label, String(k)));
+        });
         target.value = selected[i].index ?? "";
         mode.add(new Option("Среднее завершённых замеров", "mean"));
         mode.add(new Option("Эмпирическое распределение", "sample"));
@@ -178,7 +180,7 @@ export function mountMeasurementReview({ byId, loadEngine, scenario, observation
     byId("measurement-destination").hidden = !model?.technology?.system || !data;
     const selection = byId("measurement-line"),
       name = byId("measurement-name");
-    selection.options[1].text = "Обновить норматив · " + (model?.line_name || "исходная линия");
+    selection.options[0].text = "Обновить норматив · " + (model?.line_name || "исходная линия");
     selection.onchange = () => {
       name.parentElement.hidden = selection.value !== "variant";
       name.required = selection.value === "variant" && !byId("measurement-destination").hidden;
@@ -201,7 +203,7 @@ export function mountMeasurementReview({ byId, loadEngine, scenario, observation
       review = JSON.parse(engine.review_equipment_durations(draft, data));
       selected = review.machines.map((m) => ({
         index: m.suggested == null ? "" : String(m.suggested),
-        mode: "mean"
+        mode: m.setup ? "sample" : "mean"
       }));
       draw();
     } catch (e) {

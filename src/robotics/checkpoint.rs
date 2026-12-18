@@ -94,7 +94,7 @@ impl Runner {
             match instruction {
                 Step::SetSignal { tag, value } => image.set(tag, *value)?,
                 Step::WaitSignal { tag, value } => ensure!(
-                    image.read(tag)? == *value,
+                    image.read_named(tag)? == *value,
                     "checkpoint completed an unsatisfied signal wait"
                 ),
                 Step::WaitTicks { ticks } => ensure!(
@@ -129,7 +129,7 @@ mod tests {
 
     fn abb() -> Result<ModelDocument> {
         ModelDocument::read(
-            &Path::new(env!("CARGO_MANIFEST_DIR"))
+            &Path::new(env!("FACTORY_SOURCE_ROOT"))
                 .join("equipment/industrial/abb-irb120-3-58-1.0.0.equipment.factory"),
         )
     }

@@ -64,15 +64,12 @@ impl SignalFault {
     pub fn apply(self, tag: &Tag, value: Value, tick: u64) -> Value {
         let replacement = match self {
             Self::AlwaysOn | Self::AlwaysOff => {
-                let on = self == Self::AlwaysOn;
-                if tag.value_type == ValueType::Bool {
-                    Value::Bool(on)
+                if self == Self::AlwaysOff {
+                    tag.value_type.zero()
+                } else if tag.value_type == ValueType::Bool {
+                    Value::Bool(true)
                 } else {
-                    let limit = if on {
-                        tag.range.expect("validated high limit")[1]
-                    } else {
-                        0.0
-                    };
+                    let limit = tag.range.expect("validated high limit")[1];
                     match tag.value_type {
                         ValueType::Int => Value::Int(limit as i32),
                         _ => Value::Float(limit),
@@ -159,10 +156,12 @@ mod tests {
         project.signal_faults.insert(id.into(), SignalFault::Fixed { value });
         project.replay = Some(Replay {
             stop_tick: 4,
+            controller_seed: None,
             events: [(2, vec![Event::Fault {
                 tag: id.into(),
                 fault: Some(SignalFault::Intermittent { value, period_ticks: 2, active_ticks: 1 }),
             }])].into(),
+            ..Default::default()
         });
         project.validate()?;
         let initial = project.to_json()?;

@@ -1,7 +1,9 @@
+pub mod planning;
 mod editor;
 #[cfg(any(feature = "studio", feature = "web", test))]
 pub(crate) use editor::placement_radius;
 mod engine;
+mod plc;
 mod observations;
 pub(crate) mod conditions;
 #[cfg(any(feature = "studio", feature = "web", test))]
@@ -37,6 +39,8 @@ pub use engine::run_series;
 #[cfg(feature = "studio")]
 pub use engine::{PlannedOutput, TrialStats};
 pub use engine::{Report, run};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use engine::run_with_plc;
 pub use observations::{ControllerMetadata, FailureStatus, ObservationFile, Replication, ReplicationFailure, Sample, SampleMode, apply_observations};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,6 +128,12 @@ type Parameters = BTreeMap<String, f64>;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizon_work: Option<planning::WorkTime>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub horizon_unit: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub random_inputs: Vec<crate::des::planning::Binding>,
     pub version: u32,
     pub name: String,
     #[serde(default)]
@@ -297,6 +307,8 @@ pub struct Delivery {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandoffDelay {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub duration_unit: String,
     pub product: String,
     pub from_node: String,
     pub to_node: String,
@@ -320,7 +332,11 @@ pub struct HandoffEvidence {
     pub ticks_per_second: u32,
 }
 
-fn identifier(id: &str) -> bool {
+pub(crate) fn product_code(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+}
+
+pub(crate) fn identifier(id: &str) -> bool {
     !id.is_empty()
         && id
             .bytes()
@@ -406,7 +422,8 @@ impl Scenario {
     }
 
     pub fn parse(json: &str) -> Result<Self> {
-        let scenario: Self = serde_json::from_str(json).context("parse DES scenario")?;
+        let mut scenario: Self = serde_json::from_str(json).context("parse DES scenario")?;
+        planning::recalculate(&mut scenario)?;
         scenario.validate()?;
         Ok(scenario)
     }
@@ -443,6 +460,7 @@ impl Scenario {
     }
 
     fn validate_plan(&self) -> Result<()> {
+        planning::check_scenario(self)?;
         if let Some(schedule) = &self.portfolio {
             schedule.validate(self)?;
         }
@@ -492,9 +510,15 @@ impl Scenario {
         );
         ensure!(!self.stages.is_empty(), "scenario needs at least one stage");
         check_parameters(&self.parameters)?;
+        use planning::Field::Parameter;
+        let mut draws = planning::Draws::new(&self.random_inputs, self.seed, &[Parameter]);
+        let mut globals = self.parameters.clone();
+        for (name, value) in &mut globals {
+            *value = draws.sample(Parameter, "", name, "").unwrap_or(*value);
+        }
         for (id, name) in &self.material_types {
             ensure!(
-                identifier(id) && !name.trim().is_empty(),
+                product_code(id) && !name.trim().is_empty(),
                 "invalid material type {id}"
             );
         }
@@ -502,8 +526,8 @@ impl Scenario {
             ensure!(
                 identifier(id)
                     && !definition.name.trim().is_empty()
-                    && definition.input.as_deref().is_none_or(identifier)
-                    && definition.output.as_deref().is_none_or(identifier),
+                    && definition.input.as_deref().is_none_or(product_code)
+                    && definition.output.as_deref().is_none_or(product_code),
                 "invalid operation definition {id}"
             );
         }
@@ -527,8 +551,13 @@ impl Scenario {
                     node.id
                 );
                 check_parameters(&node.parameters)?;
-                let mut parameters = self.parameters.clone();
-                parameters.extend(node.parameters.clone());
+                let mut parameters = globals.clone();
+                for (name, value) in &node.parameters {
+                    let value = draws
+                        .sample(Parameter, &node.id, name, "")
+                        .unwrap_or(*value);
+                    parameters.insert(name.clone(), value);
+                }
                 let mut operations = BTreeMap::new();
                 for (id, operation) in &node.operations {
                     ensure!(identifier(id), "invalid operation {id} at {}", node.id);
@@ -543,7 +572,7 @@ impl Scenario {
             compiled.push(compiled_stage);
         }
         for (id, item) in &self.products {
-            ensure!(identifier(id), "invalid product {id}");
+            ensure!(product_code(id), "invalid product {id}");
             for (component, count) in &item.bom {
                 ensure!(
                     component != id && self.products.contains_key(component) && *count > 0,

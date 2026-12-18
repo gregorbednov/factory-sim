@@ -141,6 +141,16 @@ pub(super) fn run_with_workers(
     mut progress: impl FnMut(u64, u64) -> Result<()>,
     workers: usize,
 ) -> Result<Experiment> {
+    if let Some(w) = &cfg.horizon_work
+        && (cfg.objective != Objective::Portfolio || cfg.orders.is_empty())
+    {
+        cfg.horizon_ms = w.resolve_for(model, &super::planning::WorkScope::route(&cfg.route))?;
+    }
+    for order in &mut cfg.orders {
+        if let Some(w) = &order.deadline_work {
+            order.deadline_ms = w.resolve_for(model, &super::planning::WorkScope::order(order))?;
+        }
+    }
     if cfg.objective == Objective::Portfolio {
         return joint::optimize(model, cfg, progress, workers);
     }
@@ -180,6 +190,7 @@ pub(super) fn run_with_workers(
     let mut trial = model.clone();
     trial.portfolio = None;
     trial.target_good = Some(cfg.target);
+    trial.horizon_work = cfg.horizon_work.clone();
     trial.horizon_ms = Some(cfg.horizon_ms);
     trial.trials = 1;
     let base = Candidate {

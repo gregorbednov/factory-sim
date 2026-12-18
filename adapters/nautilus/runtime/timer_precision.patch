@@ -1,0 +1,138 @@
+--- a/lang/ir/builtins_fb.go
++++ b/lang/ir/builtins_fb.go
+@@ -38,11 +38,27 @@
+ 	registerPID()
+ }
+ 
++// The embedded host can preserve the sub-millisecond phase of an edge.
++func timerFractionNs(ctx FBStepCtx) int64 {
++	if clock, ok := ctx.Host.(interface{ FactoryTimerFractionNs() int64 }); ok {
++		return clock.FactoryTimerFractionNs()
++	}
++	return 0
++}
++
++func timerElapsedMs(nowMs, startMs, nowFraction, startFraction int64) int64 {
++	elapsed := nowMs - startMs
++	if nowFraction < startFraction {
++		elapsed--
++	}
++	return elapsed
++}
++
+ // ─── TON: timer on-delay ────────────────────────────────────────────
+ //
+ // Inputs:  IN (BOOL), PT (TIME, ms)
+ // Outputs: Q (BOOL), ET (TIME, elapsed ms — clamped to PT)
+-// Internal: started (TIME, NowMs at rising edge of IN; 0 = idle)
++// Internal: rising-edge timestamp (0 = idle) and sub-millisecond phase.
+ //
+ // Q goes high once IN has been continuously true for PT.
+ 
+@@ -51,24 +67,27 @@
+ 		Name:      "TON",
+ 		Inputs:    []FBSlot{{Name: "IN", Type: BoolT}, {Name: "PT", Type: TimeT}},
+ 		Outputs:   []FBSlot{{Name: "Q", Type: BoolT}, {Name: "ET", Type: TimeT}},
+-		Internals: []FBSlot{{Name: "_started", Type: TimeT}},
++		Internals: []FBSlot{{Name: "_started", Type: TimeT}, {Name: "_fractionNs", Type: IntNamed("DINT")}},
+ 		TimeBase:  []TimeBaseSlot{{Index: 4}},
+ 		Step: func(inst *FBInstance, ctx FBStepCtx) error {
+ 			in := inst.Slots[0].B
+ 			pt := inst.Slots[1].I
+-			startedIdx := 4
++			startedIdx, fractionIdx := 4, 5
+ 			if !in {
+ 				inst.Slots[2] = BoolVal(false)
+ 				inst.Slots[3] = TimeVal(0)
+ 				inst.Slots[startedIdx] = TimeVal(0)
++				inst.Slots[fractionIdx] = IntVal(0)
+ 				return nil
+ 			}
++			fraction := timerFractionNs(ctx)
+ 			started := inst.Slots[startedIdx].I
+ 			if started == 0 {
+ 				started = ctx.NowMs
+ 				inst.Slots[startedIdx] = TimeVal(started)
+-			}
+-			elapsed := ctx.NowMs - started
++				inst.Slots[fractionIdx] = IntVal(fraction)
++			}
++			elapsed := timerElapsedMs(ctx.NowMs, started, fraction, inst.Slots[fractionIdx].I)
+ 			if elapsed >= pt {
+ 				inst.Slots[2] = BoolVal(true)
+ 				inst.Slots[3] = TimeVal(pt)
+@@ -91,12 +110,12 @@
+ 		Name:      "TOF",
+ 		Inputs:    []FBSlot{{Name: "IN", Type: BoolT}, {Name: "PT", Type: TimeT}},
+ 		Outputs:   []FBSlot{{Name: "Q", Type: BoolT}, {Name: "ET", Type: TimeT}},
+-		Internals: []FBSlot{{Name: "_stopped", Type: TimeT}, {Name: "_prevIN", Type: BoolT}},
++		Internals: []FBSlot{{Name: "_stopped", Type: TimeT}, {Name: "_prevIN", Type: BoolT}, {Name: "_fractionNs", Type: IntNamed("DINT")}},
+ 		TimeBase:  []TimeBaseSlot{{Index: 4}},
+ 		Step: func(inst *FBInstance, ctx FBStepCtx) error {
+ 			in := inst.Slots[0].B
+ 			pt := inst.Slots[1].I
+-			stoppedIdx, prevIdx := 4, 5
++			stoppedIdx, prevIdx, fractionIdx := 4, 5, 6
+ 			prev := inst.Slots[prevIdx].B
+ 			stopped := inst.Slots[stoppedIdx].I
+ 			switch {
+@@ -104,9 +123,11 @@
+ 				inst.Slots[2] = BoolVal(true)
+ 				inst.Slots[3] = TimeVal(0)
+ 				inst.Slots[stoppedIdx] = TimeVal(0)
++				inst.Slots[fractionIdx] = IntVal(0)
+ 			case prev && !in:
+ 				stopped = ctx.NowMs
+ 				inst.Slots[stoppedIdx] = TimeVal(stopped)
++				inst.Slots[fractionIdx] = IntVal(timerFractionNs(ctx))
+ 				inst.Slots[2] = BoolVal(true)
+ 				inst.Slots[3] = TimeVal(0)
+ 			default:
+@@ -114,7 +135,7 @@
+ 					inst.Slots[2] = BoolVal(false)
+ 					inst.Slots[3] = TimeVal(0)
+ 				} else {
+-					elapsed := ctx.NowMs - stopped
++					elapsed := timerElapsedMs(ctx.NowMs, stopped, timerFractionNs(ctx), inst.Slots[fractionIdx].I)
+ 					if elapsed >= pt {
+ 						inst.Slots[2] = BoolVal(false)
+ 						inst.Slots[3] = TimeVal(pt)
+@@ -147,20 +168,22 @@
+ 		Name:      "TP",
+ 		Inputs:    []FBSlot{{Name: "IN", Type: BoolT}, {Name: "PT", Type: TimeT}},
+ 		Outputs:   []FBSlot{{Name: "Q", Type: BoolT}, {Name: "ET", Type: TimeT}},
+-		Internals: []FBSlot{{Name: "_started", Type: TimeT}, {Name: "_prevIN", Type: BoolT}},
++		Internals: []FBSlot{{Name: "_started", Type: TimeT}, {Name: "_prevIN", Type: BoolT}, {Name: "_fractionNs", Type: IntNamed("DINT")}},
+ 		TimeBase:  []TimeBaseSlot{{Index: 4}},
+ 		Step: func(inst *FBInstance, ctx FBStepCtx) error {
+ 			in := inst.Slots[0].B
+ 			pt := inst.Slots[1].I
+-			startedIdx, prevIdx := 4, 5
++			startedIdx, prevIdx, fractionIdx := 4, 5, 6
++			fraction := timerFractionNs(ctx)
+ 			prev := inst.Slots[prevIdx].B
+ 			started := inst.Slots[startedIdx].I
+ 			if started == 0 && in && !prev {
+ 				started = ctx.NowMs
+ 				inst.Slots[startedIdx] = TimeVal(started)
++				inst.Slots[fractionIdx] = IntVal(fraction)
+ 			}
+ 			wasPulsing := inst.Slots[2].B
+-			switch elapsed := ctx.NowMs - started; {
++			switch elapsed := timerElapsedMs(ctx.NowMs, started, fraction, inst.Slots[fractionIdx].I); {
+ 			case started == 0: // idle
+ 				inst.Slots[2] = BoolVal(false)
+ 				inst.Slots[3] = TimeVal(0)
+@@ -175,10 +198,12 @@
+ 				inst.Slots[2] = BoolVal(false)
+ 				inst.Slots[3] = TimeVal(pt)
+ 				inst.Slots[startedIdx] = TimeVal(0)
++				inst.Slots[fractionIdx] = IntVal(0)
+ 			default: // pulse over and IN now FALSE: back to idle this scan
+ 				inst.Slots[2] = BoolVal(false)
+ 				inst.Slots[3] = TimeVal(0)
+ 				inst.Slots[startedIdx] = TimeVal(0)
++				inst.Slots[fractionIdx] = IntVal(0)
+ 			}
+ 			inst.Slots[prevIdx] = BoolVal(in)
+ 			return nil

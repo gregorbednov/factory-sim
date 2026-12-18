@@ -1074,6 +1074,60 @@
   {
     "behavior": {
       "device": {
+        "mixing": false,
+        "type": "junction"
+      },
+      "kind": "glycol",
+      "size": [
+        0.3,
+        0.2,
+        0.4
+      ]
+    },
+    "id": "factory-coolant-splitter",
+    "name": "Coolant splitter",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "mixing": true,
+        "type": "junction"
+      },
+      "kind": "glycol",
+      "size": [
+        0.3,
+        0.2,
+        0.4
+      ]
+    },
+    "id": "factory-coolant-mixer",
+    "name": "Coolant mixer",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
+        "resistance": 4.0,
+        "type": "branch_valve"
+      },
+      "kind": "glycol",
+      "size": [
+        0.32,
+        0.28,
+        0.24
+      ]
+    },
+    "id": "factory-coolant-control-valve",
+    "name": "Coolant control valve",
+    "schema_version": 2,
+    "version": "1.0.0"
+  },
+  {
+    "behavior": {
+      "device": {
         "max_flow_g_s": 6.0,
         "max_pressure_kpa_abs": 650.0,
         "type": "source"

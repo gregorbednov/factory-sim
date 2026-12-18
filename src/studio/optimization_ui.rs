@@ -39,6 +39,7 @@ pub(super) struct Panel {
     catalog_source: String,
     outlets: Vec<(String, String, String, String)>,
     selected_outlet: (String, String),
+    deadline_scope: Option<des::planning::WorkScope>,
 }
 
 fn number<T: egui::emath::Numeric>(
@@ -57,20 +58,14 @@ fn grid(ui: &mut Ui, id: &str, rows: impl FnOnce(&mut Ui)) {
     egui::Grid::new(id).num_columns(2).spacing([12.0, 8.0]).show(ui, rows);
 }
 
-fn portfolio_orders(
+fn select_outlet(
     ui: &mut Ui,
     lang: Language,
-    cfg: &mut Config,
-    routes: &[(String, String, u64)],
+    route: &str,
     outlets_catalog: &[(String, String, String, String)],
     selected_outlet: &mut (String, String),
-    epoch:chrono::NaiveDateTime,
-) -> Option<des::portfolio::Order> {
-    let mut draft = None;
-    let outlets: Vec<_> = outlets_catalog
-        .iter()
-        .filter(|v| v.0 == cfg.route)
-        .collect();
+) -> bool {
+    let outlets: Vec<_> = outlets_catalog.iter().filter(|v| v.0 == route).collect();
     let selected = outlets
         .iter()
         .find(|o| o.1 == selected_outlet.0 && o.2 == selected_outlet.1)
@@ -78,18 +73,38 @@ fn portfolio_orders(
         .or_else(|| outlets.first().copied());
     if let Some(o) = selected {
         *selected_outlet = (o.1.clone(), o.2.clone());
-        egui::ComboBox::from_label(lang.text("Route output"))
+        ui.label(lang.text("Route output"));
+        egui::ComboBox::from_id_salt("optimization-output")
             .selected_text(&o.3)
             .show_ui(ui, |ui| {
                 for out in outlets {
                     ui.selectable_value(selected_outlet, (out.1.clone(), out.2.clone()), &out.3);
                 }
             });
+        ui.end_row();
+        true
+    } else {
+        false
+    }
+}
+
+fn portfolio_orders(
+    ui: &mut Ui,
+    lang: Language,
+    cfg: &mut Config,
+    routes: &[(String, String, u64)],
+    outlets_catalog: &[(String, String, String, String)],
+    outlet: Option<&(String, String)>,
+    epoch: chrono::NaiveDateTime,
+) -> Option<des::portfolio::Order> {
+    let mut draft = None;
+    if let Some(selected_outlet) = outlet {
         draft = Some(des::portfolio::Order {
             route: cfg.route.clone(),
             sink: selected_outlet.0.clone(),
             product: selected_outlet.1.clone(),
             quantity: cfg.target,
+            deadline_work: cfg.horizon_work.clone(),
             deadline_ms: cfg.horizon_ms,
         });
     }
@@ -115,7 +130,15 @@ fn portfolio_orders(
                     .map_or(&o.route, |r| &r.1);
                 ui.label(format!("{route} · {}", outlet.map_or(&o.product, |v| &v.3)));
                 ui.add(egui::DragValue::new(&mut o.quantity).range(1..=u32::MAX));
-                super::technology_ui::calendar_field(ui,&mut o.deadline_ms,epoch,1);
+                let scope = des::planning::WorkScope::order(o);
+                super::technology_ui::work_field(
+                    ui,
+                    &mut o.deadline_ms,
+                    epoch,
+                    1,
+                    &mut o.deadline_work,
+                    scope,
+                );
             })
         });
     }
@@ -189,6 +212,22 @@ impl Panel {
         if self.catalog_source != input {
             self.catalog_source = input.to_owned();
             self.outlets.clear();
+            self.deadline_scope = None;
+            if let Ok(model)=des::Editor::parse(input) {
+                for order in &mut self.config.orders {
+                    if let Some(w) = &order.deadline_work {
+                        match w
+                            .resolve_for(&model.scenario, &des::planning::WorkScope::order(order))
+                        {
+                            Ok(ms) => order.deadline_ms = ms,
+                            Err(e) => {
+                                self.message = e.to_string();
+                                order.deadline_ms = 0;
+                            }
+                        }
+                    }
+                }
+            }
             if let Ok(s) = serde_json::from_str::<des::Scenario>(input)
                 && let Some(g) = s.technology
                 && let Some(sys) = g.system
@@ -215,65 +254,106 @@ impl Panel {
         }
         ui.add_enabled_ui(self.job.is_none(), |ui| {
             ui.strong(lang.text("Goal"));
-            for (objective, label) in [
+            let goals = [
                 (Objective::Portfolio, "Joint reserve and scheduling"),
                 (Objective::MinimumReserve, "Find minimum reserve"),
                 (Objective::Material, "Minimum blanks at required reliability"),
                 (Objective::Reliability, "Maximum chance of meeting the plan"),
-            ] {
-                ui.radio_value(&mut cfg.objective, objective, lang.text(label));
-            }
-            ui.add_space(6.0);
+            ];
+            ui.horizontal_wrapped(|ui| {
+                for (objective, label) in goals {
+                    ui.radio_value(&mut cfg.objective, objective, lang.text(label));
+                }
+            });
+            ui.add_space(8.0);
             let joint = cfg.objective == Objective::Portfolio;
+            let mut has_outlet = false;
             let automatic = joint || cfg.objective == Objective::MinimumReserve;
-            ui.strong(lang.text("Plan"));
-            grid(ui, "optimization-plan", |ui| {
-                ui.label(lang.text("Planned route"));
-                egui::ComboBox::from_id_salt("optimization-route")
-                    .selected_text(
-                        routes
-                            .iter()
-                            .find(|r| r.0 == cfg.route)
-                            .map_or("", |r| &r.1),
-                    )
-                    .show_ui(ui, |ui| {
-                        for (id, name, _) in routes {
-                            ui.selectable_value(&mut cfg.route, id.clone(), name);
+            super::admission_ui::planning_fields(ui, |ui, i| {
+                if i == 0 {
+                    ui.strong(lang.text("Plan"));
+                    ui.add_space(6.0);
+                    grid(ui, "optimization-plan", |ui| {
+                        ui.label(lang.text("Planned route"));
+                        egui::ComboBox::from_id_salt("optimization-route")
+                            .selected_text(
+                                routes
+                                    .iter()
+                                    .find(|r| r.0 == cfg.route)
+                                    .map_or("", |r| &r.1),
+                            )
+                            .show_ui(ui, |ui| {
+                                for (id, name, _) in routes {
+                                    ui.selectable_value(&mut cfg.route, id.clone(), name);
+                                }
+                            });
+                        ui.end_row();
+                        has_outlet = joint && select_outlet(
+                            ui, lang, &cfg.route, &self.outlets, &mut self.selected_outlet,
+                        );
+                        let scope = if has_outlet {
+                            des::planning::WorkScope::Output {
+                                route: cfg.route.clone(),
+                                sink: self.selected_outlet.0.clone(),
+                                product: self.selected_outlet.1.clone(),
+                            }
+                        } else {
+                            des::planning::WorkScope::route(&cfg.route)
+                        };
+                        if self.deadline_scope.as_ref() != Some(&scope) {
+                            self.deadline_scope = Some(scope.clone());
+                            if let Some(w) = &cfg.horizon_work {
+                                match des::Editor::parse(input)
+                                    .and_then(|m| w.resolve_for(&m.scenario, &scope))
+                                {
+                                    Ok(ms) => cfg.horizon_ms = ms,
+                                    Err(e) => {
+                                        self.message = e.to_string();
+                                        cfg.horizon_ms = 0;
+                                    }
+                                }
+                            }
                         }
+                        ui.label(lang.text("Good output target"));
+                        ui.add(egui::DragValue::new(&mut cfg.target).range(1..=u32::MAX));
+                        ui.end_row();
+                        ui.label(lang.text("Deadline"));
+                        super::technology_ui::work_field(
+                            ui, &mut cfg.horizon_ms, epoch, 1, &mut cfg.horizon_work, scope,
+                        );
+                        ui.end_row();
                     });
-                ui.end_row();
-                ui.label(lang.text("Good output target"));
-                ui.add(egui::DragValue::new(&mut cfg.target).range(1..=u32::MAX));
-                ui.end_row();
-                ui.label(lang.text("Deadline"));
-                super::technology_ui::calendar_field(ui, &mut cfg.horizon_ms, epoch, 1);
-                ui.end_row();
+                } else {
+                    ui.strong(lang.text("Search"));
+                    ui.add_space(6.0);
+                    grid(ui, "optimization-search", |ui| {
+                        if !automatic {
+                            ui.label(lang.text("Cycle limit"))
+                                .on_hover_text(lang.text("One cycle requests a full set of blanks for the route."));
+                            ui.add(egui::DragValue::new(&mut cfg.max_cycles).range(1..=10_000));
+                            ui.end_row();
+                        }
+                        ui.label(lang.text("Required probability, %"));
+                        ui.add(egui::DragValue::new(&mut cfg.reliability_pct).range(0.0..=100.0));
+                        ui.end_row();
+                        ui.label(lang.text("Trials per candidate"));
+                        ui.add(egui::DragValue::new(&mut cfg.training).range(1..=des::MAX_TRIALS));
+                        ui.end_row();
+                        ui.label(lang.text("Independent verification trials"));
+                        ui.add(egui::DragValue::new(&mut cfg.validation).range(1..=des::MAX_TRIALS));
+                        ui.end_row();
+                    });
+                    if !automatic { ui.checkbox(&mut cfg.exhaustive, lang.text("Test every batch size")); }
+                }
             });
             let draft = if joint {
-                portfolio_orders(ui, lang, cfg, routes, &self.outlets, &mut self.selected_outlet,epoch)
+                portfolio_orders(
+                    ui, lang, cfg, routes, &self.outlets,
+                    has_outlet.then_some(&self.selected_outlet), epoch,
+                )
             } else {
                 None
             };
-            ui.add_space(6.0);
-            ui.strong(lang.text("Search"));
-            grid(ui, "optimization-search", |ui| {
-                if !automatic {
-                    ui.label(lang.text("Cycle limit"))
-                        .on_hover_text(lang.text("One cycle requests a full set of blanks for the route."));
-                    ui.add(egui::DragValue::new(&mut cfg.max_cycles).range(1..=10_000));
-                    ui.end_row();
-                }
-                ui.label(lang.text("Required probability, %"));
-                ui.add(egui::DragValue::new(&mut cfg.reliability_pct).range(0.0..=100.0));
-                ui.end_row();
-                ui.label(lang.text("Trials per candidate"));
-                ui.add(egui::DragValue::new(&mut cfg.training).range(1..=des::MAX_TRIALS));
-                ui.end_row();
-                ui.label(lang.text("Independent verification trials"));
-                ui.add(egui::DragValue::new(&mut cfg.validation).range(1..=des::MAX_TRIALS));
-                ui.end_row();
-            });
-            if !automatic { ui.checkbox(&mut cfg.exhaustive, lang.text("Test every batch size")); }
             let units = routes.iter().find(|r| r.0 == cfg.route).map_or(0, |r| r.2);
             let min = (units > 0).then(|| u64::from(cfg.target).div_ceil(units) as u32);
             let valid = min.is_some_and(|n| automatic || n <= cfg.max_cycles);

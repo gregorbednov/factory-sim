@@ -1,0 +1,102 @@
+{
+  "replications": 100,
+  "seed": 42,
+  "horizon_ms": 5000,
+  "physical_trace_version": 2,
+  "binary_sha256": "6d1293faa111db435868754fa8b262f10dc110b596e0d0a0627b5c662bee8b80",
+  "library_sha256": "5395e973347995bcab2d15ebc35500c83418c6ef4df4188085a99df3f62fc2cd",
+  "digest_counts": {
+    "sha256": 100,
+    "events_sha256": 100,
+    "io_sha256": 60,
+    "physical_trace_sha256": 60
+  },
+  "file_sha256": {
+    "passport.json": "861eee9af6b1d1a075ddf95669f16fdc5f0e4b561c38d8b9eaf913dd0dd4aca9",
+    "summary.json": "849fbe66f5788dda21cf2a5fa20c27ead75610301cbba60fbfe96d23a3f7418f",
+    "events.csv": "a52423a385709557ceeeb80d84315351158bc65b1f4e0c62b8a99b00a1494fc8",
+    "physical.json": "b3047286beafee18cb7cb30bc7fd5a1fe6a5bc85ed7fed768fc164dc980d8114"
+  },
+  "series": [
+    {
+      "condition": "thread-count",
+      "workers": 1,
+      "go_threads": 1,
+      "wall_ns": 1741964421,
+      "peak_rss_kib": 30248
+    },
+    {
+      "condition": "thread-count",
+      "workers": 2,
+      "go_threads": 2,
+      "wall_ns": 1497355416,
+      "peak_rss_kib": 31436
+    },
+    {
+      "condition": "thread-count",
+      "workers": 4,
+      "go_threads": 4,
+      "wall_ns": 995430652,
+      "peak_rss_kib": 32052
+    },
+    {
+      "condition": "thread-count",
+      "workers": 8,
+      "go_threads": 8,
+      "wall_ns": 864233775,
+      "peak_rss_kib": 33720
+    },
+    {
+      "condition": "thread-count",
+      "workers": 8,
+      "go_threads": 1,
+      "wall_ns": 1751136331,
+      "peak_rss_kib": 31836
+    },
+    {
+      "condition": "thread-count",
+      "workers": 1,
+      "go_threads": 8,
+      "wall_ns": 1509037247,
+      "peak_rss_kib": 31020
+    },
+    {
+      "condition": "pause",
+      "workers": 1,
+      "go_threads": 1,
+      "wall_ns": 1957788482,
+      "peak_rss_kib": 29708,
+      "observed_pause_ns": 252150110
+    },
+    {
+      "condition": "cpu-contention",
+      "workers": 1,
+      "go_threads": 1,
+      "wall_ns": 3017882256,
+      "peak_rss_kib": 30740,
+      "competing_cpu_ids": [
+        0,
+        1
+      ],
+      "competing_process_cpu_ticks": [
+        134,
+        283
+      ],
+      "cpu_ticks_per_second": 100
+    },
+    {
+      "condition": "reverse",
+      "workers": 1,
+      "go_threads": 1,
+      "wall_ns": 1394321855,
+      "peak_rss_kib": 30540
+    },
+    {
+      "condition": "reverse-parallel",
+      "workers": 8,
+      "go_threads": 8,
+      "wall_ns": 521773262,
+      "peak_rss_kib": 33592
+    }
+  ]
+}

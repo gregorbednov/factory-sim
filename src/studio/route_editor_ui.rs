@@ -1,6 +1,7 @@
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, Ui, pos2, vec2};
 
 use super::{
+    model_workspace::inputs_ui,
     Language,
     editor_ui::{ACCENT, PANEL, TEXT, WARN, form_row},
 };
@@ -116,7 +117,10 @@ impl RouteEditor {
             })
             .and_then(|_| editor.json())
         {
-            Ok(value) => *json = value,
+            Ok(value) => {
+                *json = value;
+                self.message = None;
+            }
             Err(error) => self.message = Some(error.to_string()),
         }
     }
@@ -152,6 +156,10 @@ impl RouteEditor {
 
     pub fn reset_operation(&mut self) {
         self.load_operation("", &OperationDefinition::default());
+    }
+
+    pub fn refresh_properties_graph(&mut self,graph:&des::technology::Technology) {
+        self.technology.refresh_properties(graph);
     }
 
     pub fn restore_graph(&mut self) {
@@ -205,15 +213,26 @@ impl RouteEditor {
         let operations = editor.operations();
         let material_names = editor.material_choices();
         let mut action = None;
+        let notice_above_canvas = self.view == View::Technology;
+        if notice_above_canvas
+            && let Some(notice) = self.message.as_ref().or(self.feedback.as_ref())
+        {
+            egui::ScrollArea::vertical()
+                .id_salt("technology-edit-notice")
+                .max_height((ui.available_height() * 0.2).clamp(1.0, 80.0))
+                .show(ui, |ui| {
+                    if self.message.is_some() {
+                        ui.colored_label(WARN, language.text(notice));
+                    } else {
+                        ui.label(notice);
+                    }
+                });
+        }
         match self.view {
             View::Technology => {
-                action = self.technology.show(
-                    ui,
-                    language,
-                    editor.scenario.technology.as_ref(),
-                    project,
-                    &mut self.library_open,
-                );
+                action =
+                    self.technology
+                        .show(ui, language, &editor, project, &mut self.library_open);
                 if self.technology.take_materialize_request()
                     && let Some(graph) = &editor.scenario.technology
                 {
@@ -341,6 +360,7 @@ impl RouteEditor {
                                             self.graph_stage.clone_from(stage);
                                             self.graph_operation.clone_from(operation);
                                         }
+                                        let previous_step=(self.graph_stage.clone(),self.graph_operation.clone(),self.graph_consume);
                                         let description = |stage: &str, operation: &str| {
                                             format!(
                                                 "{} · {}",
@@ -409,23 +429,9 @@ impl RouteEditor {
                                             &mut self.graph_consume,
                                             language.text("Consume BOM"),
                                         );
-                                        if ui
-                                            .add_enabled(
-                                                available
-                                                    || !selection.insert
-                                                        && stages.contains(&self.graph_stage)
-                                                        && operations
-                                                            .contains_key(&self.graph_operation),
-                                                egui::Button::new(language.text(
-                                                    if selection.insert {
-                                                        "Add route step"
-                                                    } else {
-                                                        "Save route step"
-                                                    },
-                                                )),
-                                            )
-                                            .clicked()
-                                        {
+                                        let changed=previous_step!=(self.graph_stage.clone(),self.graph_operation.clone(),self.graph_consume);
+                                        if (selection.insert && ui.add_enabled(available,egui::Button::new(language.text("Add route step"))).clicked())
+                                            || (!selection.insert && changed && (available || (stages.contains(&self.graph_stage) && operations.contains_key(&self.graph_operation)))) {
                                             let product = target.product.clone();
                                             let stage = self.graph_stage.clone();
                                             let operation = self.graph_operation.clone();
@@ -563,6 +569,7 @@ impl RouteEditor {
                 ui.small(
                     language.text("The catalog includes operations already used on equipment."),
                 );
+                let previous=self.definition_fields();
                 field(ui, language.text("Name"), &mut self.definition_name);
                 ui.horizontal(|ui| {
                     ui.selectable_value(
@@ -658,17 +665,8 @@ impl RouteEditor {
                         language.text("Operation kind does not match this equipment"),
                     );
                 }
-                if ui
-                    .add_enabled(
-                        can_save,
-                        egui::Button::new(language.text(if assign {
-                            "Save and assign"
-                        } else {
-                            "Save operation"
-                        })),
-                    )
-                    .clicked()
-                {
+                if (self.definition_id.is_empty() && ui.add_enabled(can_save,egui::Button::new(language.text(if assign {"Create and assign"} else {"Create operation"}))).clicked())
+                    || (!self.definition_id.is_empty() && can_save && previous!=self.definition_fields()) {
                     let id = if self.definition_id.is_empty() {
                         editor.next_operation_id()
                     } else {
@@ -756,6 +754,7 @@ impl RouteEditor {
                     }
                 });
                 ui.collapsing(language.text("Production cells"), |ui| {
+                    let before=(self.cell_edit.clone(),self.cell_name.clone(),self.buffer,self.output_accumulator.clone());
                     ui.horizontal_wrapped(|ui| {
                         if choose_cell(
                             ui,
@@ -793,17 +792,10 @@ impl RouteEditor {
                         &mut self.output_accumulator,
                         self.buffer,
                     );
-                    if ui
-                        .add_enabled(
-                            !self.cell_name.trim().is_empty(),
-                            egui::Button::new(language.text(if self.cell_edit.is_empty() {
-                                "Create cell"
-                            } else {
-                                "Save stage"
-                            })),
-                        )
-                        .clicked()
-                    {
+                    let valid=!self.cell_name.trim().is_empty();
+                    if (self.cell_edit.is_empty() && ui.add_enabled(valid,egui::Button::new(language.text("Create cell"))).clicked())
+                        || (valid && !self.cell_edit.is_empty() && before.0==self.cell_edit &&
+                            (before.1!=self.cell_name || before.2!=self.buffer || before.3!=self.output_accumulator)) {
                         action = Some(Edit::SaveStage {
                             id: (!self.cell_edit.is_empty()).then(|| self.cell_edit.clone()),
                             name: self.cell_name.clone(),
@@ -1056,18 +1048,28 @@ impl RouteEditor {
                                 assembly == (op.kind == OperationKind::Assembly)
                             })
                         });
+                        let previous=(self.duration_ms.clone(),self.probability.clone());
                         if !self.operation.is_empty() {
                             card.strong(
                                 operations
                                     .get(&self.operation)
                                     .map_or(self.operation.as_str(), |op| &op.name),
                             );
-                            field(card, language.text("Own duration"), &mut self.duration_ms);
-                            field(
-                                card,
-                                language.text("Own scrap probability"),
-                                &mut self.probability,
-                            );
+                            let assignment=assigned_operation(&editor,&self.stage,&self.equipment,&self.operation);
+                            let definition=operations.get(&self.operation);
+                            let mut own_field=|label, text:&mut String, metric, standard:Option<&Number>| {
+                                let fixed=matches!(number(text).as_ref().or(standard),None|Some(Number::Fixed(_)));
+                                let measurable=assignment.is_some_and(|op| metric!=inputs_ui::Metric::Duration || op.observation.is_none());
+                                form_row(card,|ui| {
+                                    ui.label(language.text(label));
+                                    let response=ui.add(egui::TextEdit::singleline(text).desired_width(210.));
+                                    if fixed && measurable && let Some(node)=&selected.node {
+                                        inputs_ui::stats(ui,&response,inputs_ui::key(metric,node,&self.operation),"ms");
+                                    }
+                                });
+                            };
+                            own_field("Own duration",&mut self.duration_ms,inputs_ui::Metric::Duration,definition.and_then(|d|d.duration_ms.as_ref()));
+                            own_field("Own scrap probability",&mut self.probability,inputs_ui::Metric::Scrap,definition.and_then(|d|d.scrap_probability.as_ref()));
                         }
                         let assigned = assigned_operation(
                             &editor,
@@ -1075,18 +1077,9 @@ impl RouteEditor {
                             &self.equipment,
                             &self.operation,
                         );
-                        if card
-                            .add_enabled(
-                                !self.stage.is_empty() && compatible,
-                                egui::Button::new(language.text(if assigned.is_some() {
-                                    "Save assignment"
-                                } else {
-                                    "Assign for DES"
-                                })),
-                            )
-                            .clicked()
-                            || dropped && !self.stage.is_empty() && compatible && assigned.is_none()
-                        {
+                        let valid=!self.stage.is_empty() && compatible;
+                        if (assigned.is_none() && (card.add_enabled(valid,egui::Button::new(language.text("Assign for DES"))).clicked() || (valid && dropped)))
+                            || (assigned.is_some() && valid && (previous.0!=self.duration_ms || previous.1!=self.probability)) {
                             action = Some(Edit::Assign {
                                 stage: self.stage.clone(),
                                 equipment: self.equipment.clone(),
@@ -1187,20 +1180,33 @@ impl RouteEditor {
                     edit: des::technology::Change::Add { .. }
                 }
             );
+            let saved_node = match &action {
+                Edit::Technology { edit: des::technology::Change::Save { node } } => Some(node.id.clone()),
+                _ => None,
+            };
             let created_assignment = matches!(&action, Edit::SaveAndAssign { .. });
             let saved_operation = match &action {
                 Edit::SaveOperation { id, .. } | Edit::SaveAndAssign { id, .. } => Some(id.clone()),
                 _ => None,
             };
             self.feedback = None;
+            if notice_above_canvas {
+                ui.ctx().request_repaint();
+            }
             self.message = editor
-                .apply(action)
+                .apply_with_project(action, Some(project))
                 .and_then(|()| editor.json())
                 .map(|value| *json = value)
                 .err()
                 .map(|error| format!("{error:#}"));
             if self.message.is_none() {
                 self.feedback = assignment;
+                if let Some(id) = saved_node
+                    && let Some(node) = editor.scenario.technology.as_ref()
+                        .and_then(|graph| graph.nodes.iter().find(|node| node.id == id))
+                {
+                    self.technology.node_saved(node);
+                }
                 if added_node
                     && let Some(node) = editor
                         .scenario
@@ -1243,14 +1249,14 @@ impl RouteEditor {
                 }
             }
         }
-        if let Some(message) = &self.message {
-            ui.colored_label(WARN, message);
-        } else if matches!(
-            self.view,
-            View::Equipment | View::Operations | View::Technology
-        ) && let Some(feedback) = &self.feedback
-        {
-            ui.label(feedback);
+        if !notice_above_canvas {
+            if let Some(message) = &self.message {
+                ui.colored_label(WARN, message);
+            } else if matches!(self.view, View::Equipment | View::Operations)
+                && let Some(feedback) = &self.feedback
+            {
+                ui.label(feedback);
+            }
         }
         change
     }
@@ -1263,6 +1269,11 @@ impl RouteEditor {
         self.probability = assigned
             .map(|value| number_text(&value.scrap_probability))
             .unwrap_or_default();
+    }
+
+    fn definition_fields(&self)->([String;7],bool){
+        ([self.definition_name.clone(),self.definition_ms.clone(),self.definition_scrap.clone(),
+        self.definition_input.clone(),self.definition_output.clone(),self.new_input_type.clone(),self.new_output_type.clone()],self.definition_assembly)
     }
 
     fn load_operation(&mut self, id: &str, definition: &OperationDefinition) {

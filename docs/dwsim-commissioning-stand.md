@@ -1,10 +1,5 @@
 # Commissioning stand for FactorySim and DWSIM
 
-> For this release branch, use the [optional module and its acceptance test](dwsim-module.md).
-> The separate PLC commissioning suite below also targets the development build with
-> `--enable-io`, `--plc-scan-log` and `--lag-tolerance-ms`. Those options are outside the
-> standalone module release. The full commissioning suite requires that build.
-
 ## Stage the Linux stand
 
 Use the [headless module](dwsim-module.md) for release checks. Publishing the unrestricted upstream solution would reintroduce the desktop and COM dependencies. From the Factory Sim repository root run

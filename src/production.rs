@@ -242,6 +242,9 @@ pub struct Calendar {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shift {
+    /// Wall-clock minutes, like the shift itself. An end before the start crosses midnight.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<[u32; 2]>,
     #[serde(default)]
     pub days: Vec<u32>,
     pub start_minute: u32,
@@ -249,6 +252,16 @@ pub struct Shift {
 }
 
 impl Shift {
+    pub fn on_break(&self, minute: u32) -> bool {
+        self.breaks.iter().any(|&[a,b]| {
+            if a < b { a <= minute && minute < b } else { minute >= a || minute < b }
+        })
+    }
+
+    pub fn span(&self) -> u32 {
+        (self.end_minute + 1440 - self.start_minute - 1) % 1440 + 1
+    }
+
     fn validate(&self) -> Result<()> {
         ensure!(
             self.days.iter().all(|day| (1..=7).contains(day)),
@@ -260,6 +273,18 @@ impl Shift {
                 && self.start_minute != self.end_minute,
             "invalid shift time"
         );
+        let mut intervals = Vec::new();
+        for &[a,b] in &self.breaks {
+            ensure!(a < 1440 && b <= 1440 && a != b, "Проверьте начало и конец перерыва");
+            let start = (a + 1440 - self.start_minute) % 1440;
+            let end = start + (b + 1440 - a - 1) % 1440 + 1;
+            ensure!(end <= self.span(), "Перерыв должен быть внутри смены");
+            intervals.push((start,end));
+        }
+        intervals.sort_unstable();
+        ensure!(intervals.windows(2).all(|p| p[0].1 <= p[1].0)
+            && intervals.iter().map(|(a,b)| b-a).sum::<u32>() < self.span(),
+            "Перерывы пересекаются или занимают всю смену");
         Ok(())
     }
 }
@@ -274,7 +299,7 @@ impl Calendar {
             self.overrides.contains_key(&date) || s.days.is_empty() || s.days.contains(&day)
         };
         let today = windows(date).iter().any(|s| {
-            applies(s, date, day)
+            applies(s, date, day) && !s.on_break(minute)
                 && minute >= s.start_minute
                 && (s.end_minute < s.start_minute || minute < s.end_minute)
         });
@@ -284,7 +309,7 @@ impl Calendar {
         date.checked_sub_days(Days::new(1)).is_some_and(|previous| {
             let weekday = previous.weekday().number_from_monday();
             windows(previous).iter().any(|s| {
-                applies(s, previous, weekday)
+                applies(s, previous, weekday) && !s.on_break(minute)
                     && s.end_minute < s.start_minute
                     && minute < s.end_minute
             })
@@ -322,6 +347,9 @@ pub struct Machine {
     pub scrap_percent: f64,
     pub failure_percent: f64,
     pub repair_seconds: f64,
+    pub repair_role: StaffRole,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup: Option<MachineSetup>,
     pub intake: [f32; 3],
     pub outlet: [f32; 3],
     pub reject: [f32; 3],
@@ -343,6 +371,8 @@ impl Default for Machine {
             scrap_percent: 0.0,
             failure_percent: 0.0,
             repair_seconds: 60.0,
+            repair_role: StaffRole::Technician,
+            setup: None,
             intake: [-0.85, 0.0, 0.0],
             outlet: [0.85, 0.0, 0.0],
             reject: [0.0, 0.0, 0.85],
@@ -350,6 +380,16 @@ impl Default for Machine {
             unload_robot: None,
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MachineSetup {
+    pub seconds: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_seconds: Option<f64>,
+    /// Automatic when no role is required.
+    pub role: Option<StaffRole>,
 }
 
 pub const MAX_ASSEMBLY_COMPONENTS: u32 = 32;
@@ -428,6 +468,8 @@ pub enum RobotStep {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Robot {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collaborative: bool,
     pub two_axis: bool,
     pub repeat: bool,
     pub speed: f32,
@@ -437,6 +479,7 @@ pub struct Robot {
 impl Default for Robot {
     fn default() -> Self {
         Self {
+            collaborative: false,
             two_axis: false,
             speed: 1.5,
             repeat: true,
@@ -867,6 +910,7 @@ mod tests {
     fn date_overrides_can_cancel_overnight_work() -> Result<()> {
         let mut calendar = Calendar {
             weekly: vec![Shift {
+                breaks: vec![],
                 days: vec![5],
                 start_minute: 22 * 60,
                 end_minute: 6 * 60,

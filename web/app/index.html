@@ -12,7 +12,10 @@
 </head>
 <body>
   <header class="toolbar document-toolbar" aria-label="Команды проекта">
-    <a class="home" href="../">Factory Sim</a>
+    <a class="home" href="../">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 11l10 5 10-5M2 15l10 5 10-5"/></svg>
+      Factory Sim
+    </a>
     <details id="examples-menu" class="project-menu sample-menu" name="document-menu">
       <summary class="icon-command" title="Примеры" aria-label="Примеры">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v14M10 3v14M15 3v14"/></svg>
@@ -51,11 +54,11 @@
   </svg>
   <nav class="toolbar mode-navigation" aria-label="Рабочие пространства Factory Sim">
     <details id="workspace-switcher" class="workspace-switcher">
-      <summary class="workspace-card"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use id="current-workspace-icon" href="#workspace-physical-icon"/></svg><span><strong id="current-workspace">Имитационный стенд</strong><small id="current-workspace-description">Расстановка оборудования и запуск сцены</small></span></summary>
+      <summary class="workspace-card"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use id="current-workspace-icon" href="#workspace-physical-icon"/></svg><span><strong id="current-workspace">Имитационный стенд</strong><small class="visually-hidden" id="current-workspace-description">Расстановка оборудования и запуск сцены</small></span></summary>
       <div class="workspace-options">
         <a class="workspace-card" id="physical-mode" href="#physical" aria-current="page"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-physical-icon"/></svg><span><strong>Имитационный стенд</strong><small>Расстановка оборудования и запуск сцены</small></span></a>
         <a class="workspace-card" id="production-mode" href="#production-model"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-model-icon"/></svg><span><strong>Планирование и технология</strong><small>Маршруты, операции и прогоны DES</small></span></a>
-        <a class="workspace-card" id="process-mode" href="#process-diagram"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-process-icon"/></svg><span><strong>Функциональная схема автоматизации</strong><small>Связи оборудования и контуры управления</small></span></a>
+        <a class="workspace-card" id="process-mode" href="#process-diagram"><svg class="workspace-icon" viewBox="0 0 20 20" aria-hidden="true"><use href="#workspace-process-icon"/></svg><span><strong>Схема автоматизации</strong><small>Связи оборудования и контуры управления</small></span></a>
       </div>
     </details>
     <div class="workspace-ribbon tabbed-ribbon" id="physical-ribbon" aria-label="Инструменты имитационного стенда" hidden>
@@ -75,6 +78,7 @@
           <svg id="pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
             <path fill="currentColor" d="M6 5h4v14H6zM14 5h4v14h-4z"/>
           </svg>
+          <span id="playback-label">Пуск</span>
         </button>
         <button id="step" type="button" aria-label="Один шаг симуляции" title="Один шаг симуляции" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -146,9 +150,17 @@
         </div>
       </div>
       <div class="ribbon-groups" id="stand-view-tools" hidden>
+        <div class="ribbon-group" role="group" aria-label="Зоны доступа">
+          <div class="ribbon-buttons">
+            <label title="Справочно. Не является оценкой безопасности.">
+              <input id="access-zones" type="checkbox" checked> Подсветка зон доступа
+            </label>
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Вид</span>
+        </div>
         <div class="ribbon-group" role="group" aria-label="Панели">
           <div class="ribbon-buttons">
-            <button id="scene-toggle" type="button" aria-pressed="true" disabled>Сцена</button>
+            <button id="scene-toggle" type="button" aria-pressed="true" disabled>Оборудование</button>
             <button id="inspector" type="button" aria-pressed="true" disabled>Свойства и теги</button>
           </div>
           <span class="ribbon-caption" aria-hidden="true">Панели</span>
@@ -158,19 +170,22 @@
     <div class="workspace-ribbon tabbed-ribbon" id="production-ribbon" aria-label="Инструменты планирования" hidden>
       <div class="ribbon-tabs" aria-label="Разделы планирования">
         <button data-technology-page="equipment" disabled>Технологическая система</button>
-        <button data-technology-page="maps" hidden>Техкарта</button>
-        <button data-planning-calculation>Расчёт</button>
+        <button data-technology-page="maps" hidden>Маршруты</button>
+        <button id="orders-view" data-production-tab="orders" hidden>Заказы</button>
+        <button id="optimization-view" data-production-tab="optimization" hidden>Оптимизация плана</button>
+        <button data-production-tab="calculation">Расчёт DES</button>
+        <button data-production-tab="measurements">Замеры со стенда</button>
       </div>
       <div class="ribbon-groups" id="planning-graph-tools">
-        <div class="ribbon-group" role="group" aria-label="Добавить" id="planning-add" hidden>
-          <div class="ribbon-buttons">
-          </div>
-          <span class="ribbon-caption" aria-hidden="true">Добавить</span>
-        </div>
         <div class="ribbon-group" role="group" aria-label="Правка" id="planning-edit" hidden>
           <div class="ribbon-buttons">
           </div>
           <span class="ribbon-caption" aria-hidden="true">Правка</span>
+        </div>
+        <div class="ribbon-group" role="group" aria-label="Добавить" id="planning-add" hidden>
+          <div class="ribbon-buttons">
+          </div>
+          <span class="ribbon-caption" aria-hidden="true">Добавить</span>
         </div>
         <div class="ribbon-group" role="group" aria-label="Стенд" id="planning-stand" hidden>
           <div class="ribbon-buttons">
@@ -179,7 +194,7 @@
         </div>
         <div class="ribbon-group" role="group" aria-label="Панели" id="planning-panels" hidden>
           <div class="ribbon-buttons">
-            <button id="planning-properties">Свойства</button>
+            <button id="planning-properties">Свойства узла</button>
             <button data-technology-page="catalog">Операции</button>
           </div>
           <span class="ribbon-caption" aria-hidden="true">Панели</span>
@@ -193,12 +208,11 @@
           </div>
           <span class="ribbon-caption" aria-hidden="true">Расчёт</span>
         </div>
-        <div class="ribbon-group" role="group" aria-label="Просмотр">
-          <div class="ribbon-buttons">
-            <button id="orders-view" data-production-tab="orders" hidden>Заказы</button><button data-production-tab="calculation">Результаты DES</button>
-            <button data-production-tab="measurements">Замеры со стенда</button>
-          </div>
-          <span class="ribbon-caption" aria-hidden="true">Просмотр</span>
+        <div id="planning-context" hidden>
+          <span data-planning-hint="orders">Проверьте, укладывается ли заказ в график линии с учётом смен и обслуживания.</span>
+          <span data-planning-hint="optimization">Выберите цель и задайте ограничения для сравнения планов.</span>
+          <span data-planning-hint="measurements">Сопоставьте результаты экспериментов на стенде с параметрами модели.</span>
+          <span id="planning-output-hint" hidden>Выход маршрута ещё не задан. <button type="button" id="planning-open-routes">К маршрутам</button></span>
         </div>
       </div>
     </div>
@@ -239,7 +253,7 @@
       </div>
         <div class="ribbon-group" role="group" aria-label="Панели">
           <div class="ribbon-buttons">
-            <button id="diagram-scene-toggle" type="button" aria-pressed="true" disabled>Сцена</button>
+            <button id="diagram-scene-toggle" type="button" aria-pressed="true" disabled>Оборудование</button>
             <button id="diagram-inspector" type="button" aria-pressed="true" disabled>Свойства и теги</button>
           </div>
           <span class="ribbon-caption" aria-hidden="true">Панели</span>
@@ -303,6 +317,7 @@
           <p id="physics-status" class="notice" role="status"></p>
           <div id="stand-observed-times"></div>
           <div id="travel-results"></div>
+          <button id="review-feedback" type="button" hidden>Пересчитать план по передаче</button>
           <button id="review-travel" type="button" hidden>Сверить нормативы перемещений</button>
           <button id="review-observations" type="button" hidden>Перенести длительности в план</button>
         </form>
@@ -331,78 +346,74 @@
   <main id="production-workspace" aria-label="Планирование и технология" hidden>
     <noscript><p>Для запуска модели включите JavaScript.</p></noscript>
     <form id="scenario-form"><textarea id="scenario" hidden></textarea></form>
-    <p id="scenario-status" class="notice" role="status"></p>
+    <p id="production-error" class="notice error" role="alert" hidden></p>
     <section data-production-content="modeling" aria-label="Редактор модели">
       <div id="route-editor"></div>
     </section>
 
     <section tabindex="-1" data-production-content="orders" aria-label="Заказы" hidden>
       <section id="admission" hidden aria-labelledby="admission-title">
-        <h2 id="admission-title">Проверка добавления заказа</h2>
-        <details><summary id="commitments-title">Действующие заказы</summary><div id="commitments"></div></details>
-        <form id="admission-form">
-          <div class="planning-fields">
+        <h2 id="admission-title">Заказы</h2>
+        <div class="planning-sections" role="group" aria-label="Разделы заказов">
+          <button data-order-section="new" aria-pressed="true">Новый заказ</button>
+          <button data-order-section="accepted" id="commitments-title" aria-pressed="false">Действующие заказы</button>
+          <button data-order-section="lines" aria-pressed="false">Варианты линии</button>
+          <button data-order-section="calendar" aria-pressed="false">Календарь и ТО</button>
+        </div>
+        <div id="commitments" data-order-page="accepted" hidden></div>
+        <form id="admission-form" data-order-page="new">
+          <div class="planning-columns">
+          <div class="planning-fields"><strong>Параметры заказа</strong>
             <label>Техкарта и выход<select id="admission-output" required></select></label>
             <label>Количество, шт.<input id="admission-quantity" type="number" min="1" max="4294967295" required></label>
             <label>Обещанный срок<input id="admission-deadline" type="datetime-local" step="0.001" required></label>
             <label>Момент решения<input id="admission-at" type="datetime-local" step="0.001" required></label>
             <label>Требуемая надёжность, %<input id="admission-threshold" type="number" value="90" min="0.01" max="100" step="any" required></label>
           </div>
-          <details><summary>Параметры проверки и мощности</summary><div class="planning-fields">
+          <div class="planning-fields"><strong>Проверка и мощность</strong>
             <label>Испытаний в проверочной серии<input id="admission-trials" type="number" value="200" min="1" max="10000" required></label>
             <label>Бюджет поиска, вариантов<input id="admission-budget" type="number" value="64" min="1" max="10000" required></label>
             <label>Искать дополнительный выпуск до, шт. (0 — только заказ)<input id="admission-limit" type="number" value="0" min="0" max="10000" required></label>
-          </div></details>
+          </div>
+          </div>
           <div class="actions"><button type="submit" class="primary" id="admission-check">Проверить добавление заказа</button><button type="button" id="admission-cancel" hidden>Отменить</button></div>
         </form>
-        <p class="notice" id="admission-status" role="status"></p><div id="admission-results"></div>
-        <details><summary id="line-title">Варианты линии</summary><div class="actions">
+        <p class="notice" id="admission-status" role="status"></p><div id="admission-results" data-order-page="new"></div>
+        <section data-order-page="lines" hidden><h3 id="line-title">Варианты линии</h3><div class="actions">
           <label>Название копии<input id="line-name"></label><button id="line-copy" type="button">Создать копию для изменений</button>
           <label>Сохранённая линия<select id="line-selection"></select></label><button type="button" id="line-open">Открыть вариант</button>
-        </div></details>
-        <details id="planning-calendar"><summary>Производственный календарь и график ТО</summary>
+        </div></section>
+        <section id="planning-calendar" data-order-page="calendar" hidden>
+
           <div id="calendar-editor"></div>
-        </details>
+        </section>
       </section>
     </section>
-    <section id="results-dock" tabindex="-1" data-production-content="calculation" aria-label="Результаты DES" hidden>
-      <h2>Параметры DES-эксперимента</h2>
-      <div id="applied-portfolio" hidden>Применено расписание портфеля заказов. <button type="button" id="clear-portfolio">Снять расписание</button></div>
-      <div class="field-row" id="plan-settings">
-        <label id="output-mode-field" hidden>Режим выпуска <select id="output-mode" form="scenario-form">
-          <option value="fixed">Партия с резервом</option>
-          <option value="good">До заданного числа годных</option>
-        </select></label>
-        <label id="reserve-basis-field" hidden>Расчёт резерва <select id="reserve-basis" form="scenario-form"><option value="loss">От расчётного излишка</option><option value="plan">От плана</option></select></label>
-        <label id="reserve-percent-field" hidden>Резерв, % <input id="reserve-percent" type="number" min="0" max="4294967295" value="100" form="scenario-form"></label>
-        <label id="output-route-field" hidden>Плановая техкарта <select id="output-route" form="scenario-form"></select></label>
-        <label>Длительность DES-эксперимента, мс <input id="plan-horizon" type="number" min="0" max="9007199254740991" placeholder="До завершения" form="scenario-form"></label>
-        <label>Испытания Монте-Карло <input id="plan-trials" type="number" min="1" max="10000" value="1" required form="scenario-form"></label>
-        <label><span id="plan-target-label">План годных изделий, шт.</span><input id="plan-target" type="number" min="1" max="4294967295" placeholder="Без плана" form="scenario-form"></label>
-      </div>
-      <p id="output-guidance" hidden></p>
-      <button type="button" id="reset-optimization" hidden>Сбросить параметры оптимизации</button>
-      <div class="actions"><button id="run-next" class="primary" type="submit" form="scenario-form" disabled>Запустить новый расчёт</button></div>
-      <div id="des-jobs"></div>
-      <details id="optimization-panel" hidden>
-        <summary>Оптимизация производственного плана</summary>
+    <section id="optimization-panel" tabindex="-1" data-production-content="optimization" aria-label="Оптимизация плана" hidden>
+        <h2>Оптимизация плана</h2>
         <form id="optimization-form">
-          <fieldset id="optimization-inputs" class="field-row">
+          <fieldset id="optimization-inputs">
+            <label>Цель <select id="opt-objective"><option value="portfolio">Совместный подбор резерва и расписания</option><option value="minimum_reserve">Подобрать минимальный резерв</option><option value="material" selected>Минимум заготовок при заданной надёжности</option><option value="reliability">Максимальная вероятность выполнения плана</option></select></label>
+            <div class="planning-columns">
+            <div class="planning-fields"><strong>План</strong>
             <label>Плановая техкарта <select id="opt-route" required></select></label>
             <label>План годных изделий, шт. <input id="opt-target" type="number" min="1" max="4294967295" value="100" required></label>
             <input id="opt-horizon" type="hidden" value="60000"><label>Обещанный срок <input id="opt-due" type="datetime-local" step="0.001" required></label>
-            <label>Цель <select id="opt-objective"><option value="portfolio">Совместный подбор резерва и расписания</option><option value="minimum_reserve">Подобрать минимальный резерв</option><option value="material" selected>Минимум заготовок при заданной надёжности</option><option value="reliability">Максимальная вероятность выполнения плана</option></select></label>
             <div id="opt-portfolio" hidden>
               <label>Выход техкарты <select id="opt-output"></select></label>
               <button type="button" id="opt-add-order">Добавить заказ</button>
               <div id="opt-orders"></div>
               <label>Бюджет поиска, вариантов <input id="opt-budget-count" type="number" min="1" max="10000" value="128"></label>
             </div>
+            </div>
+            <div class="planning-fields"><strong>Поиск</strong>
             <label id="opt-limit-field">Лимит циклов <input id="opt-limit" type="number" min="1" max="10000" value="120" required></label>
             <label>Требуемая вероятность, % <input id="opt-threshold" type="number" min="0" max="100" step="any" value="95" required></label>
             <label>Испытаний на вариант <input id="opt-training" type="number" min="1" max="10000" value="100" required></label>
             <label>Испытаний для независимой проверки <input id="opt-validation" type="number" min="1" max="10000" value="1000" required></label>
             <label id="opt-search-field">Поиск <select id="opt-search"><option value="quick">Быстрый с уточнением</option><option value="full">Все размеры партии</option></select></label>
+            </div>
+            </div>
           </fieldset>
           <p>Один цикл запрашивает полный комплект заготовок по техкарте. <span id="opt-budget"></span></p>
           <div class="actions"><button type="submit" id="opt-run">Сравнить варианты</button><button type="button" id="opt-cancel" hidden>Отменить</button></div>
@@ -414,59 +425,142 @@
           <details><summary>Сравнение вариантов</summary><div id="opt-candidates" class="opt-candidates"></div></details>
           <div class="actions"><button type="button" id="opt-apply">Применить к обычному расчёту</button><button type="button" id="opt-save">Сохранить сравнение</button></div>
         </div>
-      </details>
-      <h2>Результаты DES</h2><p id="run-version" hidden>Модель изменилась после этого прогона.</p>
-      <p id="no-des-results">Запустите DES, чтобы увидеть результаты и журнал событий.</p>
-        <div id="results" hidden>
-          <label for="runs">Прогон</label>
-          <select id="runs"></select>
-          <section id="trial-results" hidden><h3>Монте-Карло</h3><dl class="metrics" id="trial-metrics"></dl><h3>Первое испытание и журнал событий</h3></section>
-          <dl class="metrics" id="metrics"></dl>
-          <div class="actions">
-            <button type="button" data-export="summary">Сводка JSON</button>
-            <button type="button" data-export="events">Журнал CSV</button>
-            <button type="button" data-export="passport">Паспорт JSON</button>
+    </section>
+    <section id="results-dock" tabindex="-1" data-production-content="calculation" aria-label="Результаты DES" hidden>
+      <p id="scenario-status" class="notice" role="status"></p>
+      <nav class="compact-des" aria-label="Расчёт DES">
+        <button type="button" id="show-setup" aria-pressed="true">Параметры прогона</button>
+        <button type="button" id="show-report" aria-pressed="false" disabled>Результаты DES</button>
+      </nav>
+      <div class="des-workbench">
+        <aside class="des-setup" aria-labelledby="des-setup-title">
+          <h2 id="des-setup-title">Параметры прогона</h2>
+          <div id="applied-portfolio" hidden>Применено расписание портфеля заказов. <button type="button" id="clear-portfolio">Снять расписание</button></div>
+          <div id="plan-settings">
+            <h3>Производственный план</h3>
+            <label id="output-route-field" hidden>Плановая техкарта <select id="output-route" form="scenario-form"></select></label>
+            <label id="output-mode-field" hidden>Режим выпуска <select id="output-mode" form="scenario-form">
+              <option value="fixed">Партия с резервом</option>
+              <option value="good">До заданного числа годных</option>
+            </select></label>
+            <p id="output-guidance" hidden></p>
+            <button type="button" id="reset-optimization" hidden>Сбросить параметры оптимизации</button>
+            <div class="reserve-fields">
+              <label id="reserve-basis-field" hidden>Расчёт резерва <select id="reserve-basis" form="scenario-form"><option value="loss">От расчётного излишка</option><option value="plan">От плана</option></select></label>
+              <label id="reserve-percent-field" hidden>Резерв, % <input id="reserve-percent" type="number" min="0" max="4294967295" value="100" form="scenario-form"></label>
+            </div>
+            <label class="plan-number"><span id="plan-target-label">План годных изделий, шт.</span><input id="plan-target" type="number" min="1" max="4294967295" placeholder="Без плана" form="scenario-form"></label>
+            <h3>Симуляция</h3>
+            <div id="horizon-row"><label for="plan-horizon">Длительность</label><span class="planning-duration"><input id="plan-horizon" type="number" min="0" step="any" form="scenario-form"><select aria-label="Единица длительности" id="horizon-unit"></select></span></div>
+            <label class="until-complete"><input type="checkbox" id="plan-unlimited">До завершения</label>
+            <label class="plan-number">Испытания Монте-Карло <input id="plan-trials" type="number" min="1" max="10000" value="1" required form="scenario-form"></label>
           </div>
-          <div class="table-wrap" tabindex="0" role="region" aria-label="Журнал событий">
-            <table>
-              <thead><tr><th scope="col">Время, с</th><th scope="col">Событие</th><th scope="col">Задание</th><th scope="col">Узел</th><th scope="col">Операция</th><th scope="col">Изделие</th><th scope="col">Количество</th></tr></thead>
-              <tbody id="events"></tbody>
-            </table>
+          <button id="open-inputs" type="button">Параметры и распределения</button>
+          <button id="run-next" class="primary" type="submit" form="scenario-form" disabled>Запустить DES</button>
+          <div id="des-jobs"></div>
+        </aside>
+        <section class="des-report" aria-label="Результаты прогона">
+          <div id="no-des-results">
+            <h2>Результаты DES</h2>
+            <p>Задайте параметры и нажмите «Запустить DES». Здесь появятся показатели выпуска, время работы оборудования и журнал событий.</p>
           </div>
-          <div class="actions" aria-label="Страницы журнала">
-            <button id="previous" type="button">Назад</button>
-            <output id="page"></output>
-            <button id="next" type="button">Дальше</button>
-          </div>
-          <details>
-            <summary>Станки, буферы и задания в работе</summary>
-            <pre id="details"></pre>
-          </details>
-          <details id="export-assignment">
-            <summary>Экспорт задания на передачу</summary>
-            <form id="assignment-form">
-              <label>Деталь и принимающий станок <select id="planned-handoff" required></select></label>
-              <div class="field-row">
-                <label>ID порта отправления <input id="assignment-from-port" required></label>
-                <label>ID порта приёма <input id="assignment-to-port" required></label>
+          <div id="results" hidden>
+            <div class="report-heading"><h2>Результаты DES</h2><select id="runs" aria-label="Прогон"></select></div>
+            <p id="run-version" hidden>Модель изменилась после этого прогона.</p>
+            <nav id="des-report-tabs" aria-label="Разделы отчёта">
+              <button type="button" data-report="overview" aria-pressed="true">Обзор</button>
+              <button type="button" data-report="journal" aria-pressed="false">Журнал событий <span id="event-total"></span></button>
+              <button type="button" data-report="equipment" aria-pressed="false">Оборудование и запасы</button>
+              <button type="button" data-report="summary" aria-pressed="false">Сводка и экспорт</button>
+              <button type="button" data-report="assignment" aria-pressed="false" hidden>Экспорт задания на передачу</button>
+            </nav>
+            <div class="report-body">
+              <p id="first-trial-scope" hidden>Первое испытание</p>
+              <div data-report-panel="overview">
+                <section id="trial-results" hidden>
+                  <div id="des-attainment" hidden>
+                    <div><strong id="target-name"></strong><span id="target-count"></span><strong id="target-rate"></strong></div>
+                    <progress id="target-progress" aria-label="Доля успешных испытаний"></progress>
+                  </div>
+                  <p id="controller-errors" hidden></p>
+                  <div id="series-overview"><h3 id="trial-heading"></h3><dl class="metrics" id="trial-metrics"></dl></div>
+                </section>
+                <h3 id="first-trial-heading"></h3>
+                <dl class="metrics" id="metrics"></dl>
+                <section id="route-output" hidden><h3>Плановая техкарта</h3><dl class="metrics" id="route-metrics"></dl></section>
               </div>
-              <div class="field-row">
-                <label>Тип заготовки <input id="assignment-input-product" required></label>
-                <label>Срок от готовности, мс <input id="assignment-within" type="number" min="1" step="1" value="3000" required></label>
-              </div>
-              <div class="actions"><button id="make-assignment" type="submit">Скачать задание</button></div>
-              <p id="assignment-status" class="notice" role="status"></p>
-            </form>
-          </details>
-        </div>
+              <section data-report-panel="journal" hidden>
+                <div class="table-wrap" tabindex="0" role="region" aria-label="Журнал событий">
+                  <table>
+                    <thead><tr><th scope="col">Время, с</th><th scope="col">Событие</th><th scope="col">Задание</th><th scope="col">Узел</th><th scope="col">Операция</th><th scope="col">Изделие</th><th scope="col">Количество</th></tr></thead>
+                    <tbody id="events"></tbody>
+                  </table>
+                </div>
+                <div class="actions" aria-label="Страницы журнала">
+                  <button id="previous" type="button">Назад</button>
+                  <output id="page"></output>
+                  <button id="next" type="button">Дальше</button>
+                </div>
+              </section>
+              <section data-report-panel="equipment" hidden>
+                <h3>Время работы оборудования</h3>
+                <p>Общая шкала до максимального времени обработки или блокировки.</p>
+                <div class="table-wrap"><table id="equipment-report">
+                  <thead><tr><th>Оборудование</th><th>Обработка, с</th><th>Блокировка, с</th><th>Отказы</th><th>ТО, мс</th><th>Ремонт, мс</th></tr></thead>
+                  <tbody id="node-times"></tbody>
+                </table></div>
+                <section id="supply-report"><h3>Поставки заготовок</h3>
+                  <div class="table-wrap"><table><thead><tr><th>Источник</th><th>Поступило партий</th><th>Задержано поставок</th><th>В запасе, шт.</th></tr></thead><tbody id="supply-rows"></tbody></table></div>
+                </section>
+                <h3>Буферы и задания в работе</h3>
+                <pre id="details"></pre>
+              </section>
+              <section data-report-panel="summary" hidden>
+                <div class="actions">
+                  <button type="button" data-export="summary">Сводка JSON</button>
+                  <button type="button" data-export="events">Журнал CSV</button>
+                  <button type="button" data-export="passport">Паспорт JSON</button>
+                </div>
+                <pre id="des-summary"></pre>
+              </section>
+              <section data-report-panel="assignment" id="export-assignment" hidden>
+                <form id="assignment-form">
+                  <label>Деталь и принимающий станок <select id="planned-handoff" required></select></label>
+                  <div class="field-row">
+                    <label>ID порта отправления <input id="assignment-from-port" required></label>
+                    <label>ID порта приёма <input id="assignment-to-port" required></label>
+                  </div>
+                  <div class="field-row">
+                    <label>Тип заготовки <input id="assignment-input-product" required></label>
+                    <label>Срок от готовности, мс <input id="assignment-within" type="number" min="1" step="1" value="3000" required></label>
+                  </div>
+                  <div class="actions"><button id="make-assignment" type="submit">Скачать задание</button></div>
+                  <p id="assignment-status" class="notice" role="status"></p>
+                </form>
+              </section>
+            </div>
+          </div>
+        </section>
+      </div>
     </section>
 
-    <div id="experiment-dock" tabindex="-1" data-production-content="measurements" class="experiments" hidden>
-      <section id="binding-panel" aria-labelledby="binding-title">
-        <h2 id="binding-title">Перенос длительностей в план</h2>
-        <button id="launch-stand-experiment" type="button">Открыть эксперимент на стенде</button>
+    <div id="experiment-dock" tabindex="-1" data-production-content="measurements" hidden>
+      <nav class="measurement-tasks" aria-label="Задачи по замерам">
+        <h2>Замеры со стенда</h2>
+        <button type="button" data-review="binding-panel" aria-pressed="true">Длительности операций<small id="observations-state">Наблюдения не загружены</small></button>
+        <button type="button" data-review="planned-transfers" aria-pressed="false">Нормативы перемещений<small id="transfers-state">Вручную или по замерам стенда</small></button>
+        <button type="button" data-review="transfer-recalculation" aria-pressed="false">Пересчёт по передаче<small id="feedback-state">Нужен ответ стенда</small></button>
+      </nav>
+      <section id="binding-panel" data-review-panel aria-labelledby="binding-title">
+        <h2 id="binding-title">Длительности операций</h2>
+        <p class="review-description">Сопоставьте станки с операциями в плане. Для каждой операции выберите среднее или распределение замеров.</p>
+        <h3>Источник замеров</h3>
+        <div class="actions">
+          <button id="launch-stand-experiment" type="button">Открыть эксперимент на стенде</button>
+          <button id="open-observations" type="button">Открыть наблюдения…</button>
+          <input id="observations" type="file" accept=".factory" hidden>
+        </div>
         <form id="binding-form">
-          <details><summary>Открыть наблюдения из файла</summary><label>Замеры .factory <input id="observations" type="file" accept=".factory"></label></details>
           <div id="measurement-rows"></div>
           <div class="planning-fields" id="measurement-destination" hidden>
             <label>Куда перенести <select id="measurement-line"><option value="current">Текущая линия</option><option value="variant">Новый вариант линии</option></select></label>
@@ -474,39 +568,42 @@
           </div>
           <span id="measurement-count" role="status"></span>
           <div class="actions">
-            <button class="primary" id="apply" type="submit" disabled>Принять выбранные нормативы обработки</button>
+            <button class="primary" id="apply" type="submit" disabled>Принять выбранные нормативы</button>
             <button id="undo-binding" type="button" disabled>Отменить перенос</button>
             <button id="review-project" type="button" hidden>Открыть технологическую систему</button>
             <button id="review-orders" type="button" hidden>Проверить заказ</button>
           </div>
           <p id="binding-status" class="notice" role="status"></p>
         </form>
-        <details id="planned-transfers">
-          <summary>Нормативы перемещений</summary>
-          <form id="travel-form">
-            <div class="planning-fields">
-              <label>Передача в плане <select id="travel-target"></select></label>
-              <label>Замер на стенде <select id="travel-source"></select></label>
-            </div>
-            <p id="travel-compare"></p>
-            <label>Новый норматив от готовности до приёма, мс <input id="travel-norm" type="number" required min="0" step="1"></label>
-            <div class="actions"><button type="button" id="travel-use" disabled>Подставить измеренное среднее</button><button id="travel-save" type="submit">Принять норматив перемещения</button></div>
-            <p id="travel-status" role="status"></p>
-          </form>
-        </details>
-        <details id="transfer-recalculation">
-          <summary>Пересчёт по фактической передаче</summary>
-          <form id="recalculation-form">
-            <label>Ответ имитационного стенда <input id="transfer-feedback-file" type="file" accept=".factory" required></label>
-            <label>Номер репликации <input id="feedback-replication" type="number" min="1" step="1" value="1" required></label>
-            <div class="actions">
-              <button id="apply-transfer" type="submit">Пересчитать открытый сценарий</button>
-              <button id="save-revision" type="button" hidden>Новый сценарий</button>
-              <button id="save-comparison" type="button" hidden>Сравнение JSON</button>
-            </div>
-            <p id="comparison-status" class="notice" role="status"></p>
-          </form>
-        </details>
+      </section>
+      <section id="planned-transfers" data-review-panel hidden>
+        <h2>Нормативы перемещений</h2>
+        <p class="review-description">Задайте время от готовности до приёма для выбранной передачи и изделия.</p>
+        <form id="travel-form">
+          <div class="planning-fields">
+            <label>Передача в плане <select id="travel-target"></select></label>
+            <label>Замер на стенде <select id="travel-source"></select></label>
+          </div>
+          <p id="travel-compare"></p>
+          <label>Новый норматив от готовности до приёма <span class="planning-duration"><input id="travel-norm" type="number" required min="0" step="any"><select id="travel-unit" aria-label="Единица норматива"></select></span></label>
+          <div class="actions"><button type="button" id="travel-use" disabled>Подставить измеренное среднее</button><button class="primary" id="travel-save" type="submit">Принять норматив перемещения</button></div>
+          <p id="travel-status" role="status"></p>
+        </form>
+      </section>
+      <section id="transfer-recalculation" data-review-panel hidden>
+        <h2>Пересчёт по передаче</h2>
+        <p class="review-description">Выберите ответ стенда на задание DES и номер репликации. После пересчёта можно сохранить новый сценарий и сравнение с исходным.</p>
+        <form id="recalculation-form">
+          <label id="feedback-latest-field" hidden><input type="checkbox" id="feedback-latest"> Использовать ответ последнего эксперимента</label>
+          <label>Ответ имитационного стенда <input id="transfer-feedback-file" type="file" accept=".factory" required></label>
+          <label>Номер репликации <input id="feedback-replication" type="number" min="1" step="1" value="1" required></label>
+          <div class="actions">
+            <button class="primary" id="apply-transfer" type="submit" disabled>Пересчитать открытый сценарий</button>
+            <button id="save-revision" type="button" hidden>Новый сценарий</button>
+            <button id="save-comparison" type="button" hidden>Сравнение JSON</button>
+          </div>
+          <p id="comparison-status" class="notice" role="status"></p>
+        </form>
       </section>
     </div>
   </main>
@@ -601,5 +698,42 @@
       <button type="button" id="update-apply" class="primary">Обновить страницу</button>
     </div>
   </dialog>
+<dialog id="planning-inputs" aria-labelledby="inputs-title">
+  <h2 id="inputs-title">Параметры и распределения</h2>
+  <label>Параметр модели<select id="random-target"></select></label>
+  <div class="input-line">
+    <label>Единица<select id="random-unit"></select></label>
+    <small id="random-scope"></small>
+  </div>
+  <div id="random-kind" role="group" aria-label="Распределение"></div>
+  <div class="input-line" id="random-params">
+    <label><span id="random-label-a"></span><input id="random-a" type="number" step="any"></label>
+    <label><span id="random-label-b"></span><input id="random-b" type="number" step="any"></label>
+  </div>
+  <small id="normal-note" hidden>Выборки за границами допустимого диапазона отбрасываются.</small>
+  <section id="series-options" hidden>
+    <div class="input-line">
+      <label>CSV, TSV или TXT · до 4 МБ<input id="series-file" type="file" accept=".csv,.tsv,.txt"></label>
+      <label>Разделитель<select id="series-delimiter">
+        <option value="">Авто</option><option value=",">Запятая</option>
+        <option value=";">Точка с запятой</option><option value="&#9;">Табуляция</option>
+      </select></label>
+      <label>Столбец<input id="series-column" required type="number" min="1" max="100000" value="1"></label>
+      <label class="header-check"><input type="checkbox" id="series-header">Есть заголовок</label>
+    </div>
+    <small id="series-saved" hidden>Показан сохранённый ряд. Для замены вставьте или откройте новые данные.</small>
+    <textarea rows="3" id="series-data" aria-label="Ряд данных" placeholder="Вставьте измерения по одному в строке. Повторы задают частоту."></textarea>
+    <div class="input-line">
+      <label>Группировка<select id="series-grouping">
+        <option value="auto">Рекомендуемая</option><option value="exact">Без группировки</option><option value="custom">Задать число групп</option>
+      </select></label>
+      <label hidden>Групп<input id="series-groups" type="number" min="1" max="100000" value="10" required></label>
+    </div>
+  </section>
+  <div id="random-plot"></div>
+  <div id="random-error" role="alert"></div>
+  <div class="input-line input-footer"><button type="button" id="random-cancel">Отмена</button>
+  <button type="button" id="random-apply" class="primary">Применить к модели</button></div>
+</dialog>
 </body>
 </html>

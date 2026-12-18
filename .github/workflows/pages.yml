@@ -14,10 +14,15 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
+    if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch || startsWith(github.ref, 'refs/heads/codex/release-')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check route editing, layout and planning inputs
+        run: node --test web/test/*.test.mjs
       - name: Install WebAssembly target
         run: rustup update stable && rustup target add --toolchain stable wasm32-unknown-unknown
       - name: Select wasm-bindgen version

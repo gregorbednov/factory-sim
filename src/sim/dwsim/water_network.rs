@@ -601,6 +601,7 @@ fn actuator(simulation: &Simulation, part: &str, role: &str) -> f64 {
             Value::Float(value) => f64::from(value),
             Value::Bool(value) => f64::from(u8::from(value)),
             Value::Int(value) => f64::from(value),
+            Value::Extended(_) => unreachable!("physical water port"),
         })
 }
 

@@ -10,6 +10,33 @@ fn arm() -> Result<Arc<Arm>> {
 }
 
 #[test]
+fn manipulator_access_warning_tracks_collaboration_flag() -> Result<()> {
+    let mut project = Project::empty("Access");
+    project.parts.push(serde_json::from_value(serde_json::json!({
+        "id":"op", "name":"Operator", "position":[4., 0., 0.], "kind":"staff",
+        "staff":{"role":"operator", "area":"shop"}
+    }))?);
+    let mut sim = Simulation::new(project)?;
+    let mut robot = StandRobot {
+        collaborative: false,
+        arm: arm()?,
+        base: [0.; 3],
+        table: None,
+        yaw: 0.,
+        points: vec![],
+    };
+    sim.set_robot("arm".into(), Some(robot.clone()))?;
+    assert_eq!(sim.snapshot().robot_access, ["arm"]);
+    robot.collaborative = true;
+    sim.set_robot("arm".into(), Some(robot))?;
+    assert!(sim.snapshot().robot_access.is_empty());
+    let json = serde_json::to_string(&sim.project)?;
+    let restored: Project = serde_json::from_str(&json)?;
+    assert!(restored.robots["arm"].collaborative);
+    Ok(())
+}
+
+#[test]
 fn robot_on_rotated_table_follows_edits_and_keeps_program_after_reload() -> Result<()> {
     let mut project = Project::empty("Mount");
     let package = crate::project::equipment_package::builtins()
@@ -41,7 +68,17 @@ fn robot_on_rotated_table_follows_edits_and_keeps_program_after_reload() -> Resu
         *size = [0.8, 1.2, 0.4];
     }
     project.replace_part(0, part)?;
-    assert!(Vec3::from(project.robots[&id].base).distance(Vec3::new(3.4, 1.5, 2.1)) < 1e-5);
+    let mounted = &project.robots[&id];
+    assert!(mounted.base[0] < 3.4 && (mounted.base[1] - 1.5).abs() < 1e-5);
+    assert!(TableTop::of(&project.parts[0]).unwrap().contains_mount(mounted));
+    let mut too_small = project.parts[0].clone();
+    if let PartKind::Equipment { size, .. } = &mut too_small.kind {
+        *size = [0.01, 1.2, 0.01];
+    }
+    let before = serde_json::to_value(&project)?;
+    assert!(project.replace_part(0, too_small).is_err());
+    assert_eq!(serde_json::to_value(&project)?, before);
+    assert!(TableTop::of(&project.parts[0]).unwrap().contains_mount(&project.robots[&id]));
     let tmp = tempfile::tempdir()?;
     let file = tmp.path().join("table.factory");
     project.save(&file)?;
@@ -65,6 +102,38 @@ fn robot_on_rotated_table_follows_edits_and_keeps_program_after_reload() -> Resu
     assert!(loaded.robots[&id].table.is_none());
     assert_eq!(loaded.robots[&id].base[1], 0.);
     loaded.validate()?;
+    Ok(())
+}
+
+#[test]
+fn legacy_overhang_survives_table_move_and_roundtrip() -> Result<()> {
+    let mut project = Project::empty("Legacy mount");
+    crate::project::equipment_package::builtins().iter()
+        .find(|p| p.id == "factory-reinforced-table").unwrap()
+        .place(&mut project, "table".into(), [0., 0., 0.], 0.)?;
+    let PartKind::Equipment { size, .. } = project.parts[0].kind else { unreachable!() };
+    let robot = StandRobot { arm: arm()?, base: [size[0]/2., size[1], 0.],
+        yaw: 0., collaborative: false, table: Some("table".into()), points: vec![] };
+    assert!(robot.validate(&project).is_ok());
+    assert!(robot.validate_mount(&project).is_err());
+    project.robots.insert("robot-1".into(), robot.clone());
+    project.move_part(0, [1., 0.2, 2.], 90.);
+    let moved = &project.robots["robot-1"];
+    assert!((moved.base[0]-1.).abs() < 1e-5);
+    assert!((moved.base[2]-(2.-size[0]/2.)).abs() < 1e-5);
+    assert!((moved.base[1]-(0.2+size[1])).abs() < 1e-5);
+    assert_eq!(moved.yaw, 90.);
+    assert!(moved.validate_mount(&project).is_err());
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("legacy.factory");
+    project.save(&file)?;
+    let loaded = Project::load(&file)?;
+    assert_eq!(loaded.robots["robot-1"].base, moved.base);
+    assert_eq!(loaded.robots["robot-1"].table, moved.table);
+    let mut sim = Simulation::new(loaded)?;
+    let mut changed = moved.clone();
+    changed.base[2] += 0.001;
+    assert!(sim.set_robot("robot-1".into(), Some(changed)).is_err());
     Ok(())
 }
 
@@ -116,6 +185,7 @@ fn teaching_on_pause_preserves_stand_and_resumes_the_edited_program() -> Result<
     let mut second = first.clone();
     second[0] -= 0.6;
     let mut robot = StandRobot {
+        collaborative: false,
         arm,
         base: [4., 0., 3.],
         table: None,

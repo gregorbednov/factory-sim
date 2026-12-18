@@ -142,9 +142,77 @@ fn zero_duration_scrap_and_bad_formula_are_well_defined() -> Result<()> {
 }
 
 #[test]
+fn setup_samples_are_separate_from_processing_and_replay_by_seed() -> Result<()> {
+    let mut plan = routed_cut(false)?;
+    plan.technology.as_mut().unwrap().nodes[1].equipment = Some("machine".into());
+    let observations = ObservationFile::parse(&serde_json::json!({
+        "version": VERSION, "scene":"shop", "engine_version":"test", "scene_sha256":"a".repeat(64),
+        "ticks_per_second": 100, "horizon_ticks": 100,
+        "replications": [
+            {"seed":"1", "samples":[
+                {"setup":true,"node":"machine","instance":"machine","product":"part","start_tick":2,"end_tick":5},
+                {"node":"machine","instance":"item","product":"part","start_tick":5,"end_tick":10,"scrap":false}
+            ]},
+            {"seed":"2", "samples":[
+                {"setup":true,"node":"machine","instance":"machine","product":"part","start_tick":0,"end_tick":9}
+            ]},
+            {"seed":"3", "samples":[
+                {"setup":true,"node":"machine","instance":"machine","product":"part","start_tick":0}
+            ]}
+        ]
+    }).to_string())?;
+    let review = measurement_review::review(&plan, &observations);
+    assert_eq!(review.machines.len(), 2);
+    let setup = review.machines.iter().find(|m| m.setup).unwrap();
+    assert_eq!((setup.completed, setup.unfinished, setup.mean_ms), (2, 1, Some(60.)));
+    let choices: Vec<_> = review.machines.iter().map(|m| {
+        let target = &review.targets[m.suggested.unwrap()];
+        measurement_review::Choice {
+            physical: m.physical.clone(),
+            node: target.node.clone(),
+            operation: target.operation.clone(),
+            mode: SampleMode::Sample,
+        }
+    }).collect();
+    let mut updated = measurement_review::apply(&plan, &observations, &choices, None)?;
+    let mut delays = std::collections::BTreeSet::new();
+    for seed in 1..=20 {
+        updated.seed = seed;
+        let summary = run(&updated)?.summary;
+        let delay = summary.nodes["node-2"].setup_ms;
+        assert_eq!(summary.end_ms, 50 + delay);
+        assert_eq!(run(&updated)?.summary.end_ms, summary.end_ms);
+        delays.insert(delay);
+    }
+    assert_eq!(delays, [30, 90].into_iter().collect());
+    // Recorded setups own this field until the user switches to a manual value.
+    let setup_key = |plan: &Scenario| planning::catalog(plan).inputs.into_iter()
+        .find(|i| i.target.field == planning::Field::Setup && i.target.node == "node-2")
+        .map(|i| i.target);
+    assert!(setup_key(&updated).is_none());
+    let mut manual = updated.clone();
+    manual.technology.as_mut().unwrap().nodes[1].work.as_mut().unwrap().setup_samples_ms.clear();
+    let target = setup_key(&manual).unwrap();
+    planning::apply(&mut manual, target, planning::Law::Uniform { low: 55., high: 65. }, None)?;
+    for seed in 1..=10 {
+        manual.seed = seed;
+        assert!((55..=65).contains(&run(&manual)?.summary.nodes["node-2"].setup_ms));
+    }
+    let measured = measurement_review::apply(&manual, &observations, &choices, None)?;
+    assert!(setup_key(&measured).is_none());
+    assert!(measured.technology.as_ref().unwrap().random_inputs.iter()
+        .all(|r| r.target.field != planning::Field::Setup));
+    let work = updated.technology.as_mut().unwrap().nodes[1].work.as_mut().unwrap();
+    work.setup_samples_ms.push(0);
+    assert!(updated.validate().is_err());
+    Ok(())
+}
+
+#[test]
 fn imports_only_completed_observations_and_repeats_sampled_run() -> Result<()> {
     let scenario = example();
     let sample = |end_tick| Sample {
+        setup: false,
         node: "machine".into(),
         instance: "instance".into(),
         product: "part".into(),
@@ -262,6 +330,7 @@ fn handoff_delay_and_receiver_availability_run_concurrently() -> Result<()> {
     let mut scenario = example();
     scenario.stages[0].buffer_capacity = 0;
     scenario.handoff_delays.push(HandoffDelay {
+        duration_unit: String::new(),
         product: "part".into(),
         from_node: "m1".into(),
         to_node: "m2".into(),
@@ -287,6 +356,7 @@ fn selecting_another_node_cancels_the_old_handoff_wake() -> Result<()> {
     alternative.id = "alternative".into();
     scenario.stages[1].nodes.push(alternative);
     scenario.handoff_delays.push(HandoffDelay {
+        duration_unit: String::new(),
         product: "part".into(),
         from_node: "m1".into(),
         to_node: "m2".into(),
@@ -878,6 +948,7 @@ fn technology_runs_one_to_many_through_storage_and_assembly_without_cells() -> R
     maintained.technology.as_mut().unwrap().nodes[1]
         .maintenance
         .push(technology::Maintenance {
+            duration_unit: String::new(),
             start_ms: 0,
             end_ms: 200,
         });
@@ -1061,6 +1132,275 @@ fn routed_cut(assembly: bool) -> Result<Scenario> {
 }
 
 #[test]
+fn route_cards_roundtrip_without_affecting_execution() -> Result<()> {
+    use super::technology::{
+        Change, MaterialRecord,
+        network::{Edit as Net, RouteViewEdit as View},
+    };
+    fn edit(model: &mut Scenario, command: View) -> Result<()> {
+        model.technology.as_mut().unwrap().apply(Change::Network {
+            edit: Net::RouteView { edit: command },
+        })
+    }
+    let mut model = routed_cut(true)?;
+    let base = run(&model)?;
+    let summary = serde_json::to_value(&base.summary)?;
+    let events = serde_json::to_value(&base.events)?;
+    let graph = model.technology.as_mut().unwrap();
+    for (node, name, product) in [(0, "Blank", "blank"), (5, "Finished", "part")] {
+        graph.nodes[node].materials.push(MaterialRecord {
+            id: "material-1".into(),
+            name: name.into(),
+            product: Some(product.into()),
+        });
+    }
+    // An unwired fourth record must not turn an otherwise executable DES into an incomplete one.
+    graph.nodes[0].materials.push(MaterialRecord {
+        id: "unused".into(),
+        name: "Unused".into(),
+        product: Some("spare".into()),
+    });
+    let before = serde_json::to_value(&graph.system.as_ref().unwrap().routes)?;
+    edit(&mut model, View::Sync)?;
+    let system = model.technology.as_ref().unwrap().system.as_ref().unwrap();
+    let view = system.route_view.as_ref().unwrap();
+    assert_eq!(view.drafts.len(), 1);
+    let link = &system.routes[0].links[0];
+    let from = view.link_card(link, true).unwrap().id.clone();
+    let to = view.link_card(link, false).unwrap().id.clone();
+    edit(&mut model, View::Clone { card: from.clone() })?;
+    let system = model.technology.as_ref().unwrap().system.as_ref().unwrap();
+    let view = system.route_view.as_ref().unwrap();
+    let clone = view
+        .cards
+        .iter()
+        .find(|c| c.id != from && c.step == "feed")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(
+        view.link_card(&system.routes[0].links[0], true).unwrap().id,
+        from
+    );
+    edit(
+        &mut model,
+        View::Move {
+            card: clone.clone(),
+            position: [600.0, 800.0],
+        },
+    )?;
+    edit(&mut model, View::Remove { card: from })?;
+    let system = model.technology.as_ref().unwrap().system.as_ref().unwrap();
+    assert_eq!(
+        system
+            .route_view
+            .as_ref()
+            .unwrap()
+            .link_card(&system.routes[0].links[0], true)
+            .unwrap()
+            .id,
+        clone
+    );
+    edit(&mut model, View::Remove { card: clone })?;
+    edit(&mut model, View::Remove { card: to })?;
+    let bytes = crate::factory::encode(
+        crate::factory::Kind::Project,
+        serde_json::json!({
+            "version": 1, "name": "Test", "parts": [], "production_model": model,
+        }),
+    )?;
+    let mut model: Scenario = serde_json::from_value(crate::factory::Reader::new(&bytes)?.plan()?)?;
+    let system = model.technology.as_ref().unwrap().system.as_ref().unwrap();
+    let view = system.route_view.as_ref().unwrap();
+    assert!(view.link_card(&system.routes[0].links[0], true).is_none());
+    assert!(view.link_card(&system.routes[0].links[0], false).is_none());
+    edit(
+        &mut model,
+        View::Restore {
+            step: "feed".into(),
+        },
+    )?;
+    edit(&mut model, View::Restore { step: "cut".into() })?;
+    let system = model.technology.as_ref().unwrap().system.as_ref().unwrap();
+    let view = system.route_view.as_ref().unwrap();
+    assert!(view.link_card(&system.routes[0].links[0], true).is_some());
+    assert!(view.link_card(&system.routes[0].links[0], false).is_some());
+    assert_eq!(serde_json::to_value(&system.routes)?, before);
+    let after = run(&model)?;
+    assert_eq!(serde_json::to_value(&after.summary)?, summary);
+    assert_eq!(serde_json::to_value(&after.events)?, events);
+    Ok(())
+}
+
+#[test]
+fn removing_the_only_arrow_demotes_its_new_steps_and_restores_des() -> Result<()> {
+    use super::technology::{
+        Change, MaterialRecord, Recipe,
+        network::{Assignment, Edit as Net, MaterialLink, Operation, PortRef, RouteViewEdit as View, Target},
+    };
+    let mut model = routed_cut(true)?;
+    let base = run(&model)?;
+    let evidence = (serde_json::to_value(&base.summary)?, serde_json::to_value(&base.events)?);
+    let graph = model.technology.as_mut().unwrap();
+    let record = |id: &str, product: &str| MaterialRecord {
+        id: id.into(), name: id.into(), product: Some(product.into()),
+    };
+    graph.nodes[0].materials = vec![record("blank", "blank"), record("extra", "extra")];
+    graph.nodes[5].materials = vec![record("part", "part")];
+    let apply = |graph: &mut technology::Technology, edit| graph.apply(Change::Network { edit });
+    apply(graph, Net::SaveOperation { operation: Operation { recipe: Recipe::new("extra-op".into(), "Extra".into()), assembly: false } })?;
+    apply(graph, Net::Assign { assignment: Assignment { operation: "extra-op".into(), equipment: "node-2".into() }, enabled: true })?;
+    apply(graph, Net::RouteView { edit: View::Sync })?;
+    let system = graph.system.as_ref().unwrap();
+    let view = system.route_view.as_ref().unwrap();
+    let card = |is_source| view.cards.iter().find(|c| view.drafts.get(&c.step)
+        .is_some_and(|s| matches!(s.target, Target::Source(_)) == is_source)).unwrap().clone();
+    let (from, to) = (card(true), card(false));
+    let saved_route = serde_json::to_value(&system.routes)?;
+    let link = MaterialLink { id: "detachable".into(),
+        from: PortRef { step: from.step.clone(), pair: 0 },
+        to: PortRef { step: to.step.clone(), pair: 0 }, product: "extra".into(), quantity: 1 };
+    apply(graph, Net::RouteView { edit: View::Connect { link, from_card: from.id.clone(), to_card: to.id.clone() } })?;
+    let bytes = serde_json::to_string(&model)?;
+    let mut model: Scenario = serde_json::from_str(&bytes)?;
+    let graph = model.technology.as_mut().unwrap();
+    let mut route = graph.system.as_ref().unwrap().presentation_route().unwrap();
+    assert!(route.steps.iter().any(|s| s.id == to.step));
+    route.links.retain(|l| l.id != "detachable");
+    apply(graph, Net::SaveRoute { route })?;
+    let system = graph.system.as_ref().unwrap();
+    let view = system.route_view.as_ref().unwrap();
+    for card in [from, to] {
+        assert!(view.drafts.contains_key(&card.step));
+        assert!(view.cards.iter().any(|c| c.id == card.id && c.position == card.position));
+    }
+    assert_eq!(serde_json::to_value(&system.routes)?, saved_route);
+    let after = run(&model)?;
+    assert_eq!((serde_json::to_value(&after.summary)?, serde_json::to_value(&after.events)?), evidence);
+    Ok(())
+}
+
+#[test]
+fn route_delete_removes_record_and_arrows_but_not_equipment_or_library() -> Result<()> {
+    use super::technology::{
+        Change, MaterialRecord,
+        network::{Edit as Net, RouteViewEdit as View},
+    };
+    let mut model = routed_cut(true)?;
+    let graph = model.technology.as_mut().unwrap();
+    graph.nodes[0].materials.push(MaterialRecord {
+        id: "blank-record".into(),
+        name: String::new(),
+        product: Some("blank".into()),
+    });
+    graph.nodes[5].materials.push(MaterialRecord {
+        id: "part-record".into(),
+        name: String::new(),
+        product: Some("part".into()),
+    });
+    model.material_types.insert("blank".into(), "Blank".into());
+    model.material_types.insert("part".into(), "Part".into());
+    let mut editor = Editor::parse(&serde_json::to_string(&model)?)?;
+    let apply = |editor: &mut Editor, edit| {
+        editor.apply(Edit::Technology {
+            edit: Change::Network {
+                edit: Net::RouteView { edit },
+            },
+        })
+    };
+    apply(&mut editor, View::Sync)?;
+    let impact = editor.route_delete_impact("feed")?;
+    assert_eq!(impact["impact"]["links"], serde_json::json!(["raw"]));
+    apply(
+        &mut editor,
+        View::Delete {
+            step: "feed".into(),
+        },
+    )?;
+    assert_eq!(editor.scenario.material_types["blank"], "Blank");
+    let graph = editor.scenario.technology.as_ref().unwrap();
+    assert_eq!(graph.nodes[0].id, "node-1");
+    assert!(graph.nodes[0].materials.is_empty());
+    assert_eq!(graph.nodes[5].materials.len(), 1);
+    assert_eq!(graph.links.len(), 6);
+    let system = graph.system.as_ref().unwrap();
+    assert!(system.routes[0].steps.iter().all(|step| step.id != "feed"));
+    assert!(system.routes[0].links.iter().all(|link| link.id != "raw"));
+    Ok(())
+}
+
+#[test]
+fn route_delete_previews_all_visits_and_assignments_and_protects_the_output_plan() -> Result<()> {
+    use super::technology::{
+        Change, Kind, MaterialRecord,
+        network::{Assignment, Edit as Net, RouteViewEdit as View},
+    };
+    let mut model = routed_cut(true)?;
+    model.target_good = Some(1);
+    model.output_plan = Some(OutputPlan {
+        execution: None,
+        reserve: None,
+        route: "map".into(),
+        mode: OutputMode::Fixed,
+    });
+    let graph = model.technology.as_mut().unwrap();
+    for (index, product) in [(0, "blank"), (5, "part")] {
+        graph.nodes[index].materials.push(MaterialRecord {
+            id: "material".into(),
+            name: product.into(),
+            product: Some(product.into()),
+        });
+    }
+    graph.apply(Change::Add {
+        node_kind: Kind::Machine,
+        name: "Second center".into(),
+        equipment: None,
+        position: [200.0, 300.0],
+    })?;
+    let system = graph.system.as_mut().unwrap();
+    system.assignments.push(Assignment {
+        operation: "cut".into(),
+        equipment: "node-7".into(),
+    });
+    let mut repeated = system.routes[0].steps[1].clone();
+    repeated.id = "cut-again".into();
+    system.routes[0].steps.push(repeated);
+    let mut editor = Editor::parse(&serde_json::to_string(&model)?)?;
+    let apply = |editor: &mut Editor, command| {
+        editor.apply(Edit::Technology {
+            edit: Change::Network {
+                edit: Net::RouteView { edit: command },
+            },
+        })
+    };
+    apply(&mut editor, View::Sync)?;
+    let impact = editor.route_delete_impact("cut")?;
+    assert_eq!(
+        impact["impact"]["steps"],
+        serde_json::json!(["cut", "cut-again"])
+    );
+    assert_eq!(impact["impact"]["assignments"].as_array().unwrap().len(), 2);
+    assert!(!impact["blockers"].as_array().unwrap().is_empty());
+    let unchanged = editor.json()?;
+    assert!(apply(&mut editor, View::Delete { step: "cut".into() }).is_err());
+    assert_eq!(editor.json()?, unchanged);
+    editor.scenario.output_plan = None;
+    apply(&mut editor, View::Delete { step: "cut".into() })?;
+    let graph = editor.scenario.technology.as_ref().unwrap();
+    let system = graph.system.as_ref().unwrap();
+    assert!(system.operation("cut").is_some());
+    assert!(system.assignments.iter().all(|a| a.operation != "cut"));
+    assert!(
+        system.routes[0]
+            .steps
+            .iter()
+            .all(|s| !s.id.starts_with("cut"))
+    );
+    assert_eq!(graph.nodes.len(), 7);
+    Ok(())
+}
+
+#[test]
 fn accepted_transfer_norm_delays_delivery_on_a_routed_line() -> Result<()> {
     let mut model = routed_cut(false)?;
     let base = run(&model)?.summary.end_ms;
@@ -1069,7 +1409,7 @@ fn accepted_transfer_norm_delays_delivery_on_a_routed_line() -> Result<()> {
         .iter()
         .find(|t| t.from == "node-1" && t.to == "node-2")
         .unwrap();
-    measurement_review::set_travel_norm(&mut model, &input.from, &input.to, &input.product, 350,None)?;
+    measurement_review::set_travel_norm(&mut model, &input.from, &input.to, &input.product, 350,None, "s".into())?;
     let result = run(&model)?;
     assert_eq!(result.summary.end_ms, base + 350);
     assert_eq!(
@@ -1095,12 +1435,12 @@ fn shift_changeover_and_maintenance_determine_the_promised_date() -> Result<()> 
     let g=s.technology.as_mut().unwrap();
     let mut p=Workplace::default();
     p.clock.start=Some("2026-12-04T15:30:00".parse()?);
-    p.clock.calendars.insert("Рабочие дни".into(),Calendar{weekly:vec![Shift{days:vec![1,2,3,4,5],start_minute:480,end_minute:960}],overrides:Default::default()});
-    p.clock.calendars.insert("ТО".into(), Calendar{weekly:vec![Shift{days:vec![1],start_minute:480,end_minute:525}],overrides:Default::default()});
+    p.clock.calendars.insert("Рабочие дни".into(),Calendar{weekly:vec![Shift {breaks: vec![],days:vec![1,2,3,4,5],start_minute:480,end_minute:960}],overrides:Default::default()});
+    p.clock.calendars.insert("ТО".into(), Calendar{weekly:vec![Shift {breaks: vec![],days:vec![1],start_minute:480,end_minute:525}],overrides:Default::default()});
     p.crews.iter_mut().find(|c|c.role==Role::Operator).unwrap().calendar="Рабочие дни".into();
     g.workplace=Some(p);
     let monday=(64*60+30)*M;
-    g.nodes[1].maintenance=vec![technology::Maintenance{start_ms:monday+30*M,end_ms:monday+60*M}];
+    g.nodes[1].maintenance=vec![technology::Maintenance{duration_unit: String::new(),start_ms:monday+30*M,end_ms:monday+60*M}];
     g.nodes[1].work=Some(MachineWork{setup:SetupMode::Manual,setup_ms:90*M,maintenance_calendar:"ТО".into(),..Default::default()});
     let manual=run(&s)?;
     assert_eq!(manual.summary.nodes["node-2"].setup_ms,90*M);
@@ -1120,7 +1460,7 @@ fn shift_changeover_and_maintenance_determine_the_promised_date() -> Result<()> 
 #[test]
 fn admission_keeps_prior_orders_and_compares_alternate_lines() -> Result<()> {
     let model=routed_cut(false)?;
-    let proposal=admission::Request{order:portfolio::Order{route:"map".into(),sink:"node-5".into(),product:"left".into(),quantity:1,deadline_ms:1200},at_ms:0,reliability_pct:80.,trials:50,budget:32,capacity_limit:1};
+    let proposal=admission::Request{order:portfolio::Order{route:"map".into(),sink:"node-5".into(),product:"left".into(),quantity:1,deadline_work:None,deadline_ms:1200},at_ms:0,reliability_pct:80.,trials:50,budget:32,capacity_limit:1};
     let check=admission::check(&model,&proposal,||Ok(()))?;
     assert!(check[0].confirmed,"{}",check[0].evidence);
     assert!(model.portfolio.is_none());
@@ -1385,18 +1725,22 @@ fn routed_maintenance_pauses_work_and_clips_at_the_horizon() -> Result<()> {
     let graph = scenario.technology.as_mut().unwrap();
     graph.nodes[1].maintenance = vec![
         Maintenance {
+            duration_unit: String::new(),
             start_ms: 300,
             end_ms: 500,
         },
         Maintenance {
+            duration_unit: String::new(),
             start_ms: 0,
             end_ms: 20,
         },
         Maintenance {
+            duration_unit: String::new(),
             start_ms: 200,
             end_ms: 350,
         },
         Maintenance {
+            duration_unit: String::new(),
             start_ms: 6000,
             end_ms: 9000,
         },
@@ -1442,6 +1786,7 @@ fn monte_carlo_uses_independent_reproducible_trials_and_the_good_output_target()
         repair_ms: 170,
     });
     graph.nodes[1].maintenance = vec![technology::Maintenance {
+        duration_unit: String::new(),
         start_ms: 200,
         end_ms: 1800,
     }];
@@ -1528,6 +1873,7 @@ fn invalid_reliability_windows_and_trial_counts_are_rejected() -> Result<()> {
     assert!(graph.validate().is_err());
     graph.nodes[0].reliability = None;
     graph.nodes[1].maintenance = vec![technology::Maintenance {
+        duration_unit: String::new(),
         start_ms: 100,
         end_ms: 99,
     }];
@@ -1982,6 +2328,7 @@ fn portfolio_assembly_shared_resource_credit_deadlines_and_joint_replay() -> Res
         sink: "node-6".into(),
         product: "part".into(),
         quantity: 1,
+        deadline_work: None,
         deadline_ms,
     };
     let cfg = optimization::Config {
@@ -2041,6 +2388,7 @@ fn portfolio_keeps_an_accepted_job_and_reroutes_waiting_work_on_failure() -> Res
             product: "machined-base".into(),
             sink: "node-3".into(),
             quantity: 2,
+            deadline_work: None,
             deadline_ms: 1000,
         }],
         kits: BTreeMap::from([("map".into(), 3)]),
@@ -2084,6 +2432,7 @@ fn portfolio_two_individually_feasible_orders_exceed_shared_capacity() -> Result
             sink: "node-5".into(),
             product: "left".into(),
             quantity: 1,
+            deadline_work: None,
             deadline_ms: 1000,
         })
         .collect();
@@ -2175,6 +2524,7 @@ fn dispatch_uses_machine_specific_time_quality_and_known_maintenance() -> Result
     let node = &mut s.technology.as_mut().unwrap().nodes[6];
     node.operation_settings.get_mut("cut").unwrap().scrap = None;
     node.maintenance.push(technology::Maintenance {
+        duration_unit: String::new(),
         start_ms: 50,
         end_ms: 2000,
     });
@@ -2552,3 +2902,107 @@ fn reserve_search_stops_when_extra_parallel_jobs_can_only_finish_after_the_deadl
     );
     Ok(())
 }
+
+#[test]
+fn stand_start_binds_only_selected_ids_even_with_identical_names() -> Result<()> {
+    use technology::Kind;
+
+    let mut project = crate::project::Project::from_factory(include_bytes!(
+        "../../examples/production-cell.factory"
+    ))?;
+    assert_eq!(project.parts.len(), 17);
+    for part in &mut project.parts {
+        if matches!(part.id.as_str(), "good_exit" | "reject_exit") {
+            part.name = "Выход".into();
+        }
+    }
+    let original = serde_json::to_value(&project)?;
+    let mut editor = Editor::parse(&Editor::empty_technology("Test"))?;
+    editor.apply_with_project(
+        Edit::AddFromStand {
+            equipment: vec!["reject_exit".into(), "source".into(), "cnc".into()],
+        },
+        Some(&project),
+    )?;
+    let graph = editor.scenario.technology.as_ref().unwrap();
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .map(|n| (n.stand_id(), n.kind))
+            .collect::<Vec<_>>(),
+        [
+            (Some("source"), Kind::Source),
+            (Some("cnc"), Kind::Machine),
+            (Some("reject_exit"), Kind::Sink),
+        ]
+    );
+    assert_eq!(graph.nodes[2].name, "Выход");
+    assert!(graph.links.is_empty());
+    assert!(
+        graph
+            .nodes
+            .iter()
+            .all(|n| n.recipes.is_empty() && n.materials.is_empty())
+    );
+    let system = graph.system.as_ref().unwrap();
+    assert!(
+        system.routes.is_empty() && system.assignments.is_empty() && system.operations.is_empty()
+    );
+    assert_eq!(serde_json::to_value(&project)?, original);
+    let after = editor.json()?;
+    assert!(
+        editor
+            .apply_with_project(Edit::AddAllFromStand, Some(&project))
+            .is_err()
+    );
+    assert_eq!(editor.json()?, after);
+    Ok(())
+}
+
+#[test]
+fn stand_start_rejects_invalid_batches_without_leaving_nodes_or_consuming_ids() -> Result<()> {
+    let mut project = crate::project::Project::from_factory(include_bytes!(
+        "../../examples/production-cell.factory"
+    ))?;
+    let mut editor = Editor::parse(&Editor::empty_technology("Test"))?;
+    let initial = editor.json()?;
+    let ineligible = project.parts[1].id.as_str();
+    for ids in [
+        vec![],
+        vec!["cnc", "cnc"],
+        vec!["source", "missing"],
+        vec!["cnc", ineligible],
+    ] {
+        let action = Edit::AddFromStand {
+            equipment: ids.into_iter().map(str::to_owned).collect(),
+        };
+        assert!(editor.apply_with_project(action, Some(&project)).is_err());
+        assert_eq!(editor.json()?, initial);
+    }
+    assert!(editor.apply(Edit::AddAllFromStand).is_err());
+    project
+        .parts
+        .iter_mut()
+        .find(|p| p.id == "reject_exit")
+        .unwrap()
+        .name
+        .clear();
+    assert!(
+        editor
+            .apply_with_project(Edit::AddAllFromStand, Some(&project))
+            .is_err()
+    );
+    assert_eq!(editor.json()?, initial);
+    project.parts.clear();
+    assert!(
+        editor
+            .apply_with_project(Edit::AddAllFromStand, Some(&project))
+            .is_err()
+    );
+    assert_eq!(editor.json()?, initial);
+    Ok(())
+}
+
+#[path = "planning/tests.rs"]
+mod planning_tests;

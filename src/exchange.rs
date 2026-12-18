@@ -577,6 +577,7 @@ pub fn apply_feedback(
         .map_or(0, |delay| delay.min_ms);
     revised.handoff_delays.retain(|delay| !same_handoff(delay));
     revised.handoff_delays.push(HandoffDelay {
+        duration_unit: String::new(),
         product: handoff.route_product().into(),
         from_node: handoff.from_node.clone(),
         to_node: handoff.to_node.clone(),

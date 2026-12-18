@@ -226,7 +226,7 @@ fn bundled_models(errors: &mut Vec<String>) -> Result<Vec<Physical>> {
         bin.join("../Resources"),
         bin.to_owned(),
     ];
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = Path::new(env!("FACTORY_SOURCE_ROOT"));
     let entries: Vec<BundledEntry> =
         serde_json::from_str(include_str!("../../equipment/industrial/catalog.json"))?;
     Ok(entries

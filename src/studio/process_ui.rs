@@ -1,8 +1,29 @@
+#[path = "diagram_controls.rs"]
+mod diagram_controls;
+
 #[path = "process_ui/loops.rs"]
 mod loops;
 
-#[path = "process_ui/spds.rs"]
-mod spds;
+#[path = "process_ui/design_ui.rs"]
+mod design_ui;
+
+#[path = "process_ui/layout_ui.rs"]
+mod layout_ui;
+
+#[path = "process_ui/auxiliary_lines_ui.rs"]
+mod auxiliary_lines_ui;
+
+#[path = "process_ui/technology_ui.rs"]
+mod technology_ui;
+
+#[path = "process_ui/process_table_ui.rs"]
+mod process_table_ui;
+
+#[path = "process_ui/publication_ui.rs"]
+mod publication_ui;
+
+#[path = "process_ui/document_io.rs"]
+mod document_io;
 
 #[path = "process_ui/variants.rs"]
 mod variants;
@@ -10,27 +31,31 @@ mod variants;
 use std::collections::BTreeMap;
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
-    pos2, vec2,
+    self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2,
 };
 
 use super::{editor_ui::*, i18n::Language, inspector};
+use crate::fsa_drawing::{
+    self as drawing, Canvas, NODE_SIZE, NodeStyle, Route, draw_pipe_geometry, draw_route_data, positions,
+    routes, spds,
+};
 use crate::{
     project::{
         Direction, Part, PartKind, Pipe, Project, Value, WaterMeasurement,
         diagram::{
-            AutomationLoop, COORDINATE_LIMIT, DiagramKind, DiagramNode, DiagramVariant, Instrument,
-            InstrumentFunction, InstrumentLocation, InstrumentNotation, LineDetails, PipeEnds,
-            ProcessDiagram, Quantity, SpdsView,
+            AutomationDesign, AutomationLoop, COORDINATE_LIMIT, Composition, DiagramKind,
+            DiagramNode, DiagramVariant, EquipmentRotation, Instrument, InstrumentFunction, InstrumentLocation,
+            InstrumentNotation, LayoutItem, PipeEnds, ProcessDiagram, Quantity, SceneArmature, SheetEdit,
+            SpdsView,
         },
     },
     sim::{Quality, Snapshot},
 };
+pub(super) use drawing::has_water_ports;
+#[cfg(test)]
+use drawing::{as_pos, iso_crossings};
 
-const COLUMN: f32 = 225.0;
-const ROW: f32 = 156.0;
 const GRID: f32 = 20.0;
-const NODE_SIZE: Vec2 = vec2(76.0, 54.0);
 const BACKGROUND: Color32 = Color32::from_rgb(20, 26, 30);
 const GRID_COLOR: Color32 = Color32::from_rgb(35, 44, 49);
 
@@ -50,13 +75,24 @@ pub(super) struct View {
     pan: Vec2,
     scale: f32,
     fit: bool,
+    auto_fit: bool,
+    canvas_size: Vec2,
     show_sheets: bool,
     hide_grid: bool,
     node_panel: Option<Tool>,
     selected_pipe: Option<PipeEnds>,
+    selected_composition: Option<layout_ui::Selection>,
     instrument_tag: Option<String>,
     variants: variants::Controls,
     loops: loops::Controls,
+    publication: publication_ui::Controls,
+    auxiliary_lines: auxiliary_lines_ui::Controls,
+    technology: technology_ui::Controls,
+    reveal_process_table: bool,
+    reveal_technology_basis: bool,
+    reveal_circuit_table: bool,
+    reveal_structural_circuit: bool,
+    basis: layout_ui::BasisControls,
     drag: Option<Drag>,
 }
 
@@ -68,6 +104,7 @@ pub(super) struct Edit {
     variant: Option<String>,
     variants: Option<BTreeMap<String, DiagramVariant>>,
     automation_loops: Option<Vec<AutomationLoop>>,
+    automation_design: Option<AutomationDesign>,
 }
 
 impl Edit {
@@ -99,6 +136,10 @@ impl Edit {
                 }
             }
         }
+        if let Some(design) = self.automation_design.take() {
+            project.set_automation_design(design);
+            changed = true;
+        }
         changed
     }
 }
@@ -106,6 +147,15 @@ impl Edit {
 enum Target {
     Node(String),
     Bend(PipeEnds),
+    ProcessEquipment(String),
+    Composed(LayoutItem),
+    SignalBend {
+        signal: String,
+        index: usize,
+        insert: bool,
+        fragment: usize,
+    },
+    SignalBreakEnd { signal: String, index: usize, departure: bool },
     Canvas,
 }
 
@@ -114,30 +164,6 @@ struct Drag {
     start: Pos2,
     origin: Pos2,
     point: Pos2,
-}
-
-struct Route<'a> {
-    pipe: &'a Pipe,
-    key: PipeEnds,
-    bend: Pos2,
-    points: [Pos2; 7],
-    data: Option<&'a LineDetails>,
-}
-
-#[derive(Clone, Copy)]
-struct Canvas {
-    origin: Pos2,
-    scale: f32,
-}
-
-impl Canvas {
-    fn point(self, position: Pos2) -> Pos2 {
-        self.origin + position.to_vec2() * self.scale
-    }
-
-    fn unproject(self, point: Pos2) -> Pos2 {
-        ((point - self.origin) / self.scale).to_pos2()
-    }
 }
 
 impl View {
@@ -155,6 +181,24 @@ impl View {
     }
 
     pub fn command(&mut self, tool: Tool) {
+        if self.publication.preview.is_some() {
+            match tool {
+                Tool::Fit => {
+                    self.publication.fit();
+                    return;
+                }
+                Tool::ZoomIn => {
+                    self.publication.zoom(1.25);
+                    return;
+                }
+                Tool::ZoomOut => {
+                    self.publication.zoom(0.8);
+                    return;
+                }
+                Tool::Sheets => self.publication.preview = None,
+                _ => {}
+            }
+        }
         match tool {
             Tool::Sheets => self.show_sheets = !self.show_sheets,
             Tool::Fit => self.fit = true,
@@ -177,7 +221,7 @@ impl View {
     }
 
     pub fn has_nodes(project: &Project) -> bool {
-        project.parts.iter().any(has_water_ports)
+        project.parts.iter().any(has_water_ports) || !project.automation_design.is_empty()
     }
 
     pub fn show(
@@ -200,37 +244,167 @@ impl View {
             self.fit = true;
             self.cancel_drag();
             self.selected_pipe = None;
+            self.selected_composition = None;
             self.instrument_tag = None;
         }
         if self.show_sheets && self.variants.show(ui, project, language, &mut edit) {
             self.fit = true;
             self.drag = None;
             self.selected_pipe = None;
+            self.selected_composition = None;
             self.instrument_tag = None;
         }
+        let mut focus_composition = false;
         edit.variant = self.variants.active.clone();
         let Some(current_sheet) = project.diagram(edit.variant.as_deref()) else {
+            ui.ctx().request_repaint();
             return edit;
         };
+        let structural = current_sheet.spds_view == Some(SpdsView::Structural);
         if self.show_sheets {
             self.variants
                 .settings(ui, project, current_sheet, language, &mut edit);
+            if current_sheet.spds_view.is_some() && !structural
+                && !project.automation_design.is_empty()
+                && let Some(action) = layout_ui::scope(ui, language, project, current_sheet)
+            {
+                layout_ui::apply(ui, project, current_sheet, vec![action], &mut edit);
+                self.fit = true;
+            }
+        }
+        if self.show_sheets && current_sheet.spds_view.is_some() {
+            if structural {
+                let mut circuit = current_sheet.composition_layout.structural_circuit.clone();
+                let reveal = std::mem::take(&mut self.reveal_structural_circuit);
+                egui::CollapsingHeader::new(language.text("Structural circuit"))
+                    .default_open(true).open(reveal.then_some(true)).show(ui, |ui| {
+                        variants::structural_circuit_picker(ui, project, language, &mut circuit);
+                    });
+                if circuit != current_sheet.composition_layout.structural_circuit && let Some(circuit) = circuit {
+                    layout_ui::apply(ui, project, current_sheet, vec![SheetEdit::StructuralCircuit { circuit }], &mut edit);
+                    self.fit = true;
+                    self.drag = None;
+                    self.selected_composition = None;
+                }
+            } else {
+                let reveal = std::mem::take(&mut self.reveal_technology_basis);
+                let sheet_id = edit.variant.as_ref().map_or_else(|| "main".to_owned(), |id| format!("variant/{id}"));
+                let (actions, open) = layout_ui::technology_basis(ui, language, project,
+                    edit.diagram.as_ref().unwrap_or(current_sheet), reveal, &sheet_id, &mut self.basis);
+                if !actions.is_empty() {
+                    self.basis.error = layout_ui::apply_checked(project, current_sheet, actions, &mut edit)
+                        .err().map(|error| format!("{error:#}"));
+                    self.fit = true;
+                    self.drag = None;
+                    ui.ctx().request_repaint();
+                }
+                if let Some(source) = open {
+                    self.variants.active = source.strip_prefix("variant/").map(str::to_owned);
+                    self.drag = None;
+                    self.selected_composition = None;
+                    self.fit = true;
+                    ui.ctx().request_repaint();
+                    return edit;
+                }
+                let reveal = std::mem::take(&mut self.reveal_process_table);
+                let shown = edit.diagram.as_ref().unwrap_or(current_sheet);
+                let external = shown.composition_layout.external_basis.is_some();
+                if !shown.composition_layout.is_combined()
+                    && let Some(action) = process_table_ui::show(ui, language, project, shown, reveal)
+                {
+                    layout_ui::apply(ui, project, current_sheet, vec![action], &mut edit);
+                    self.fit = true;
+                }
+                if !external
+                    && self.technology.show(ui, language, project, current_sheet, &mut edit)
+                {
+                    self.fit = true;
+                }
+                let reveal = std::mem::take(&mut self.reveal_circuit_table);
+                let actions = layout_ui::circuit_table(ui, language, project,
+                    edit.diagram.as_ref().unwrap_or(current_sheet), reveal);
+                if !actions.is_empty() {
+                    layout_ui::apply(ui, project, current_sheet, actions, &mut edit);
+                    self.fit = true;
+                }
+            }
+            let sheet_id = edit
+                .variant
+                .as_ref()
+                .map_or_else(|| "main".to_owned(), |id| format!("variant/{id}"));
+            if let Some(target) =
+                layout_ui::review(ui, language, project, current_sheet, &sheet_id, &mut edit)
+            {
+                match target {
+                    layout_ui::ReviewTarget::Composition(selection) => {
+                        self.selected_composition = Some(selection);
+                        focus_composition = true;
+                    }
+                    layout_ui::ReviewTarget::Designation(item) => {
+                        self.selected_composition = None;
+                        self.show_sheets = false;
+                        self.loops.focus_designation(project, item);
+                        ui.ctx().request_repaint();
+                    }
+                    layout_ui::ReviewTarget::ProcessLine(line) => {
+                        self.selected_composition = None;
+                        self.technology.select_line(project, line);
+                        ui.ctx().request_repaint();
+                    }
+                    layout_ui::ReviewTarget::ProcessTable => {
+                        self.reveal_process_table = true;
+                        ui.ctx().request_repaint();
+                    }
+                    layout_ui::ReviewTarget::TechnologyBasis => {
+                        self.reveal_technology_basis = true;
+                        ui.ctx().request_repaint();
+                    }
+                    layout_ui::ReviewTarget::CircuitTable => {
+                        self.reveal_circuit_table = true;
+                        ui.ctx().request_repaint();
+                    }
+                    layout_ui::ReviewTarget::StructuralCircuit => {
+                        self.reveal_structural_circuit = true;
+                        ui.ctx().request_repaint();
+                    }
+                    layout_ui::ReviewTarget::AuxiliaryLine(id) => {
+                        self.auxiliary_lines.focus(&sheet_id, current_sheet, id);
+                    }
+                }
+            }
+            if self.auxiliary_lines.show(ui, language, project, current_sheet, &sheet_id, &mut edit) {
+                self.fit = true;
+                self.drag = None;
+            }
+            self.publication
+                .show(ui, language, project, current_sheet, &sheet_id, &mut edit);
+            if self.publication.preview.is_some() {
+                self.publication.show_preview(ui);
+                return edit;
+            }
         }
         let parts: BTreeMap<_, _> = project
             .parts
             .iter()
-            .filter(|part| has_water_ports(part))
+            .filter(|part| !structural && has_water_ports(part))
             .map(|part| (part.id.as_str(), part))
             .collect();
         let loop_panel_was_open = self.loops.open;
-        if let Some(view) = self.loops.show(ui, project, language, &mut edit) {
+        if !structural && let Some(view) = self.loops.show(ui, project, language, &mut edit) {
             self.open_spds(project, current_sheet, &parts, view, language, &mut edit);
+            ui.ctx().request_repaint();
             return edit;
+        }
+        if structural {
+            self.loops.show_structural_designation(ui, project, language, &mut edit);
         }
         if edit.automation_loops.is_some() || loop_panel_was_open != self.loops.open {
             self.fit = true;
         }
-        if parts.is_empty() {
+        if !structural && parts.is_empty()
+            && (current_sheet.spds_view.is_none() || project.automation_design.is_empty())
+            && !current_sheet.composition_layout.process_table.as_ref().is_some_and(|table| table.enabled)
+        {
             ui.centered_and_justified(|ui| {
                 ui.label(language.text("Add water equipment to see a process diagram."));
             });
@@ -240,8 +414,36 @@ impl View {
             return edit;
         }
 
-        let layout = positions(project, &parts, current_sheet);
-        let selected_part = selected.and_then(|id| parts.get(id).copied());
+        if let Some(selection) = &self.selected_composition {
+            let sheet_id = edit
+                .variant
+                .as_ref()
+                .map_or_else(|| "main".to_owned(), |id| format!("variant/{id}"));
+            let (actions, navigate) = layout_ui::selection(
+                ui,
+                language,
+                project,
+                edit.diagram.as_ref().unwrap_or(current_sheet),
+                &sheet_id,
+                selection,
+            );
+            layout_ui::apply(ui, project, current_sheet, actions, &mut edit);
+            if let Some(sheet) = navigate {
+                self.variants.active = sheet.strip_prefix("variant/").map(str::to_owned);
+                self.selected_composition = None;
+                self.drag = None;
+                self.fit = true;
+                ui.ctx().request_repaint();
+                return edit;
+            }
+        }
+        let current_layout = &edit.diagram.as_ref().unwrap_or(current_sheet).composition_layout;
+        let combined = current_layout.is_combined();
+        let uses_external = current_layout.external_basis.is_some();
+        let selected_part = selected.filter(|_| !combined).and_then(|id| parts.get(id).copied());
+        if combined {
+            self.selected_pipe = None;
+        }
         if selected_part.is_none() {
             self.node_panel = None;
         }
@@ -328,18 +530,32 @@ impl View {
         );
         let rect = response.rect;
         let sheet = edit.diagram.as_ref().unwrap_or(current_sheet);
-        let mut routes = routes(project, sheet, &layout);
-        let page = sheet
-            .spds_view
-            .map(|view| spds::Page::new(&layout, project.automation_loops.len(), view));
-        if self.scale == 0.0 || std::mem::take(&mut self.fit) {
+        let layout = if structural { BTreeMap::new() } else { positions(project, &parts, sheet) };
+        let mut routes = if structural { Vec::new() } else { routes(project, sheet, &layout) };
+        let mut composition = sheet.composition(&project.automation_design);
+        let page = sheet.spds_view.map(|view| {
+            spds::Page::new(
+                project,
+                &layout,
+                view,
+                &parts,
+                composition.as_ref(),
+                &routes,
+                sheet,
+            )
+        });
+        let size_changed = (self.canvas_size - rect.size()).length_sq() > 4.0;
+        self.canvas_size = rect.size();
+        if std::mem::take(&mut self.fit) || self.scale == 0.0 || (self.auto_fit && size_changed) {
             let mut bounds = Rect::NOTHING;
-            for &point in layout.values() {
-                bounds.extend_with(point - vec2(100.0, 96.0));
-                bounds.extend_with(point + vec2(100.0, 65.0));
-            }
-            for route in &routes {
-                bounds.extend_with(route.bend);
+            if !page.as_ref().is_some_and(spds::Page::has_process_table) {
+                for &point in layout.values() {
+                    bounds.extend_with(point - vec2(100.0, 96.0));
+                    bounds.extend_with(point + vec2(100.0, 65.0));
+                }
+                for route in &routes {
+                    bounds.extend_with(route.bend);
+                }
             }
             if let Some(page) = &page {
                 bounds = bounds.union(page.bounds);
@@ -347,6 +563,25 @@ impl View {
             let scale = rect.size() / (bounds.size() + Vec2::splat(32.0));
             self.scale = scale.x.min(scale.y).clamp(0.08, 1.25);
             self.pan = -bounds.center().to_vec2() * self.scale;
+            self.auto_fit = true;
+        }
+        if focus_composition
+            && let Some((graph, page)) = composition.as_ref().zip(page.as_ref())
+            && let Some(selection) = &self.selected_composition
+        {
+            let centers = page.composition_centers(graph);
+            let focus = match selection {
+                layout_ui::Selection::Item(item) => centers.get(&item.as_projected()).copied(),
+                layout_ui::Selection::Signal(id) => graph
+                    .connections
+                    .iter()
+                    .find(|link| link.id == id)
+                    .map(|link| centers[&link.from].lerp(centers[&link.to], 0.5)),
+            };
+            if let Some(point) = focus {
+                self.pan = -point.to_vec2() * self.scale;
+                self.auto_fit = false;
+            }
         }
         let primary = egui::PointerButton::Primary;
         if self.drag.is_none() && response.hovered() {
@@ -362,17 +597,35 @@ impl View {
             }
         }
         if response.dragged_by(egui::PointerButton::Middle) {
+            self.auto_fit = false;
             self.pan += response.drag_delta();
         }
         let canvas = Canvas {
             origin: rect.center() + self.pan,
             scale: self.scale,
         };
+        let pick_scene = |view: &Self, point| {
+            if combined || page.as_ref().is_some_and(spds::Page::has_process_table) {
+                Target::Canvas
+            } else {
+                view.pick(point, &layout, &routes)
+            }
+        };
         if response.clicked_by(primary)
             && let Some(pointer) = response.interact_pointer_pos()
         {
             let point = canvas.unproject(pointer);
-            match self.pick(point, &layout, &routes) {
+            self.selected_composition = None;
+            match pick_composed(point, self.scale, &project.automation_design, composition.as_ref().zip(page.as_ref()))
+                .map_or_else(
+                    || {
+                        page.as_ref().filter(|_| !uses_external)
+                            .and_then(|page| page.hit_process_equipment(point, &project.automation_design))
+                            .map_or_else(|| pick_scene(self, point), |(id, _)| Target::ProcessEquipment(id.to_owned()))
+                    },
+                    |(target, _)| target,
+                )
+            {
                 Target::Node(id) => {
                     self.selected_pipe = None;
                     edit.selection = Some(Some(id));
@@ -385,6 +638,22 @@ impl View {
                     self.selected_pipe = None;
                     edit.selection = Some(None);
                 }
+                Target::Composed(item) => {
+                    self.selected_pipe = None;
+                    self.selected_composition = Some(layout_ui::Selection::Item(item));
+                    edit.selection = Some(None);
+                }
+                Target::ProcessEquipment(id) => {
+                    self.selected_pipe = None;
+                    self.show_sheets = true;
+                    self.technology.select_equipment(project, id);
+                    edit.selection = Some(None);
+                }
+                Target::SignalBend { signal, .. } | Target::SignalBreakEnd { signal, .. } => {
+                    self.selected_pipe = None;
+                    self.selected_composition = Some(layout_ui::Selection::Signal(signal));
+                    edit.selection = Some(None);
+                }
             }
         }
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -392,19 +661,48 @@ impl View {
         } else if response.drag_started_by(primary)
             && let Some(start) = ui.input(|input| input.pointer.press_origin())
         {
-            let target = self.pick(canvas.unproject(start), &layout, &routes);
+            let point = canvas.unproject(start);
+            let composed =
+                pick_composed(point, self.scale, &project.automation_design, composition.as_ref().zip(page.as_ref()))
+                    .or_else(|| {
+                        let (id, center) = page.as_ref().filter(|_| !uses_external)?
+                            .hit_process_equipment(point, &project.automation_design)?;
+                        Some((Target::ProcessEquipment(id.to_owned()), center))
+                    });
+            let (target, composed_origin) = composed.map_or_else(
+                || (pick_scene(self, point), None),
+                |(target, origin)| (target, Some(origin)),
+            );
             let origin = match &target {
                 Target::Node(id) => {
+                    self.selected_composition = None;
                     self.selected_pipe = None;
                     edit.selection = Some(Some(id.clone()));
                     layout[id.as_str()]
                 }
                 Target::Bend(key) => {
+                    self.selected_composition = None;
                     self.selected_pipe = Some(key.clone());
                     edit.selection = Some(None);
                     routes.iter().find(|route| &route.key == key).unwrap().bend
                 }
                 Target::Canvas => Pos2::ZERO,
+                Target::ProcessEquipment(_) => {
+                    self.selected_composition = None;
+                    self.selected_pipe = None;
+                    edit.selection = Some(None);
+                    composed_origin.unwrap_or(point)
+                }
+                Target::Composed(_) => {
+                    self.selected_pipe = None;
+                    edit.selection = Some(None);
+                    composed_origin.unwrap_or(point)
+                }
+                Target::SignalBend { .. } | Target::SignalBreakEnd { .. } => {
+                    self.selected_pipe = None;
+                    edit.selection = Some(None);
+                    composed_origin.unwrap_or(point)
+                }
             };
             self.drag = Some(Drag {
                 target,
@@ -416,6 +714,7 @@ impl View {
 
         if let Some(drag) = &mut self.drag {
             if matches!(drag.target, Target::Canvas) {
+                self.auto_fit = false;
                 self.pan += response.drag_delta();
             } else if let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) {
                 let point = drag.origin + (pointer - drag.start) / self.scale;
@@ -444,66 +743,167 @@ impl View {
         }) = &self.drag
             && let Some(route) = routes.iter_mut().find(|route| &route.key == key)
         {
-            route.bend = *point;
-            route.points = route_points(route.points[0], route.points[6], *point);
+            route.set_bend(*point);
         }
-        let page = sheet
-            .spds_view
-            .map(|view| spds::Page::new(&layout, project.automation_loops.len(), view));
-        let selected = edit.selection.as_ref().map_or(selected, |id| id.as_deref());
-        if let Some(page) = &page {
-            page.background(&painter, canvas);
-        } else if !self.hide_grid {
-            draw_grid(&painter, rect, canvas);
+        let mut composition_edit = None;
+        if let Some((graph, page)) = composition.as_mut().zip(page.as_ref())
+            && let Some(drag) = &self.drag
+            && drag.point != drag.origin
+        {
+            let point = drag.point - page.composition_origin;
+            let center = [limit(point.x), limit(point.y).max(0.0)];
+            match &drag.target {
+                Target::Composed(item) => {
+                    if !page.mounts.resolved.contains_key(item)
+                        && let Some(placement) = graph
+                        .items
+                        .iter_mut()
+                        .find(|entry| entry.item == item.as_projected())
+                    {
+                        placement.center = center;
+                        composition_edit = Some(SheetEdit::Position {
+                            item: item.clone(),
+                            center: Some(center),
+                        });
+                    }
+                }
+                Target::SignalBend {
+                    signal,
+                    index,
+                    insert,
+                    fragment,
+                } => {
+                    if let Some(link) = graph.connections.iter_mut().find(|link| link.id == signal)
+                        && *index <= link.waypoints.len()
+                    {
+                        if *insert {
+                            link.waypoints.insert(*index, center);
+                            for item in link.local_breaks.iter_mut().skip(*fragment) {
+                                item.gap.after_bends += 1;
+                            }
+                        } else if let Some(point) = link.waypoints.get_mut(*index) {
+                            *point = center;
+                        }
+                        composition_edit = Some(SheetEdit::Route {
+                            signal: signal.clone(),
+                            waypoints: link.waypoints.clone(),
+                            break_after: None,
+                            break_positions: Some(link.local_breaks.iter().map(|item| item.gap.after_bends).collect()),
+                        });
+                    }
+                }
+                Target::SignalBreakEnd { signal, index, departure } => {
+                    if let Some(link) = graph.connections.iter_mut().find(|link| link.id == signal)
+                        && let Some(item) = link.local_breaks.get_mut(*index)
+                    {
+                        let end = if *departure { &mut item.gap.departure } else { &mut item.gap.arrival };
+                        *end = [limit(point.x), limit(point.y)];
+                        composition_edit = Some(SheetEdit::LocalSignalBreaks {
+                            signal: signal.clone(), gaps: link.local_breaks.iter().map(|item| item.gap).collect(),
+                        });
+                        graph.number_local_breaks();
+                    }
+                }
+                _ => {}
+            }
         }
-        for route in &routes {
-            let active = self.selected_pipe.as_ref() == Some(&route.key);
-            let outlet = parts[route.key.from.as_str()];
-            draw_route(
-                &painter,
-                canvas,
-                route,
-                active,
-                if page.is_some() {
-                    0.0
-                } else {
-                    pipe_flow(snapshot, outlet, route.pipe.from_port)
-                },
-                outlet.kind.port_medium(true, route.pipe.from_port),
-                sheet.kind,
-                language,
+        let dragged_sheet = self.drag.as_ref().and_then(|drag| {
+            let Target::ProcessEquipment(id) = &drag.target else { return None };
+            if drag.point == drag.origin {
+                return None;
+            }
+            let mut preview = sheet.clone();
+            preview.composition_layout.process_positions.insert(id.clone(), [drag.point.x, drag.point.y]);
+            Some(preview)
+        });
+        let page = sheet.spds_view.map(|view| {
+            spds::Page::new(
+                project,
+                &layout,
+                view,
+                &parts,
+                composition.as_ref(),
                 &routes,
-                page.is_some(),
-            );
-        }
-        if page.is_none() {
-            draw_instruments(&painter, canvas, sheet, snapshot, &layout, language);
-        }
-        for (id, part) in parts {
-            let label = sheet
-                .nodes
-                .get(id)
-                .and_then(|node| node.label.as_deref())
-                .unwrap_or(&part.name);
-            draw_node(
+                dragged_sheet.as_ref().unwrap_or(sheet),
+            )
+        });
+        let selected = edit.selection.as_ref().map_or(selected, |id| id.as_deref());
+        if let (Some(page), Some(view)) = (&page, sheet.spds_view) {
+            let id = edit
+                .variant
+                .as_ref()
+                .map_or_else(|| "main".to_owned(), |id| format!("variant/{id}"));
+            let sheets = drawing::sheet_numbers(project);
+            let links = page.paint(
                 &painter,
                 canvas,
-                layout[id],
-                part,
-                sheet.kind,
-                label,
-                sheet
-                    .nodes
-                    .get(id)
-                    .and_then(|node| node.reference.as_deref()),
-                selected == Some(id),
-                snapshot,
+                project,
+                sheet,
+                view,
+                &parts,
+                &layout,
+                &routes,
+                composition.as_ref(),
+                self.selected_composition.as_ref(),
+                self.selected_pipe.as_ref(),
                 language,
-                page.is_some(),
+                &spds::SheetNumbering {
+                    id: &id,
+                    sheets: &sheets,
+                    published: None,
+                },
+                true,
             );
-        }
-        if let (Some(page), Some(view)) = (&page, sheet.spds_view) {
-            page.draw(&painter, canvas, project, view, &layout, &routes, language);
+            if let Some(pointer) = response.hover_pos()
+                && let Some(link) = links.into_iter().find(|link| link.bounds.expand(3.0).contains(pointer))
+            {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                painter.line_segment([link.bounds.left_bottom(), link.bounds.right_bottom()],
+                    egui::Stroke::new(1.0, egui::Color32::BLACK));
+                if response.clicked_by(primary) {
+                    self.variants.active = link.target.strip_prefix("variant/").map(str::to_owned);
+                    self.selected_composition = None;
+                    self.drag = None;
+                    self.fit = true;
+                    ui.ctx().request_repaint();
+                    return edit;
+                }
+            }
+        } else {
+            if !self.hide_grid {
+                draw_grid(&painter, rect, canvas);
+            }
+            for route in &routes {
+                let outlet = parts[route.key.from.as_str()];
+                draw_route(
+                    &painter,
+                    canvas,
+                    route,
+                    self.selected_pipe.as_ref() == Some(&route.key),
+                    pipe_flow(snapshot, outlet, route.pipe.from_port),
+                    outlet.kind.port_medium(true, route.pipe.from_port),
+                    sheet.kind,
+                    language,
+                    &routes,
+                );
+            }
+            draw_instruments(&painter, canvas, sheet, snapshot, &layout, language);
+            for (id, part) in parts {
+                let node = sheet.nodes.get(id);
+                draw_node(
+                    &painter,
+                    canvas,
+                    layout[id],
+                    part,
+                    sheet.kind,
+                    node.and_then(|node| node.label.as_deref())
+                        .unwrap_or(&part.name),
+                    node.and_then(|node| node.reference.as_deref()),
+                    selected == Some(id),
+                    snapshot,
+                    language,
+                );
+            }
         }
 
         if !ui.input(|input| input.pointer.button_down(primary))
@@ -513,15 +913,41 @@ impl View {
             let point = [drag.point.x, drag.point.y];
             match drag.target {
                 Target::Node(id) if layout.contains_key(id.as_str()) => {
-                    edit.diagram(current_sheet)
-                        .nodes
-                        .entry(id)
-                        .or_default()
-                        .position = Some(point);
+                    if current_sheet.spds_view.is_some() {
+                        layout_ui::apply(ui, project, current_sheet, vec![
+                            SheetEdit::ScenePosition { part: id, center: Some(point) }
+                        ], &mut edit);
+                    } else {
+                        edit.diagram(current_sheet).nodes.entry(id).or_default().position = Some(point);
+                    }
                 }
                 Target::Bend(pipe) if routes.iter().any(|route| route.key == pipe) => {
-                    edit.diagram(current_sheet)
-                        .update_route(&pipe, |route| route.bend = Some(point));
+                    if current_sheet.spds_view.is_some() {
+                        layout_ui::apply(ui, project, current_sheet, vec![
+                            SheetEdit::ScenePipeBend { pipe, bend: Some(point) }
+                        ], &mut edit);
+                    } else {
+                        edit.diagram(current_sheet).update_route(&pipe, |route| route.bend = Some(point));
+                    }
+                }
+                Target::ProcessEquipment(equipment) => {
+                    layout_ui::apply(ui, project, current_sheet, vec![
+                        SheetEdit::ProcessPosition { equipment, center: Some(point) }
+                    ], &mut edit);
+                }
+                Target::Composed(item) => {
+                    if let Some(action) = composition_edit {
+                        layout_ui::apply(ui, project, current_sheet, vec![action], &mut edit);
+                    }
+                    self.selected_composition = Some(layout_ui::Selection::Item(item));
+                    ui.ctx().request_repaint();
+                }
+                Target::SignalBend { signal, .. } | Target::SignalBreakEnd { signal, .. } => {
+                    if let Some(action) = composition_edit {
+                        layout_ui::apply(ui, project, current_sheet, vec![action], &mut edit);
+                    }
+                    self.selected_composition = Some(layout_ui::Selection::Signal(signal));
+                    ui.ctx().request_repaint();
                 }
                 _ => {}
             }
@@ -577,11 +1003,15 @@ impl View {
         self.fit = true;
         self.drag = None;
         self.selected_pipe = None;
+        self.selected_composition = None;
     }
 
     fn zoom(&mut self, factor: f32, anchor: Vec2) {
         if self.scale > 0.0 {
             let next = (self.scale * factor).clamp(0.08, 3.5);
+            if next != self.scale {
+                self.auto_fit = false;
+            }
             self.pan = anchor + (self.pan - anchor) * (next / self.scale);
             self.scale = next;
         }
@@ -617,8 +1047,74 @@ impl View {
     }
 }
 
-pub(super) fn has_water_ports(part: &Part) -> bool {
-    part.kind.has_water_inlet() || part.kind.has_water_outlet()
+fn pick_composed(
+    point: Pos2,
+    scale: f32,
+    design: &AutomationDesign,
+    diagram: Option<(&Composition<'_>, &spds::Page)>,
+) -> Option<(Target, Pos2)> {
+    let (graph, page) = diagram?;
+    let origin = page.composition_origin;
+    let centers = page.composition_centers(graph);
+    let tolerance = (7.0 / scale).min(25.0);
+    let closest_terminal = graph.connections.iter().flat_map(|link| {
+        link.local_breaks.iter().enumerate().flat_map(move |(index, item)| {
+            [(true, item.gap.departure), (false, item.gap.arrival)].map(move |(departure, [x, y])| {
+                (link.id, index, departure, origin + vec2(x, y))
+            })
+        })
+    }).filter(|(_, _, _, terminal)| point.distance(*terminal) <= tolerance)
+      .min_by(|(_, _, _, first), (_, _, _, second)| point.distance_sq(*first).total_cmp(&point.distance_sq(*second)));
+    if let Some((signal, index, departure, terminal)) = closest_terminal {
+        return Some((Target::SignalBreakEnd { signal: signal.into(), index, departure }, terminal));
+    }
+    for link in &graph.connections {
+        for (index, &[x, y]) in link.waypoints.iter().enumerate() {
+            let vertex = origin + vec2(x, y);
+            if point.distance(vertex) <= tolerance {
+                return Some((
+                    Target::SignalBend {
+                        signal: link.id.into(),
+                        index,
+                        insert: false,
+                        fragment: 0,
+                    },
+                    vertex,
+                ));
+            }
+        }
+    }
+    if let Some((&item, &center)) = centers
+        .iter()
+        .rev()
+        .find(|&(&item, &center)| spds::hits_composed_symbol(design, item, point - center, graph.view))
+    {
+        return Some((Target::Composed(item.into()), center));
+    }
+    let mut closest = None;
+    let mut distance = tolerance;
+    for link in &graph.connections {
+        let path = spds::composition_signal(design, link, &centers, origin, graph.view);
+        for (index, fragment, edge) in path.route_fragments() {
+            let segment = edge[1] - edge[0];
+            let ratio = (point - edge[0]).dot(segment) / segment.length_sq().max(0.001);
+            let vertex = edge[0] + segment * ratio.clamp(0.0, 1.0);
+            let gap = point.distance(vertex);
+            if gap < distance {
+                distance = gap;
+                closest = Some((
+                    Target::SignalBend {
+                        signal: link.id.into(),
+                        index,
+                        insert: true,
+                        fragment,
+                    },
+                    vertex,
+                ));
+            }
+        }
+    }
+    closest
 }
 
 pub(super) fn displays_tag(project: &Project, id: &str) -> bool {
@@ -630,167 +1126,8 @@ pub(super) fn displays_tag(project: &Project, id: &str) -> bool {
     })
 }
 
-fn as_pos([x, y]: [f32; 2]) -> Pos2 {
-    pos2(x, y)
-}
-
 fn limit(value: f32) -> f32 {
     value.clamp(-COORDINATE_LIMIT, COORDINATE_LIMIT)
-}
-
-fn positions<'a>(
-    project: &'a Project,
-    parts: &BTreeMap<&'a str, &Part>,
-    sheet: &ProcessDiagram,
-) -> BTreeMap<&'a str, Pos2> {
-    let mut levels = BTreeMap::new();
-    let mut incoming: BTreeMap<_, Vec<_>> = parts.keys().map(|&id| (id, Vec::new())).collect();
-    let mut outgoing = incoming.clone();
-    for pipe in &project.pipes {
-        // The return pipe closes the glycol ring. The other edges determine the node columns.
-        if parts.get(pipe.from.as_str()).is_some_and(|part| {
-            matches!(
-                part.kind,
-                PartKind::Glycol {
-                    device: crate::project::media::GlycolDevice::Cooler { .. },
-                    ..
-                }
-            )
-        }) {
-            continue;
-        }
-        if let Some(inputs) = incoming.get_mut(pipe.to.as_str())
-            && let Some(outputs) = outgoing.get_mut(pipe.from.as_str())
-        {
-            inputs.push(pipe.from.as_str());
-            outputs.push(pipe.to.as_str());
-        }
-    }
-    let mut remaining: BTreeMap<_, _> = incoming
-        .iter()
-        .map(|(&id, inputs)| (id, inputs.len()))
-        .collect();
-    let mut ready: Vec<_> = remaining
-        .iter()
-        .filter_map(|(&id, &count)| (count == 0).then_some(id))
-        .collect();
-    while let Some(part) = ready.pop() {
-        let level = incoming[part]
-            .iter()
-            .map(|id| levels[id] + 1)
-            .max()
-            .unwrap_or(0);
-        levels.insert(part, level);
-        for &next in &outgoing[part] {
-            let count = remaining.get_mut(next).unwrap();
-            *count -= 1;
-            if *count == 0 {
-                ready.push(next);
-            }
-        }
-    }
-    let mut columns = BTreeMap::<_, Vec<_>>::new();
-    for part in project.parts.iter().filter(|part| has_water_ports(part)) {
-        let id = part.id.as_str();
-        columns
-            .entry(levels.get(id).copied().unwrap_or(0))
-            .or_default()
-            .push(id);
-    }
-    let mut layout = BTreeMap::new();
-    for (level, column) in columns {
-        let middle = (column.len() - 1) as f32 * 0.5;
-        for (row, id) in column.into_iter().enumerate() {
-            let position = sheet.nodes.get(id).and_then(|node| node.position);
-            layout.insert(
-                id,
-                position.map_or_else(
-                    || pos2(level as f32 * COLUMN, (row as f32 - middle) * ROW),
-                    as_pos,
-                ),
-            );
-        }
-    }
-    layout
-}
-
-fn routes<'a>(
-    project: &'a Project,
-    sheet: &'a ProcessDiagram,
-    layout: &BTreeMap<&str, Pos2>,
-) -> Vec<Route<'a>> {
-    let saved: BTreeMap<_, _> = sheet
-        .routes
-        .iter()
-        .map(|route| (&route.pipe, route))
-        .collect();
-    let parts: BTreeMap<_, _> = project
-        .parts
-        .iter()
-        .map(|part| (part.id.as_str(), part))
-        .collect();
-    project
-        .pipes
-        .iter()
-        .filter_map(|pipe| {
-            let key = PipeEnds::from(pipe);
-            let from = *layout.get(key.from.as_str())?;
-            let to = *layout.get(key.to.as_str())?;
-            let offset = |end: &str, outlet: bool, index: u8| {
-                let count = parts[end].kind.water_port_count(outlet);
-                (f32::from(index) - (f32::from(count) - 1.0) / 2.0) * 18.0
-            };
-            let start = from + vec2(NODE_SIZE.x / 2.0, offset(&key.from, true, key.from_port));
-            let end = to + vec2(-NODE_SIZE.x / 2.0, offset(&key.to, false, key.to_port));
-            let saved = saved.get(&key);
-            let bend = saved
-                .and_then(|route| route.bend)
-                .map_or_else(|| default_bend(start, end, layout), as_pos);
-            Some(Route {
-                pipe,
-                key,
-                bend,
-                points: route_points(start, end, bend),
-                data: saved.map(|route| &route.data),
-            })
-        })
-        .collect()
-}
-
-fn default_bend(start: Pos2, end: Pos2, layout: &BTreeMap<&str, Pos2>) -> Pos2 {
-    if end.x < start.x + 36.0 {
-        return pos2(start.x + 18.0, start.y.min(end.y) - 62.0);
-    }
-    let midpoint = pos2((start.x + end.x) / 2.0, end.y);
-    let points = route_points(start, end, midpoint);
-    let between = layout
-        .values()
-        .copied()
-        .filter(|node| start.x < node.x && node.x < end.x);
-    if !between.clone().any(|node| {
-        let bounds = Rect::from_center_size(node, NODE_SIZE).expand(12.0);
-        points
-            .windows(2)
-            .any(|edge| Rect::from_two_pos(edge[0], edge[1]).intersects(bounds))
-    }) {
-        return midpoint;
-    }
-    let lower = start.y > end.y;
-    let edge = if lower { f32::max } else { f32::min };
-    let y = between.map(|node| node.y).fold(edge(start.y, end.y), edge);
-    pos2(start.x + 18.0, y + if lower { 78.0 } else { -78.0 })
-}
-
-fn route_points(start: Pos2, end: Pos2, bend: Pos2) -> [Pos2; 7] {
-    [
-        start,
-        start + vec2(18.0, 0.0),
-        pos2(bend.x, start.y),
-        bend,
-        pos2(end.x - 18.0, bend.y),
-        end - vec2(18.0, 0.0),
-        end,
-    ]
 }
 
 fn node_properties(
@@ -848,6 +1185,9 @@ fn node_properties(
     }
 
     if sheet.spds_view.is_some() {
+        if SceneArmature::supports(&part.kind) {
+            scene_armature_properties(ui, language, project, sheet, part, current.scene_armature, edit);
+        }
         return;
     }
     let tags = project.tags();
@@ -986,6 +1326,48 @@ fn node_properties(
     });
 }
 
+fn scene_armature_properties(
+    ui: &mut Ui, language: Language, project: &Project, sheet: &ProcessDiagram, part: &Part,
+    previous: Option<SceneArmature>, edit: &mut Edit,
+) {
+    let mut kind = previous.map(|symbol| symbol.kind);
+    let mut symbol = previous;
+    ui.push_id(("fsa-scene-armature", &part.id), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(language.text("Scene valve symbol"));
+            design_ui::pick(ui, "scene-armature-kind", &mut kind,
+                [(None, language.text("Default diagram symbol").to_owned())].into_iter().chain(
+                    SceneArmature::KINDS.map(|kind| (Some(kind), language.text(kind.label()).to_owned())),
+                ),
+            );
+            symbol = kind.map(|kind| SceneArmature {
+                kind,
+                rotation: previous.map_or(EquipmentRotation::R0, |symbol| symbol.rotation),
+                swap_ports: previous.is_some_and(|symbol| symbol.swap_ports),
+            });
+            if let Some(symbol) = &mut symbol {
+                ui.label(language.text("Symbol rotation on this sheet"));
+                design_ui::pick(ui, "rotation", &mut symbol.rotation,
+                    EquipmentRotation::ALL.map(|rotation| (rotation, format!("{}°", rotation.degrees()))));
+                ui.checkbox(&mut symbol.swap_ports, language.text("Swap displayed inlet and outlet"));
+            }
+        });
+        if let Some(symbol) = symbol {
+            let inlet = symbol.rotation.side(symbol.local_port(false));
+            let outlet = symbol.rotation.side(symbol.local_port(true));
+            ui.small(format!("{} · {}    {} · {}",
+                language.text("Inlet port"), technology_ui::side_label(language, inlet),
+                language.text("Outlet port"), technology_ui::side_label(language, outlet),
+            ));
+        }
+    });
+    if symbol != previous {
+        layout_ui::apply(ui, project, sheet, vec![
+            SheetEdit::SceneArmature { part: part.id.clone(), symbol },
+        ], edit);
+    }
+}
+
 fn line_properties(
     ui: &mut Ui,
     language: Language,
@@ -1095,40 +1477,6 @@ impl InstrumentFunction {
     }
 }
 
-impl Quantity {
-    fn letter(self) -> char {
-        match self {
-            Self::Flow | Self::MassFlow | Self::MassFlowKg => 'F',
-            Self::Level => 'L',
-            Self::Pressure | Self::AbsolutePressure => 'P',
-            Self::Position => 'Z',
-            Self::Power => 'Q',
-            Self::Temperature => 'T',
-        }
-    }
-
-    fn unit(self, language: Language) -> &'static str {
-        match (self, language) {
-            (Self::Flow, Language::Russian) => "л/с",
-            (Self::Flow, Language::English) => "L/s",
-            (Self::MassFlow, Language::Russian) => "г/с",
-            (Self::MassFlow, Language::English) => "g/s",
-            (Self::MassFlowKg, Language::Russian) => "кг/с",
-            (Self::MassFlowKg, Language::English) => "kg/s",
-            (Self::Level, _) => "%",
-            (Self::Pressure, Language::Russian) => "кПа",
-            (Self::Pressure, Language::English) => "kPa",
-            (Self::AbsolutePressure, Language::Russian) => "кПа абс.",
-            (Self::AbsolutePressure, Language::English) => "kPa abs.",
-            (Self::Position, Language::Russian) => "м",
-            (Self::Position, Language::English) => "m",
-            (Self::Power, Language::Russian) => "Вт",
-            (Self::Power, Language::English) => "W",
-            (Self::Temperature, _) => "°C",
-        }
-    }
-}
-
 fn draw_grid(painter: &Painter, rect: Rect, canvas: Canvas) {
     painter.rect_filled(rect, 0.0, BACKGROUND);
     let step = (GRID * canvas.scale).max(12.0);
@@ -1154,30 +1502,20 @@ fn draw_route(
     kind: DiagramKind,
     language: Language,
     routes: &[Route<'_>],
-    document: bool,
 ) {
-    let points = route.points.map(|point| canvas.point(point));
-    let color = if document {
-        Color32::BLACK
-    } else {
-        match medium {
-            Some(crate::project::media::Medium::Water) | None => {
-                if flow > 0.0 {
-                    ACCENT
-                } else {
-                    MUTE
-                }
-            }
-            _ => super::viewport::pipe_color(medium).gamma_multiply(if flow == 0.0 {
-                0.65
+    let color = match medium {
+        Some(crate::project::media::Medium::Water) | None => {
+            if flow > 0.0 {
+                ACCENT
             } else {
-                1.0
-            }),
+                MUTE
+            }
+        }
+        _ => {
+            super::viewport::pipe_color(medium).gamma_multiply(if flow == 0.0 { 0.65 } else { 1.0 })
         }
     };
-    let width = if document {
-        2.2
-    } else if kind == DiagramKind::Functional {
+    let width = if kind == DiagramKind::Functional {
         1.65
     } else if route.secondary() {
         1.15
@@ -1185,29 +1523,17 @@ fn draw_route(
         2.3
     };
     let stroke = Stroke::new(width + if selected { 0.9 } else { 0.0 }, color);
-    if kind == DiagramKind::Functional && !document {
-        painter.add(Shape::line(points.to_vec(), stroke));
-    } else {
-        for edge in route.points.windows(2) {
-            draw_iso_segment(painter, canvas, [edge[0], edge[1]], route, routes, stroke);
-        }
-    }
-    let (tip, direction) = if flow < 0.0 {
-        (points[0] + vec2(2.0, 0.0), 1.0)
-    } else {
-        (points[6] - vec2(2.0, 0.0), -1.0)
-    };
-    let size = (8.0 * canvas.scale).clamp(4.0, 12.0);
-    painter.add(Shape::convex_polygon(
-        vec![
-            tip,
-            tip + vec2(direction * size, -size * 0.49),
-            tip + vec2(direction * size, size * 0.49),
-        ],
-        color,
-        Stroke::NONE,
-    ));
-    if selected && !document {
+    draw_pipe_geometry(
+        painter,
+        canvas,
+        route,
+        routes,
+        stroke,
+        kind != DiagramKind::Functional,
+        flow < 0.0,
+        &[],
+    );
+    if selected {
         painter.circle(
             canvas.point(route.bend),
             5.0,
@@ -1215,124 +1541,9 @@ fn draw_route(
             Stroke::new(2.0, ACCENT),
         );
     }
-    if kind != DiagramKind::Functional
-        && canvas.scale >= 0.28
-        && let Some(data) = route.data
-    {
-        let mut label = Vec::new();
-        if !data.reference.trim().is_empty() {
-            label.push(data.reference.clone());
-        }
-        if kind == DiagramKind::IsoPid {
-            if let Some(dn) = data.nominal_size_mm {
-                label.push(format!("DN {dn}"));
-            }
-            for field in [&data.piping_class, &data.material] {
-                if !field.trim().is_empty() {
-                    label.push(field.clone());
-                }
-            }
-        } else {
-            if !data.medium.trim().is_empty() {
-                label.push(data.medium.clone());
-            }
-            if let Some(flow) = data.design_flow_l_s {
-                label.push(format!("{flow} {}", Quantity::Flow.unit(language)));
-            }
-            if let Some(temperature) = data.design_temperature_c {
-                label.push(format!("{temperature} °C"));
-            }
-        }
-        if !label.is_empty()
-            && let Some(edge) = points
-                .windows(2)
-                .filter(|edge| edge[0].y == edge[1].y)
-                .max_by(|a, b| (a[0].x - a[1].x).abs().total_cmp(&(b[0].x - b[1].x).abs()))
-        {
-            let point = edge[0].lerp(edge[1], 0.5) - vec2(0.0, 4.0);
-            painter.text(
-                point,
-                Align2::CENTER_BOTTOM,
-                label.join(" · "),
-                FontId::monospace((11.0 * canvas.scale).clamp(8.0, 16.0)),
-                TEXT,
-            );
-        }
+    if kind != DiagramKind::Functional && canvas.scale >= 0.28 {
+        draw_route_data(painter, canvas, route, kind, language, TEXT, &[], None);
     }
-}
-
-impl Route<'_> {
-    fn secondary(&self) -> bool {
-        self.data.is_some_and(|data| data.secondary)
-    }
-}
-
-fn draw_iso_segment(
-    painter: &Painter,
-    canvas: Canvas,
-    edge: [Pos2; 2],
-    route: &Route<'_>,
-    routes: &[Route<'_>],
-    stroke: Stroke,
-) {
-    let [start, end] = edge;
-    let length = start.distance(end);
-    if length == 0.0 {
-        return;
-    }
-    let mut cursor = 0.0_f32;
-    let gap = 4.0 / canvas.scale;
-    let point = |distance: f32| canvas.point(start.lerp(end, distance / length));
-    for crossing in iso_crossings(edge, route, routes) {
-        if cursor < crossing - gap {
-            painter.line_segment([point(cursor), point(crossing - gap)], stroke);
-        }
-        cursor = cursor.max(crossing + gap);
-    }
-    if cursor < length {
-        painter.line_segment([point(cursor), point(length)], stroke);
-    }
-}
-
-fn iso_crossings([start, end]: [Pos2; 2], route: &Route<'_>, routes: &[Route<'_>]) -> Vec<f32> {
-    let range = Rect::from_two_pos(start, end);
-    let vertical = start.x == end.x;
-    let mut crossings = Vec::new();
-    for other in routes.iter().filter(|other| other.key != route.key) {
-        let interrupt = match (route.secondary(), other.secondary()) {
-            (true, false) => true,
-            (false, true) => false,
-            _ => vertical,
-        };
-        if !interrupt {
-            continue;
-        }
-        for points in other.points.windows(2) {
-            let [a, b] = [points[0], points[1]];
-            let bounds = Rect::from_two_pos(a, b);
-            if vertical
-                && a.y == b.y
-                && a.x != b.x
-                && bounds.left() < start.x
-                && start.x < bounds.right()
-                && range.top() < a.y
-                && a.y < range.bottom()
-            {
-                crossings.push((a.y - start.y).abs());
-            } else if !vertical
-                && a.x == b.x
-                && a.y != b.y
-                && bounds.top() < start.y
-                && start.y < bounds.bottom()
-                && range.left() < a.x
-                && a.x < range.right()
-            {
-                crossings.push((a.x - start.x).abs());
-            }
-        }
-    }
-    crossings.sort_unstable_by(f32::total_cmp);
-    crossings
 }
 
 fn pipe_flow(snapshot: Option<&Snapshot>, part: &Part, port: u8) -> f32 {
@@ -1534,310 +1745,21 @@ fn draw_node(
     selected: bool,
     snapshot: Option<&Snapshot>,
     language: Language,
-    document: bool,
 ) {
-    let at = |x, y| canvas.point(center + vec2(x, y));
-    let rect = Rect::from_center_size(canvas.point(center), NODE_SIZE * canvas.scale);
-    let color = if document {
-        Color32::BLACK
-    } else if selected {
-        ACCENT
-    } else {
-        TEXT
+    let style = NodeStyle {
+        color: if selected { ACCENT } else { TEXT },
+        fill: if selected { PANEL } else { BACKGROUND },
+        selected,
+        document: false,
+        reference_shift_x: 0.0,
+        label_shift_x: 0.0,
     };
-    let stroke = Stroke::new(1.6, color);
-    painter.rect_filled(
-        rect.shrink(1.0),
-        4.0,
-        if document {
-            Color32::WHITE
-        } else if selected {
-            PANEL
-        } else {
-            BACKGROUND
-        },
-    );
-    if selected && !document {
-        painter.rect_stroke(rect, 4.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
-    }
-
-    if kind == DiagramKind::IsoBlock {
-        painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
-        if canvas.scale >= 0.24 {
-            let galley = painter.layout(
-                label.to_owned(),
-                FontId::proportional((10.0 * canvas.scale).max(7.0)),
-                color,
-                rect.width() * 0.90,
-            );
-            painter.with_clip_rect(rect.shrink(2.0)).galley(
-                rect.center() - galley.size() * 0.5,
-                galley,
-                color,
-            );
-        }
+    let Some(label_size) =
+        drawing::draw_node(painter, canvas, center, part, kind, label, reference, style, None)
+    else {
         return;
-    }
-
-    let iso = kind != DiagramKind::Functional;
-    let line = |points: &[(f32, f32)]| {
-        painter.add(Shape::line(
-            points.iter().map(|&(x, y)| at(x, y)).collect(),
-            stroke,
-        ));
     };
-    let box_outline = |x: f32, y: f32, radius: f32| {
-        painter.rect_stroke(
-            Rect::from_two_pos(at(-x, -y), at(x, y)),
-            radius,
-            stroke,
-            StrokeKind::Middle,
-        );
-    };
-    for outlet in [false, true] {
-        let count = part.kind.water_port_count(outlet);
-        for index in 0..count {
-            let side = if outlet { 1.0 } else { -1.0 };
-            let y = (f32::from(index) - (f32::from(count) - 1.0) / 2.0) * 18.0;
-            if matches!(part.kind, PartKind::WaterJunction { .. }) {
-                line(&[(NODE_SIZE.x / 2.0 * side, y), (side * 13.0, y), (0.0, 0.0)]);
-            } else {
-                line(&[(NODE_SIZE.x / 2.0 * side, y), (side * 18.0, y)]);
-            }
-        }
-    }
-    use crate::project::media::{AirDevice, GlycolDevice, SteamDevice};
-    match part.kind {
-        PartKind::WaterSource { .. }
-        | PartKind::Steam {
-            device: SteamDevice::Source { .. },
-            ..
-        }
-        | PartKind::Air {
-            device: AirDevice::Source { .. },
-            ..
-        } => line(&[(-17.0, -10.0), (18.0, 0.0), (-17.0, 10.0), (-17.0, -10.0)]),
-        PartKind::WaterDrain { .. }
-        | PartKind::Air {
-            device: AirDevice::Exhaust,
-            ..
-        } => {
-            line(&[
-                (-18.0, 0.0),
-                (0.0, 0.0),
-                (0.0, 10.0),
-                (-12.0, 10.0),
-                (12.0, 10.0),
-            ]);
-            line(&[(-8.0, 15.0), (8.0, 15.0)]);
-        }
-        PartKind::WaterPump { .. }
-        | PartKind::Glycol {
-            device: GlycolDevice::Pump { .. },
-            ..
-        } if iso => {
-            painter.circle_stroke(at(0.0, 0.0), 18.0 * canvas.scale, stroke);
-            line(&[(-13.0, 12.0), (11.0, -14.0)]);
-        }
-        PartKind::WaterPump { .. }
-        | PartKind::Glycol {
-            device: GlycolDevice::Pump { .. },
-            ..
-        } => {
-            painter.circle_stroke(at(0.0, 0.0), 18.0 * canvas.scale, stroke);
-            line(&[(-9.0, -9.0), (12.0, 0.0), (-9.0, 9.0), (-9.0, -9.0)]);
-        }
-        PartKind::WaterValve { .. }
-        | PartKind::Steam {
-            device: SteamDevice::Valve { .. },
-            ..
-        } => {
-            line(&[
-                (-18.0, -11.0),
-                (18.0, 11.0),
-                (18.0, -11.0),
-                (-18.0, 11.0),
-                (-18.0, -11.0),
-            ]);
-            if !document {
-                line(&[(0.0, 0.0), (0.0, -16.0), (-8.0, -16.0), (8.0, -16.0)]);
-            }
-        }
-        PartKind::HeatedTank(_) => {
-            box_outline(18.0, 21.0, 6.0 * canvas.scale);
-            line(&[(-13.0, 4.0), (13.0, 4.0)]);
-        }
-        PartKind::WaterJunction { .. } => {
-            painter.circle_filled(at(0.0, 0.0), (3.0 * canvas.scale).max(1.5), color);
-        }
-        PartKind::WaterInstrument { measurement, .. } => {
-            let quantity = match measurement {
-                WaterMeasurement::Flow => Quantity::Flow,
-                WaterMeasurement::Pressure => Quantity::Pressure,
-                WaterMeasurement::Temperature => Quantity::Temperature,
-            };
-            painter.circle_stroke(at(0.0, 0.0), 18.0 * canvas.scale, stroke);
-            if canvas.scale >= 0.27 {
-                painter.text(
-                    at(0.0, 0.0),
-                    Align2::CENTER_CENTER,
-                    quantity.letter(),
-                    FontId::monospace((16.0 * canvas.scale).max(7.0)),
-                    color,
-                );
-            }
-        }
-        PartKind::WaterFilter { .. } if iso => {
-            box_outline(18.0, 16.0, 0.0);
-            for x in [-14.0, -7.0, 0.0, 7.0] {
-                line(&[(x, 0.0), (x + 4.0, 0.0)]);
-            }
-        }
-        PartKind::WaterFilter { .. } => {
-            line(&[
-                (-18.0, 0.0),
-                (0.0, -15.0),
-                (18.0, 0.0),
-                (0.0, 15.0),
-                (-18.0, 0.0),
-            ]);
-            line(&[(0.0, -14.0), (0.0, 14.0)]);
-        }
-        PartKind::WaterHeater { .. } => {
-            box_outline(18.0, 14.0, 0.0);
-            line(&[
-                (-13.0, 5.0),
-                (-7.0, -5.0),
-                (0.0, 5.0),
-                (7.0, -5.0),
-                (13.0, 5.0),
-            ]);
-        }
-        PartKind::WaterHeatExchanger { .. } if iso => {
-            painter.circle_stroke(at(0.0, 0.0), 20.0 * canvas.scale, stroke);
-            line(&[
-                (-18.0, 9.0),
-                (-8.0, 9.0),
-                (-3.0, -5.0),
-                (3.0, 5.0),
-                (9.0, -9.0),
-                (18.0, -9.0),
-            ]);
-            line(&[(-18.0, -9.0), (-12.0, -9.0), (12.0, 9.0), (18.0, 9.0)]);
-        }
-        PartKind::WaterHeatExchanger { .. } => {
-            box_outline(18.0, 17.0, 4.0 * canvas.scale);
-            line(&[(-18.0, -9.0), (18.0, -9.0)]);
-            line(&[(-18.0, 9.0), (18.0, 9.0)]);
-            line(&[(-7.0, 4.0), (-2.0, -4.0), (2.0, 4.0), (7.0, -4.0)]);
-        }
-        PartKind::WaterFiller { .. } => {
-            line(&[
-                (-18.0, 0.0),
-                (0.0, 0.0),
-                (0.0, 6.0),
-                (-8.0, 15.0),
-                (8.0, 15.0),
-                (0.0, 6.0),
-            ]);
-        }
-        PartKind::Steam {
-            device: SteamDevice::Trap { .. },
-            ..
-        } => {
-            box_outline(13.0, 9.0, 2.0);
-            line(&[(-9.0, 5.0), (0.0, -5.0), (9.0, 5.0)]);
-        }
-        PartKind::Steam {
-            device: SteamDevice::Receiver { .. },
-            ..
-        }
-        | PartKind::Glycol {
-            device: GlycolDevice::Buffer { .. },
-            ..
-        }
-        | PartKind::Air {
-            device: AirDevice::Receiver { .. },
-            ..
-        } => box_outline(18.0, 13.0, 6.0 * canvas.scale),
-        PartKind::Glycol {
-            device: GlycolDevice::Cooler { .. },
-            ..
-        } => {
-            box_outline(18.0, 13.0, 0.0);
-            line(&[
-                (-18.0, 0.0),
-                (-9.0, -7.0),
-                (0.0, 7.0),
-                (9.0, -7.0),
-                (18.0, 0.0),
-            ]);
-        }
-        PartKind::Air {
-            device: AirDevice::Cylinder { .. },
-            ..
-        } => {
-            box_outline(18.0, 12.0, 0.0);
-            line(&[(-2.0, -12.0), (-2.0, 12.0)]);
-            line(&[(-2.0, 0.0), (25.0, 0.0)]);
-        }
-        PartKind::Air {
-            device: AirDevice::Valve { .. },
-            ..
-        } => {
-            box_outline(18.0, 13.0, 0.0);
-            line(&[(0.0, -13.0), (0.0, 13.0)]);
-            line(&[(-18.0, 0.0), (0.0, -9.0)]);
-            line(&[(0.0, -9.0), (18.0, 9.0)]);
-        }
-        _ => {}
-    }
-    if canvas.scale < 0.26 {
-        return;
-    }
-    if iso || document {
-        let reference_offset = if document
-            && matches!(
-                part.kind,
-                PartKind::WaterValve { .. }
-                    | PartKind::Steam {
-                        device: SteamDevice::Valve { .. },
-                        ..
-                    }
-            ) {
-            (-32.0, -42.0)
-        } else {
-            (0.0, -29.0)
-        };
-        painter.text(
-            at(reference_offset.0, reference_offset.1),
-            Align2::CENTER_BOTTOM,
-            reference.unwrap_or(&part.id),
-            FontId::monospace((11.5 * canvas.scale).max(7.0)),
-            color,
-        );
-    }
-    let label_size = (13.0 * canvas.scale).max(8.0);
-    let pad = (COLUMN * 0.46 * canvas.scale).max(10.0);
-    let label_center = at(0.0, 32.0);
-    let galley = painter.layout(
-        label.to_owned(),
-        FontId::proportional(label_size),
-        color,
-        pad * 2.0,
-    );
-    let clip = Rect::from_min_max(
-        label_center - vec2(pad, 0.0),
-        label_center + vec2(pad, label_size * 2.25),
-    );
-    painter.with_clip_rect(clip).galley(
-        label_center - vec2(galley.size().x * 0.5, 0.0),
-        galley,
-        color,
-    );
-    if document {
-        return;
-    }
+    use crate::project::media::SteamDevice;
     let role = match part.kind {
         PartKind::HeatedTank(_) => "level_pct",
         PartKind::WaterValve { .. }
@@ -1857,7 +1779,7 @@ fn draw_node(
     };
     if let Some((value, color)) = live_value(snapshot, &format!("{}.{role}", part.id), language) {
         painter.text(
-            at(0.0, 32.0) + vec2(0.0, label_size * 2.05),
+            canvas.point(center + vec2(0.0, 32.0)) + vec2(0.0, label_size * 2.05),
             Align2::CENTER_TOP,
             value,
             FontId::monospace((11.5 * canvas.scale).max(7.0)),
@@ -1869,6 +1791,7 @@ fn draw_node(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::diagram::LineDetails;
 
     #[test]
     fn iso_crossings_interrupt_the_thinner_or_vertical_line() {
@@ -1887,6 +1810,7 @@ mod tests {
                     key: PipeEnds::from(pipe),
                     bend: end,
                     points,
+                    port_directions: None,
                     data: None,
                 }
             })
@@ -1902,6 +1826,37 @@ mod tests {
         routes[0].data = Some(&secondary);
         assert_eq!(iso_crossings(horizontal, &routes[0], &routes), vec![20.0]);
         assert!(iso_crossings(vertical, &routes[1], &routes).is_empty());
+    }
+
+    #[test]
+    fn diagram_refits_when_available_canvas_shrinks_before_manual_zoom() -> anyhow::Result<()> {
+        let project: Project = serde_json::from_str(include_str!(concat!(
+            env!("OUT_DIR"),
+            "/steam-water-heating.json"
+        )))?;
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        let frame = |view: &mut View, height| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1320.0, height))),
+                    ..Default::default()
+                },
+                |ui| {
+                    view.show(ui, &project, None, None, true, Language::English);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        frame(&mut view, 820.0);
+        let original = view.scale;
+        frame(&mut view, 470.0);
+        assert!(view.scale < original);
+        view.command(Tool::ZoomIn);
+        let manual = view.scale;
+        frame(&mut view, 820.0);
+        assert_eq!(view.scale, manual);
+        Ok(())
     }
 
     #[test]

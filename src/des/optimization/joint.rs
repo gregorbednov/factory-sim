@@ -61,7 +61,12 @@ fn exact(
     system: &System,
     mut check: impl FnMut() -> Result<()>,
 ) -> Result<Option<(u32, Policy, f64)>> {
-    if orders.len() != 1 || maps.len() != 1 || !graph.observations.is_empty() || !graph.handoff_delays.is_empty() {
+    if orders.len() != 1
+        || maps.len() != 1
+        || !graph.random_inputs.is_empty()
+        || !graph.observations.is_empty()
+        || !graph.handoff_delays.is_empty()
+    {
         return Ok(None);
     }
     let o = &orders[0];
@@ -431,6 +436,15 @@ fn expected_upper(
                 .iter()
                 .map(|p| {
                     let node = graph.nodes.iter().find(|n| n.id == p[0]).unwrap();
+                    // A rounded nominal probability (especially for a truncated
+                    // normal) cannot prove an upper bound on expected yield.
+                    if graph.random_inputs.iter().any(|r| {
+                        r.target.field == crate::des::planning::Field::Scrap
+                            && r.target.node == node.id
+                            && r.target.operation == *op
+                    }) {
+                        return 1.;
+                    }
                     let scrap = node
                         .operation_settings
                         .get(op)
@@ -612,6 +626,7 @@ pub(super) fn optimize(
             sink,
             product,
             quantity: cfg.target,
+            deadline_work: cfg.horizon_work.clone(),
             deadline_ms: cfg.horizon_ms,
         });
     }
@@ -641,6 +656,7 @@ pub(super) fn optimize(
     trial.output_plan = None;
     trial.target_good = None;
     trial.portfolio = None;
+    trial.horizon_work = None;
     trial.horizon_ms = Some(cfg.horizon_ms);
     let initial = Schedule {
         orders: cfg.orders.clone(),
@@ -694,7 +710,7 @@ pub(super) fn optimize(
             .entry(route.clone())
             .and_modify(|n| *n = (*n).max(bound as u32));
     }
-    if graph.observations.is_empty(){check_shared_capacity(&cfg.orders, &maps, graph, system)?;}
+    if graph.random_inputs.is_empty() && graph.observations.is_empty(){check_shared_capacity(&cfg.orders, &maps, graph, system)?;}
     let exact_solution = if model.plan_history.is_empty(){exact(&cfg, &initial.orders, &maps, graph, system, || {
         progress(0, 0)
     })?}else{None};

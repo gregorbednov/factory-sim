@@ -1,4 +1,8 @@
-//! On-disk Factory documents. The JSON structures exchanged by the engines remain internal.
+//! Shared storage for Factory Sim and Factory Design.
+//!
+//! The container preserves the engine and editor sections of a Factory project.
+//! Applications own the validation and editing rules for their section data.
+pub mod fsa;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -10,9 +14,15 @@ use std::{
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const MANIFEST: &str = "manifest.json";
-pub(crate) const MAX_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_ENTRIES: usize = 32_768;
-const DIAGRAM: [&str; 3] = ["process_diagram", "diagram_variants", "automation_loops"];
+const DIAGRAM: [&str; 5] = [
+    "process_diagram",
+    "diagram_variants",
+    "automation_loops",
+    "automation_design",
+    "automation_package",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -274,38 +284,115 @@ impl<'a> Reader<'a> {
         ensure!(self.kind() == Kind::Project, "Ожидался проект .factory");
         self.section("planning")
     }
-    /// Plan edits preserve the original bytes of the stand, automation and experiment records.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn replace_plan(mut self, value: &Value) -> Result<Vec<u8>> {
+    pub fn project_product_ids(&mut self) -> Result<BTreeSet<String>> {
+        self.remaining = MAX_BYTES;
+        ensure!(self.kind() == Kind::Project, "Ожидался проект .factory");
+        let scene = self.section("scene")?;
+        Ok(scene
+            .get("products")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|items| items.keys().cloned())
+            .collect())
+    }
+
+    /// Plan edits preserve the original bytes of the stand, automation and experiment records.
+    pub fn replace_plan(self, value: &Value) -> Result<Vec<u8>> {
         ensure!(self.has_plan(), "В проекте отсутствует план");
-        let path = &self.manifest.sections["planning"];
+        self.replace_project_section("planning", value)
+    }
+
+    pub fn replace_automation_fields(
+        mut self,
+        fields: impl IntoIterator<Item = (&'static str, Value)>,
+    ) -> Result<Vec<u8>> {
+        ensure!(self.kind() == Kind::Project, "Ожидался проект .factory");
+        self.remaining = MAX_BYTES;
+        let mut section = if self.manifest.sections.contains_key("automation") {
+            self.section("automation")?
+        } else {
+            Value::Object(Map::new())
+        };
+        let section_fields = section
+            .as_object_mut()
+            .context("invalid automation diagram")?;
+        for (key, value) in fields {
+            ensure!(DIAGRAM.contains(&key), "invalid diagram field {key}");
+            section_fields.insert(key.into(), value);
+        }
+        self.replace_project_section("automation", &section)
+    }
+
+    /// Read the legacy working package without loading the scene, instruments, or simulation.
+    /// Its schema and engineering validation belong to Factory Design.
+    pub fn automation_package(&mut self) -> Result<Option<Value>> {
+        ensure!(self.kind() == Kind::Project, "Ожидался проект .factory");
+        if !self.manifest.sections.contains_key("automation") {
+            return Ok(None);
+        }
+        self.remaining = MAX_BYTES;
+        let mut section = self.section("automation")?;
+        let fields = section
+            .as_object_mut()
+            .context("invalid automation diagram")?;
+        Ok(fields.remove("automation_package"))
+    }
+
+    /// Replace just the working package, preserving the other project records.
+    pub fn replace_automation_package(self, package: Value) -> Result<Vec<u8>> {
+        ensure!(package.is_object(), "invalid automation working package");
+        self.replace_automation_fields([("automation_package", package)])
+    }
+
+    fn replace_project_section(mut self, key: &str, value: &Value) -> Result<Vec<u8>> {
+        let mut new_manifest = None;
+        let path = match self.manifest.sections.get(key) {
+            Some(path) => path.clone(),
+            None => {
+                let mut path = format!("{key}.json");
+                let mut number = 1;
+                while self.archive.index_for_name(&path).is_some() {
+                    path = format!("{key}-{number}.json");
+                    number += 1;
+                }
+                self.manifest.sections.insert(key.into(), path.clone());
+                new_manifest = Some(serde_json::to_vec(&self.manifest)?);
+                ensure!(
+                    self.archive.len() < MAX_ENTRIES,
+                    "Слишком много записей в контейнере"
+                );
+                path
+            }
+        };
         ensure!(
             path != MANIFEST
                 && self
                     .manifest
                     .sections
                     .values()
-                    .filter(|p| *p == path)
+                    .filter(|p| **p == path)
                     .count()
                     == 1,
-            "Раздел планирования должен иметь отдельную запись"
+            "Раздел проекта должен иметь отдельную запись"
         );
-        let plan = serde_json::to_vec(value)?;
-        let mut total = plan.len() as u64;
+        let section = serde_json::to_vec(value)?;
+        let mut total =
+            section.len() as u64 + new_manifest.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        if let Some(manifest) = &new_manifest {
+            writer.start_file(MANIFEST, options)?;
+            writer.write_all(manifest)?;
+            writer.start_file(&path, options)?;
+            writer.write_all(&section)?;
+        }
         for index in 0..self.archive.len() {
             let file = self.archive.by_index(index)?;
             if file.name()? == path.as_str() {
-                ensure!(
-                    total <= MAX_BYTES,
-                    "Проект превышает предельный размер контейнера"
-                );
-                writer.start_file(
-                    path.as_str(),
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-                )?;
-                writer.write_all(&plan)?;
-            } else {
+                writer.start_file(path.as_str(), options)?;
+                writer.write_all(&section)?;
+            } else if new_manifest.is_none() || file.name()? != MANIFEST {
                 total += file.size();
                 ensure!(
                     total <= MAX_BYTES,
@@ -314,6 +401,10 @@ impl<'a> Reader<'a> {
                 writer.raw_copy_file(file)?;
             }
         }
+        ensure!(
+            total <= MAX_BYTES,
+            "Проект превышает предельный размер контейнера"
+        );
         Ok(writer.finish()?.into_inner())
     }
 
@@ -389,6 +480,73 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn working_package_and_model_edits_preserve_each_others_data() -> Result<()> {
+        let legacy = json!({
+            "version": 2,
+            "name": "Линия",
+            "parts": [],
+            "production_model": {"name": "AS-IS"},
+            "automation_design": {"circuits": {}, "devices": {}, "signals": {}},
+            "automation_loops": [{"number": 2}],
+            "automation_package": {"originals": {"drawing": {"source_bytes": "AQID"}}},
+            "experiments": [{"name": "Опыт", "results": {}}]
+        });
+        let source = encode(Kind::Project, legacy.clone())?;
+        let mut reader = Reader::new(&source)?;
+        assert_eq!(
+            reader.automation_package()?,
+            Some(legacy["automation_package"].clone())
+        );
+
+        let issued = reader.replace_automation_package(json!({
+            "originals": legacy["automation_package"]["originals"],
+            "later_design_schema": {"authorization": "И-012"}
+        }))?;
+        let mut original = Reader::new(&source)?;
+        let mut design = Reader::new(&issued)?;
+        for entry in [
+            "manifest.json",
+            "scene.json",
+            "planning.json",
+            "experiments/0.json",
+        ] {
+            assert_eq!(original.bytes(entry)?, design.bytes(entry)?);
+        }
+        let package = design
+            .automation_package()?
+            .context("missing working package")?;
+        assert_eq!(
+            package["originals"],
+            legacy["automation_package"]["originals"]
+        );
+        let changed =
+            design.replace_automation_fields([("automation_loops", json!([{"number": 7}]))])?;
+        let mut sim = Reader::new(&changed)?;
+        assert_eq!(sim.automation_package()?, Some(package));
+        let model = sim.content()?;
+        assert_eq!(model["automation_design"], legacy["automation_design"]);
+        assert_eq!(model["automation_loops"], json!([{"number": 7}]));
+        Ok(())
+    }
+
+    #[test]
+    fn working_package_can_be_added_to_a_project_without_automation() -> Result<()> {
+        let source = encode(Kind::Project, json!({"version":2, "name":"A", "parts":[]}))?;
+        let mut reader = Reader::new(&source)?;
+        assert_eq!(reader.automation_package()?, None);
+        let issued = reader.replace_automation_package(json!({}))?;
+        assert_eq!(Reader::new(&issued)?.automation_package()?, Some(json!({})));
+        assert!(
+            Reader::new(&issued)?
+                .replace_automation_package(json!([]))
+                .is_err()
+        );
+        let standalone = encode(Kind::Equipment, json!({}))?;
+        assert!(Reader::new(&standalone)?.automation_package().is_err());
+        Ok(())
+    }
 
     #[test]
     fn sections_restore_independent_geometry_and_experiment_inputs() -> Result<()> {

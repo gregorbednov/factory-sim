@@ -1,4 +1,5 @@
 const revision = new URL(import.meta.url).search;
+const { mountInputs,formatDuration } = await import("./planning-inputs.js"+revision);
 const { showTravelTimes,mountTravelReview }=await import("./transfer-review.js"+revision);
 const { mountMeasurementReview } = await import("./measurement-review.js" + revision);
 const { mountAdmission } = await import("./admission.js" + revision);
@@ -51,11 +52,14 @@ function reviewSaved(record) {
   byId("seeds").value = record.seeds.join(",");
   const r = record.results;
   observations = undefined;
+  byId("observations-state").textContent = "Наблюдения не загружены";
   transferTimes = r["transfer-times.json"] ?? [];
   byId("review-observations").hidden = !r["physical-observations.factory"];
   byId("save-observations").disabled = !r["physical-observations.factory"];
   byId("save-observations").onclick = null;
   experimentDownloads = {};
+  byId("feedback-latest").checked = false;
+  updateFeedbackState();
   for (const id of [
     "save-transfers",
     "save-transfer-events",
@@ -178,6 +182,7 @@ const eventLabels = {
 const stateLabels = {
   not_released: "не поступило",
   processing: "в обработке",
+  in_process: "в работе",
   blocked: "станок заблокирован",
   source_queue: "входная очередь",
   buffer_queue: "в буфере",
@@ -194,6 +199,9 @@ let experimentDownloads = {};
 let previousScenario;
 let appliedScenario;
 let page = 0;
+let reportPage = "overview";
+let measurementPage = "binding-panel";
+let lastHorizon = 60000;
 let currentScene;
 let currentStand;
 let addMissingStandEquipment;
@@ -255,10 +263,12 @@ export function hasPendingCalculation() {
 }
 
 export function captureProjectModel() {
-  return {savedExperiments, savedExperimentCount, currentExperiment, inputAssignment,inputCommands, draft: scenario.value, saved: savedScenario, optimization:optimizer.capture(), admission:admission.capture(), runs: [...runs], nextDesNumber, observations, transferTimes, experimentDownloads,
+  return {standStart:routeEditor.captureStart(), savedExperiments, savedExperimentCount, currentExperiment, inputAssignment,inputCommands, draft: scenario.value, saved: savedScenario, optimization:optimizer.capture(), admission:admission.capture(), runs: [...runs], nextDesNumber, observations, transferTimes, experimentDownloads,
     standSettings: {source:byId("experiment-source").value,script:byId("experiment-script").value,capture:byId("capture").value,seeds:byId("seeds").value,ticks:byId("ticks").value},
-    previousScenario, appliedScenario, page, selectedRun: byId("runs").value,
-    feedback: byId("scenario-status").textContent};
+    previousScenario, appliedScenario, page, reportPage, measurementPage, lastHorizon,
+    compactReport: byId("show-report").getAttribute("aria-pressed") === "true", selectedRun: byId("runs").value,
+    feedback: byId("scenario-status").firstChild?.textContent ?? "",
+    feedbackError: byId("scenario-status").classList.contains("error")};
 }
 
 export function restoreProjectModel(model) {
@@ -267,6 +277,9 @@ export function restoreProjectModel(model) {
   currentExperiment=model.currentExperiment; inputAssignment=model.inputAssignment;inputCommands=model.inputCommands;
   refreshExperimentLibrary();
   ({previousScenario, appliedScenario, page} = model);
+  reportPage = model.reportPage ?? "overview";
+  lastHorizon = model.lastHorizon ?? 60000;
+  routeEditor.reset(model.standStart);
   setScenario(model.draft, true);
   optimizer.restore(model.optimization);
   admission.restore(model.admission);
@@ -278,10 +291,13 @@ export function restoreProjectModel(model) {
   byId("runs").value = model.selectedRun;
   if (runs.length && byId("runs").selectedIndex < 0) byId("runs").selectedIndex = 0;
   byId("results").hidden = !runs.length;
+  showCompactReport(model.compactReport ?? Boolean(runs.length));
   byId("no-des-results").hidden = Boolean(runs.length);
-  if (runs.length) showRun();
   showAssignmentChoices();
+  if (runs.length) showRun();
   for(const id of ["experiment-scene","commands","assignment-file","transfer-feedback-file"])byId(id).value="";
+  status("comparison-status");
+  status("travel-status");
   byId("experiment-source").value=model.standSettings?.source??"current";
   byId("experiment-script").value=model.standSettings?.script??"file";
   byId("capture").value=model.standSettings?.capture??"durations";
@@ -290,6 +306,7 @@ export function restoreProjectModel(model) {
   for(const id of ["experiment-source","experiment-script","capture"])byId(id).dispatchEvent(new Event("change"));
   for(const id of ["save-transfers","save-transfer-events","save-feedback","save-revision","save-comparison"]){byId(id).hidden=true;byId(id).onclick=null;}
   experimentDownloads={};
+  byId("feedback-latest").checked = false;
   for(const [id,entry] of Object.entries(model.experimentDownloads??{})) rememberDownload(id,...entry);
   byId("measurement-line").value="current";
   byId("measurement-name").value="Вариант по замерам";
@@ -305,19 +322,32 @@ export function restoreProjectModel(model) {
     ? () => download(model.observations, "physical-observations.json") : null;
   if (model.observations) setObservations(model.observations);
   else measureReview.refresh();
-  status("scenario-status", model.feedback);
+  updateFeedbackState();
+  selectMeasurement(model.measurementPage ?? "binding-panel");
+  if (model.feedbackError && model.feedback) modelError(model.feedback, scenario.value);
+  else status("scenario-status", model.feedback);
 }
 
-export function openProjectModel(project, fallback) {
+export function openProjectModel(project, fallback, engine) {
   const initial=project.production_model ?? (fallback && JSON.parse(fallback));
   if (initial && !initial.planning_origin) {
     const origin = initial.technology?.workplace?.clock?.start ?? project.production?.start;
     if (origin) initial.planning_origin = origin;
   }
-  const draft=initial ? JSON.stringify(initial,null,2) : fallback;
-  const preset = project.production_model?.optimization_preset;
-  restoreProjectModel({savedExperiments:project.experiments??[],draft, saved: draft, runs: [], page: 0, selectedRun: "", feedback: "",
-    optimization: preset && {config:preset, open:true}});
+  let draft=initial ? JSON.stringify(initial,null,2) : fallback;
+  let preset = project.production_model?.optimization_preset;
+  let feedback = "";
+  // Keep archived runs unchanged. A draft with an invalid calendar can still be repaired.
+  if (initial?.horizon_work || initial?.accepted_plan || initial?.portfolio || preset) {
+    try {
+      draft = engine.recalculate_planning_dates(draft);
+      preset = JSON.parse(draft).optimization_preset;
+    } catch (error) {
+      feedback = errorText(error);
+    }
+  }
+  restoreProjectModel({savedExperiments:project.experiments??[],draft, saved: draft, runs: [], page: 0, selectedRun: "", feedback,
+    optimization: preset && {config:preset}});
 }
 
 export async function defaultScenario() {
@@ -394,7 +424,9 @@ function setScenario(value, loaded = false, record = true) {
     byId("plan-settings").hidden=Boolean(model.portfolio);
     for (const el of byId("plan-settings").querySelectorAll("input,select")) el.disabled=Boolean(model.portfolio);
     byId("plan-trials").value = model.trials ?? 1;
-    byId("plan-horizon").value = model.horizon_ms ?? "";
+    if (model.horizon_ms != null) lastHorizon = model.horizon_ms;
+    planningInputs.refresh(model, lastHorizon);
+    byId("plan-unlimited").checked = model.horizon_ms == null;
     byId("plan-target").value = model.target_good ?? "";
     const routes = model.technology?.system?.routes ?? [];
     byId("output-mode-field").hidden = Boolean(model.portfolio) || (!routes.length && !model.output_plan);
@@ -412,6 +444,7 @@ function setScenario(value, loaded = false, record = true) {
     updateOutputFields();
   } catch { /* Keep incomplete scenario drafts editable. */ }
   if (!loaded && runs.length && currentRun()) showRun();
+  byId("production-error").hidden = true;
   byId("scenario-status").replaceChildren();
   scenario.removeAttribute("aria-invalid");
   byId("run").disabled = byId("run-next").disabled = !value.trim();
@@ -419,7 +452,6 @@ function setScenario(value, loaded = false, record = true) {
   byId("undo-binding").disabled = !previousScenario || value !== appliedScenario;
   if (loaded) {
     savedScenario = value;
-    routeEditor.reset();
   }
   refreshDraftStatus();
   routeEditor.refresh();
@@ -427,9 +459,10 @@ function setScenario(value, loaded = false, record = true) {
 
 function setBusy(kind) {
   task = kind;
-  for (const id of ["validate-des", "observe", "apply", "make-assignment", "apply-transfer"]) {
+  for (const id of ["validate-des", "observe", "apply", "make-assignment"]) {
     byId(id).disabled = Boolean(kind);
   }
+  updateFeedbackState();
   byId("cancel").disabled = kind !== "observe";
   measureReview.update();
 
@@ -515,7 +548,7 @@ function showAssignmentChoices() {
   }
   choose.replaceChildren(options);
   if (retainSelection) choose.value = selected;
-  byId("export-assignment").hidden = choose.options.length === 0;
+  document.querySelector('[data-report="assignment"]').hidden = choose.options.length === 0;
 }
 
 function showMetrics(id, entries) {
@@ -532,6 +565,49 @@ function showMetrics(id, entries) {
   }
 }
 
+function showCompactReport(show) {
+  byId("show-report").disabled = !runs.length;
+  byId("show-report").setAttribute("aria-pressed", String(show));
+  byId("show-setup").setAttribute("aria-pressed", String(!show));
+  document.querySelector(".des-workbench").scrollTop = 0;
+}
+byId("show-setup").onclick = () => showCompactReport(false);
+byId("show-report").onclick = () => showCompactReport(true);
+
+function selectReport(name) {
+  const tabs = document.querySelectorAll("[data-report]");
+  reportPage = [...tabs].some(tab => tab.dataset.report === name && !tab.hidden) ? name : "overview";
+  for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.report === reportPage));
+  for (const panel of document.querySelectorAll("[data-report-panel]")) panel.hidden = panel.dataset.reportPanel !== reportPage;
+  byId("first-trial-scope").hidden = reportPage === "overview" || reportPage === "summary" || !(currentRun()?.summary.monte_carlo?.trials > 1);
+}
+for (const tab of document.querySelectorAll("[data-report]")) {
+  tab.onclick = () => {
+    selectReport(tab.dataset.report);
+    document.querySelector(".report-body").scrollTop = 0;
+  };
+}
+
+function showEquipment(summary, nodes) {
+  const body = byId("node-times"), supplies = byId("supply-rows");
+  body.replaceChildren();
+  supplies.replaceChildren();
+  const maximum = Object.values(summary.nodes).reduce((max, n) => Math.max(max, n.processing_ms, n.blocked_ms), 1);
+  for (const [id, n] of Object.entries(summary.nodes)) {
+    row(body, [nodes.get(id)?.name ?? id, "", "", n.failures ?? 0, n.maintenance_ms ?? 0, n.repair_ms ?? 0]);
+    for (const [index, value] of [[1, n.processing_ms], [2, n.blocked_ms]]) {
+      const bar = document.createElement("span");
+      bar.className = "timing-bar";
+      bar.style.setProperty("--amount", (value / maximum * 100) + "%");
+      body.lastElementChild.cells[index].append(bar, time.format(value / 1000));
+    }
+  }
+  for (const [id, supply] of Object.entries(summary.supplies ?? {})) {
+    row(supplies, [nodes.get(id)?.name ?? id, supply.deliveries, supply.delayed, supply.stock]);
+  }
+  byId("supply-report").hidden = !supplies.childElementCount;
+}
+
 function showRun() {
   const { summary, events, technology, input } = currentRun();
   const current = input === scenario.value;
@@ -541,37 +617,49 @@ function showRun() {
   const nodes = new Map(graph?.nodes.map(node => [node.id, node]));
   const operations = new Map(graph?.system?.operations.map(op => [op.id, op.name]));
 
-  const series = summary.monte_carlo;
+  const series = summary.monte_carlo, output = summary.planned_output;
   byId("trial-results").hidden = !series;
-  if (series) {
+  byId("series-overview").hidden = !(series?.trials > 1);
+  byId("des-attainment").hidden = series?.target_hits == null;
+  byId("controller-errors").hidden = !series?.controller_error_trials;
+  if (series?.controller_error_trials) byId("controller-errors").textContent = "Испытаний с ошибками контроллера · " + series.controller_error_trials;
+  if (series?.target_hits != null) {
+    byId("target-name").textContent = model.portfolio ? "Выполнение портфеля заказов" : "План годных · " + model.target_good + " шт.";
+    byId("target-count").textContent = "Успешных испытаний · " + series.target_hits + " / " + series.trials;
+    byId("target-rate").textContent = time.format(100 * series.target_hits / series.trials) + "%";
+    byId("target-progress").max = series.trials;
+    byId("target-progress").value = series.target_hits;
+    byId("des-attainment").classList.toggle("no-hits", series.target_hits === 0);
+  }
+  if (series?.trials > 1) {
+    byId("trial-heading").textContent = "Испытания Монте-Карло · " + series.trials;
     showMetrics("trial-metrics", [
-      ["Испытаний", series.trials],
-      [(summary.planned_output ? "Годные по плановой техкарте" : "Годные") + ", среднее (мин–макс)", time.format(series.good_mean) + " (" + series.good_min + "–" + series.good_max + ")"],
+      [model.portfolio ? "Годные по портфелю, среднее" : output ? "Годные по техкарте, среднее" : "Годные, среднее", time.format(series.good_mean)],
+      ["Годные, мин–макс", series.good_min + "–" + series.good_max],
       ["Брак, среднее", time.format(series.scrap_mean)],
+      ["Средняя длительность", time.format(series.end_mean_ms / 1000) + " с"],
+      ["Длительность, P90", time.format(series.end_p90_ms / 1000) + " с"],
       ["Отказы, среднее", time.format(series.failures_mean)],
-      ["Длительность, среднее, с", time.format(series.end_mean_ms / 1000)],
-      ["Длительность, P90, с", time.format(series.end_p90_ms / 1000)],
-      ...(series.target_hits == null ? [] : [[model.output_plan?.mode === "fixed" && summary.planned_output?.batch_target == null ? "Все попытки завершены" : model.output_plan ? "Достигнут план годных" : "Выполнен план", series.target_hits + "/" + series.trials + " (" + time.format(100 * series.target_hits / series.trials) + "%)"]])
     ]);
   }
-  const output = summary.planned_output;
+  byId("first-trial-heading").textContent = series?.trials > 1 ? "Первое испытание" : "Результат испытания";
+  byId("route-output").hidden = !output;
+  if (output) showMetrics("route-metrics", [
+    ...(output.batch_target == null ? [] : [["Размер партии с резервом", output.batch_target]]),
+    ["Запущено, шт.", output.started_units], ["Годные", output.good], ["Потери выпуска, шт.", output.lost_units],
+  ]);
   showMetrics("metrics", [
-    ...(output?.batch_target != null ? [["Размер партии с резервом",output.batch_target]] : []),
-    ...(output ? [["Запущено по плановой техкарте, шт.", output.started_units], ["Годные по техкарте", output.good],
-      ["Потери выпуска по техкарте", output.lost_units]] : []),
-    ...Object.entries(summary.supplies ?? {}).flatMap(([id,s])=>{
-      const name=nodes.get(id)?.name ?? id;
-      return [[name+" · поступило партий",s.deliveries],[name+" · задержано поставок",s.delayed],[name+" · заготовок в запасе",s.stock]];
-    }),
     ["Годные", summary.good],
     ["Брак", summary.scrap],
     ...(summary.components_good || summary.components_scrap ? [
       ["Компонентов выпущено", summary.components_good ?? 0],
       ["Компонентов забраковано", summary.components_scrap ?? 0],
     ] : []),
-    [technology ? "Узлов с остатком" : "Осталось заданий", summary.remaining.length],
+    [graph?.system ? "Незавершённые партии" : technology ? "Узлов с остатком" : "Осталось заданий", summary.remaining.length],
     ["Время, с", time.format(summary.end_ms / 1000)],
   ]);
+  byId("event-total").textContent = " · " + events.length;
+  selectReport(reportPage);
   const journal = byId("events");
   journal.replaceChildren();
   const pages = Math.max(1, Math.ceil(events.length / pageSize));
@@ -597,12 +685,8 @@ function showRun() {
     }
   }
   if (!events.length) row(journal, ["—", "За период событий нет"]);
-  const processing = Object.entries(summary.nodes).map(([node, metrics]) => (
-    (nodes.get(node)?.name ?? node) + "   обработка " + time.format(metrics.processing_ms / 1000)
-      + " с   блокировка " + time.format(metrics.blocked_ms / 1000) + " с"
-      + (metrics.failures || metrics.maintenance_ms ? "   отказы " + (metrics.failures ?? 0)
-        + "   ремонт " + time.format((metrics.repair_ms ?? 0)/1000) + " с   ТО " + time.format((metrics.maintenance_ms ?? 0)/1000) + " с" : "")
-  ));
+  showEquipment(summary, nodes);
+  byId("des-summary").textContent = currentRun().files.summary;
   const buffers = Object.entries(summary.buffer_peaks).map(([stage, peak]) => stage + "   пик буфера " + peak);
   if (technology) {
     for (const [node, peak] of Object.entries(summary.accumulator_peaks ?? {})) buffers.push(node + "   пик загрузки " + time.format(peak / 100) + "%");
@@ -612,11 +696,12 @@ function showRun() {
     return order + "   " + (stateLabels[state] ?? state) + (deficit ? "   дефицит " + deficit : "");
   });
   const source = "Входная очередь   пик " + summary.source_queue_peak;
-  byId("details").textContent = [...processing, source, ...buffers, ...pending].join("\n");
+  byId("details").textContent = [source, ...buffers, ...pending].join("\n");
 }
 
 function setObservations(content) {
   observations=content;
+  byId("observations-state").textContent = content ? "Наблюдения загружены" : "Наблюдения не загружены";
   byId("review-observations").hidden=!content || byId("capture").value!=="durations";
   measureReview.refresh();
 }
@@ -644,7 +729,12 @@ function updateOutputFields() {
   byId("output-route-field").hidden = !mode;
   byId("output-route").required = Boolean(mode);
   byId("plan-target").required = Boolean(mode);
-  byId("plan-horizon").required = mode === "good";
+  const unlimited = byId("plan-unlimited");
+  if (mode === "good") unlimited.checked = false;
+  unlimited.disabled = mode === "good" || byId("plan-settings").hidden;
+  byId("horizon-unit").disabled = byId("plan-horizon").disabled = unlimited.checked || byId("plan-settings").hidden;
+  byId("plan-horizon").required = !unlimited.checked;
+  byId("plan-unlimited").parentElement.title = mode === "good" ? "Для восполнения потерь нужна ограниченная длительность." : "";
   byId("plan-target-label").textContent = "План годных изделий, шт.";
 }
 
@@ -657,7 +747,7 @@ byId("clear-portfolio").onclick=()=>{
 function readPlan() {
   const optional = id => byId(id).value === "" ? null : byId(id).valueAsNumber;
   return {kind:"plan", trials:byId("plan-trials").valueAsNumber,
-    horizon_ms:optional("plan-horizon"), target_good:optional("plan-target"),
+    horizon_ms:byId("plan-unlimited").checked ? null : planningInputs.read(), target_good:optional("plan-target"),
     output_plan:byId("output-mode-field").hidden ? null : {mode:byId("output-mode").value, route:byId("output-route").value,
       ...(appliedExecution ? {execution:appliedExecution} : byId("output-mode").value==="fixed" ? {reserve:{basis:byId("reserve-basis").value,percent:byId("reserve-percent").valueAsNumber}} : {})}};
 }
@@ -665,20 +755,31 @@ function readPlan() {
 function withPlan(engine, input, plan) {
   const model = JSON.parse(input);
   if (model.portfolio) return input;
-  if ((model.trials ?? 1) === plan.trials && (model.horizon_ms ?? null) === plan.horizon_ms
+  const work=plan.horizon_ms==null ? undefined : planningInputs.work();
+  const unit=planningInputs.unit();
+  const same=JSON.stringify(model.horizon_work)===JSON.stringify(work) && (model.horizon_unit??"min")===unit;
+  if (same && (model.trials ?? 1) === plan.trials && (model.horizon_ms ?? null) === plan.horizon_ms
       && (model.target_good ?? null) === plan.target_good
       && model.output_plan?.mode === plan.output_plan?.mode && model.output_plan?.route === plan.output_plan?.route
       && model.output_plan?.execution?.dispatch === plan.output_plan?.execution?.dispatch && model.output_plan?.execution?.max_cycles === plan.output_plan?.execution?.max_cycles
       && model.output_plan?.reserve?.basis === plan.output_plan?.reserve?.basis && model.output_plan?.reserve?.percent === plan.output_plan?.reserve?.percent) return input;
-  return engine.production_editor_edit(input, JSON.stringify(plan));
+  const result=JSON.parse(engine.production_editor_edit(input, JSON.stringify(plan)));
+  if(unit)result.horizon_unit=unit;
+  if(work) {
+    result.horizon_work=work;
+    return engine.recalculate_planning_dates(JSON.stringify(result));
+  }
+  delete result.horizon_work;
+  return JSON.stringify(result,null,2);
 }
 
 byId("plan-settings").addEventListener("change", event => {
+  if (event.target.id === "plan-unlimited") updateOutputFields();
   if (["output-mode","output-route"].includes(event.target.id)) {
     appliedExecution = undefined;
     updateOutputFields();
     if (byId("plan-target").required && byId("plan-target").value === "") byId("plan-target").value = 10;
-    if (byId("plan-horizon").required && byId("plan-horizon").value === "") byId("plan-horizon").value = 60000;
+    if (byId("plan-horizon").required && byId("plan-horizon").value === "") planningInputs.display(60000);
   }
   if (event.target.matches("input,select")) savePlanSettings();
 });
@@ -723,10 +824,13 @@ function startWaitingJobs() {
           if (select) {
             byId("runs").value = String(runs.length - 1);
             page = 0;
+            reportPage = "overview";
+            document.querySelector(".report-body").scrollTop = 0;
             showAssignmentChoices();
             showRun();
           }
           byId("results").hidden = false;
+          if (select) showCompactReport(true);
           byId("no-des-results").hidden = true;
           startWaitingJobs();
         },
@@ -746,9 +850,9 @@ byId("scenario-form").addEventListener("submit", async event => {
     const input = withPlan(engine, draft, plan);
     if (input !== draft && scenario.value === draft) setScenario(input);
     const number = nextDesNumber++;
-    const duration = plan.horizon_ms === null ? "до завершения" : plan.horizon_ms + " мс";
-    const target = plan.target_good === null ? "" : " · план " + plan.target_good;
     const model = JSON.parse(input);
+    const duration = plan.horizon_ms === null ? "до завершения" : formatDuration(plan.horizon_ms,model.horizon_unit,model.technology?.workplace?.clock,model.horizon_work);
+    const target = plan.target_good === null ? "" : " · план " + plan.target_good;
     const output = plan.output_plan;
     const route = output && model.technology.system.routes.find(r => r.id === output.route);
     const mode = output ? " · " + (output.mode === "fixed" ? "партия с резервом" : "до числа годных") + " · " + route.name : "";
@@ -770,6 +874,7 @@ byId("scenario-form").addEventListener("submit", async event => {
     row.append(label, progress, cancel);
     byId("des-jobs").append(row);
     desJobs.set(number, job);
+    showCompactReport(false);
     status("scenario-status", "");
     document.dispatchEvent(new CustomEvent("production-panel", {detail:"calculation"}));
     startWaitingJobs();
@@ -779,18 +884,32 @@ byId("validate-des").addEventListener("click", () => {
   const input = scenario.value;
   work("validate", { scenario: input }, {
     result: () => {
+      if (input !== scenario.value) return;
       scenario.removeAttribute("aria-invalid");
-      status("scenario-status", input === scenario.value ? "Сценарий прошёл проверку." : "Проверена предыдущая версия модели.");
+      status("scenario-status", "Сценарий прошёл проверку.");
     },
     error: (error) => {
-      scenario.setAttribute("aria-invalid", "true");
+      if (input === scenario.value) scenario.setAttribute("aria-invalid", "true");
       modelError(error,input);
     },
   });
 });
 function modelError(error, input) {
-  status("scenario-status", error, true);
   if (input !== scenario.value) return;
+  const message = String(error).replace("add a source and a consumer to the route",
+    "Маршрут не готов к расчёту. Соедините карточки заготовки и изделия через нужные операции.");
+  status("scenario-status", message, true);
+  const routes = document.querySelector('[data-technology-page="maps"]');
+  let hasRoutes = false;
+  try { hasRoutes = Boolean(JSON.parse(input).technology?.system); }
+  catch { /* The original parser error is already shown. */ }
+  if (hasRoutes) {
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = "К маршрутам";
+    action.onclick = () => routes.click();
+    byId("scenario-status").append(action);
+  }
   for (const issue of routeEditor.missingPaths()) {
     const action = document.createElement("button");
     action.type = "button";
@@ -805,6 +924,7 @@ function modelError(error, input) {
 
 byId("runs").addEventListener("change", () => {
   page = 0;
+  document.querySelector(".report-body").scrollTop = 0;
   showAssignmentChoices();
   showRun();
 });
@@ -814,7 +934,7 @@ for (const button of document.querySelectorAll("[data-export]")) {
   button.addEventListener("click", () => {
     const key = button.dataset.export;
     const extension = key === "events" ? "csv" : "json";
-    const name = key + "-" + (Number(byId("runs").value) + 1) + "." + extension;
+    const name = key + "-" + currentRun().number + "." + extension;
     download(currentRun().files[key], name, key === "events" ? "text/csv" : "application/json");
   });
 }
@@ -842,6 +962,7 @@ byId("assignment-form").addEventListener("submit", (event) => {
 });
 
 function showExperimentDownloads() {
+  updateFeedbackState();
   const capture=byId("capture").value;
   byId("save-observations").hidden=capture!=="durations";
   for(const [id,mode] of [["save-transfers","transfers"],["save-transfer-events","transfers"],["save-feedback","assignment"]]){
@@ -1005,6 +1126,27 @@ byId("binding-form").onsubmit=event=>{
     },error:e=>status("binding-status",errorText(e),true)
   });
 };
+function updateFeedbackState() {
+  const file = byId("transfer-feedback-file");
+  const available = Boolean(experimentDownloads["save-feedback"]);
+  const latest = available && byId("feedback-latest").checked;
+  byId("feedback-latest-field").hidden = !available;
+  byId("review-feedback").hidden = !available || byId("capture").value !== "assignment" ||
+    document.querySelector('[data-review="transfer-recalculation"]').hidden;
+  file.disabled = latest;
+  file.parentElement.hidden = latest;
+  byId("apply-transfer").disabled = Boolean(task) || (!latest && !file.files.length);
+  byId("feedback-state").textContent = latest ? "Ответ последнего эксперимента" :
+    file.files.length ? "Файл ответа выбран" : available ? "Получен ответ стенда" : "Нужен ответ стенда";
+}
+byId("transfer-feedback-file").addEventListener("change", updateFeedbackState);
+byId("feedback-latest").onchange = updateFeedbackState;
+byId("review-feedback").onclick = () => {
+  byId("feedback-latest").checked = true;
+  updateFeedbackState();
+  selectMeasurement("transfer-recalculation");
+  document.dispatchEvent(new CustomEvent("go-to-planning", {detail:"measurements"}));
+};
 byId("recalculation-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (task) return;
@@ -1016,7 +1158,9 @@ byId("recalculation-form").addEventListener("submit", async (event) => {
   const replication = byId("feedback-replication").value;
   setBusy("reading");
   try {
-    const feedback = await readFactory(byId("transfer-feedback-file").files[0],"feedback");
+    const feedback = byId("transfer-feedback-file").disabled
+      ? experimentDownloads["save-feedback"][0]
+      : await readFactory(byId("transfer-feedback-file").files[0],"feedback");
     setBusy(undefined);
     status("comparison-status", "Выполняется пересчёт…");
     work("apply-transfer", { scenario: input, feedback, replication }, {
@@ -1039,7 +1183,9 @@ byId("recalculation-form").addEventListener("submit", async (event) => {
 });
 
 function showLegacyTools(cells) {
-  byId("transfer-recalculation").hidden = !cells;
+  document.querySelector('[data-review="transfer-recalculation"]').hidden = !cells;
+  updateFeedbackState();
+  if (!cells && measurementPage === "transfer-recalculation") selectMeasurement("binding-panel");
 }
 function rememberDownload(id, content, filename, mime="application/json") {
   experimentDownloads[id]=[content,filename,mime];
@@ -1050,6 +1196,7 @@ function rememberDownload(id, content, filename, mime="application/json") {
 }
 function paintTransferTimes(){
   const data=transferTimes,s=scenario.value;
+  byId("transfers-state").textContent = data.length ? "Есть замеры перемещений" : "Вручную или по замерам стенда";
   showTravelTimes(byId("travel-results"),data);
   if(data.length)loadEngine().then(engine=>{
     if(data===transferTimes && s===scenario.value)showTravelTimes(byId("travel-results"),data,JSON.parse(engine.planned_transfer_norms(s)));
@@ -1058,24 +1205,39 @@ function paintTransferTimes(){
   travelReview.refresh();
 }
 const travelReview=mountTravelReview({byId,loadEngine,scenario,times:()=>transferTimes,setScenario});
+function selectMeasurement(id) {
+  const tasks = document.querySelectorAll("[data-review]");
+  measurementPage = [...tasks].some(task => task.dataset.review === id && !task.hidden) ? id : "binding-panel";
+  for (const task of tasks) task.setAttribute("aria-pressed", String(task.dataset.review === measurementPage));
+  for (const panel of document.querySelectorAll("[data-review-panel]")) panel.hidden = panel.id !== measurementPage;
+  byId("observations-state").textContent = observations ? "Наблюдения загружены" : "Наблюдения не загружены";
+  if (measurementPage === "planned-transfers") travelReview.refresh();
+}
+for (const task of document.querySelectorAll("[data-review]")) task.onclick = () => selectMeasurement(task.dataset.review);
+byId("open-observations").onclick = () => byId("observations").click();
 byId("review-travel").onclick=()=>{
+  selectMeasurement("planned-transfers");
   document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"measurements"}));
-  byId("planned-transfers").open=true;
-  requestAnimationFrame(()=>byId("planned-transfers").scrollIntoView({block:"start"}));
+};
+byId("review-observations").onclick=()=>{
+  selectMeasurement("binding-panel");
+  document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"measurements"}));
 };
 const measureReview=mountMeasurementReview({byId,loadEngine,scenario,observations:()=>observations,busy:()=>!!task});
-byId("review-observations").onclick=()=>document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"measurements"}));
 byId("review-orders").onclick=()=>document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"orders"}));
 byId("review-project").onclick=()=>document.dispatchEvent(new CustomEvent("go-to-planning",{detail:"modeling"}));
 byId("launch-stand-experiment").onclick=()=>document.dispatchEvent(new CustomEvent("production-experiment-node",{detail:{}}));
 
 
+const planningInputs = mountInputs({byId, scenario, loadEngine, setScenario, report:message=>status("scenario-status",message)});
 const admission = mountAdmission({byId,scenario,spawnWorker,setScenario,loadEngine,scene:()=>currentScene?.()});
 const optimizer = mountOptimizer({byId, scenario, spawnWorker, setScenario, download});
 const routeEditor = mountRouteEditor({
   root: byId("route-editor"),
   read: () => scenario.value,
   write: setScenario,
+  writeSynced: value => setScenario(value, false, false),
+  download,
   stand: () => currentStand,
   addMissing: model => addMissingStandEquipment?.(model),
   scene: () => currentScene?.(),

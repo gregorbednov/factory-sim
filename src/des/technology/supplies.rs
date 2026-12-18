@@ -1,10 +1,11 @@
+use crate::des::planning::{Draws, Field::{Period, Quantity, Delay, Chance}};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BinaryHeap, VecDeque},
 };
 
 use anyhow::{Result, ensure};
-use rand::{Rng, SeedableRng};
+use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
 use super::{Supply, Technology, roll_scrap};
@@ -26,11 +27,12 @@ struct Request {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum EventKind {
     Due,
-    Arrival,
+    Arrival(u32),
 }
 
 #[derive(Default)]
 pub(super) struct Supplies {
+    draws: Draws,
     sources: BTreeMap<String, Source>,
     calendar: BinaryHeap<Reverse<(u64, String, EventKind)>>,
 }
@@ -44,7 +46,14 @@ pub(super) struct Allocation {
 
 impl Supplies {
     pub fn new(graph: &Technology, seed: u64) -> Self {
-        let mut result = Self::default();
+        let mut result = Self {
+            draws: Draws::new(
+                &graph.random_inputs,
+                seed,
+                &[Period, Quantity, Delay, Chance],
+            ),
+            ..Self::default()
+        };
         for node in &graph.nodes {
             let Some(config) = node.supply else { continue };
             let key = node.id.bytes().fold(seed ^ 0xb251683a278d5291, |v, b| {
@@ -103,29 +112,39 @@ impl Supplies {
             let source = self.sources.get_mut(&id).unwrap();
             let cfg = source.config;
             let stats = summary.supplies.entry(id.clone()).or_default();
-            let delayed =
-                kind == EventKind::Due && roll_scrap(&mut source.rng, cfg.delay_probability);
+            let quantity = match kind {
+                EventKind::Due => self.draws.time(Quantity, &id, "", cfg.quantity.into()) as u32,
+                EventKind::Arrival(quantity) => quantity,
+            };
+            let delayed = kind == EventKind::Due
+                && roll_scrap(
+                    &mut source.rng,
+                    self.draws
+                        .probability(Chance, &id, "", cfg.delay_probability),
+                );
             if kind == EventKind::Due {
                 self.calendar.push(Reverse((
-                    now.saturating_add(cfg.period_ms),
+                    now.saturating_add(self.draws.time(Period, &id, "", cfg.period_ms)),
                     id.clone(),
                     EventKind::Due,
                 )));
             }
             if delayed {
                 // Positive geometric delay in milliseconds, with the specified conditional mean.
-                let u = source.rng.sample::<f64, _>(rand::distributions::Open01);
-                let delay = (u.ln() / (-1.0 / cfg.mean_delay_ms as f64).ln_1p()).floor() as u64 + 1;
+                let delay = self.draws.sample(Delay, &id, "", "").map_or_else(
+                    || crate::des::planning::geometric(&mut source.rng, cfg.mean_delay_ms),
+                    |v| v as u64,
+                );
                 self.calendar.push(Reverse((
                     now.saturating_add(delay),
                     id.clone(),
-                    EventKind::Arrival,
+                    EventKind::Arrival(quantity),
                 )));
                 stats.delayed += 1;
             } else {
                 stats.deliveries += 1;
-                stats.received += u64::from(cfg.quantity);
-                source.stock += u64::from(cfg.quantity);
+                stats.received += u64::from(quantity);
+                source.stock += u64::from(quantity);
             }
             ensure!(
                 events.len() < 200_000,
@@ -144,7 +163,7 @@ impl Supplies {
                 stage: None,
                 node: Some(id),
                 operation: None,
-                quantity: Some(u64::from(cfg.quantity)),
+                quantity: Some(u64::from(quantity)),
             });
         }
         Ok(())

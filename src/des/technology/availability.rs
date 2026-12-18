@@ -1,7 +1,11 @@
+use crate::des::planning::{
+    Draws,
+    Field::{Repair, Uptime},
+};
 use std::collections::BTreeMap;
 
 use anyhow::{Result, ensure};
-use rand::{Rng, SeedableRng};
+use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
@@ -12,8 +16,10 @@ use crate::des::{
 };
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Maintenance {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub duration_unit: String,
     pub start_ms: u64,
     pub end_ms: u64,
 }
@@ -27,8 +33,8 @@ pub struct Reliability {
 
 pub(super) fn validate(node: &Node) -> Result<()> {
     ensure!(
-        node.kind == Kind::Machine || (node.maintenance.is_empty() && node.reliability.is_none()),
-        "maintenance and repairs require a machining center: {}",
+        node.kind == Kind::Machine || (node.reliability.is_none() && (node.kind == Kind::Assembly || node.maintenance.is_empty())),
+        "maintenance requires processing equipment and repairs require a machining center: {}",
         node.name
     );
     ensure!(
@@ -51,6 +57,7 @@ pub(super) fn validate(node: &Node) -> Result<()> {
 }
 
 struct Center {
+    recurring: Option<String>,
     calendar: Vec<Maintenance>,
     repairs: Vec<Maintenance>,
     reliability: Option<Reliability>,
@@ -82,6 +89,7 @@ impl Center {
 }
 
 pub(super) struct Availability {
+    draws: Draws,
     centers: BTreeMap<String, Center>,
     horizon: Option<u64>,
     failures: usize,
@@ -122,6 +130,11 @@ impl Availability {
                 (
                     n.id.clone(),
                     Center {
+                        recurring: n
+                            .work
+                            .as_ref()
+                            .filter(|w| !w.maintenance_calendar.is_empty())
+                            .map(|w| w.maintenance_calendar.clone()),
                         calendar,
                         repairs: Vec::new(),
                         reliability: n.reliability,
@@ -133,6 +146,7 @@ impl Availability {
             })
             .collect();
         Self {
+            draws: Draws::new(&graph.random_inputs, seed, &[Repair, Uptime]),
             centers,
             horizon,
             failures: 0,
@@ -147,6 +161,40 @@ impl Availability {
                 wake(r.end_ms);
             }
         }
+    }
+
+    // Use the same half-open windows and clock as the shop, without exposing
+    // any future sampled failures to the dispatcher.
+    pub fn scheduled_stops(
+        &self,
+        graph: &Technology,
+        now: u64,
+    ) -> Result<std::collections::BTreeSet<&str>> {
+        let mut stopped = std::collections::BTreeSet::new();
+        for (id, center) in &self.centers {
+            let windows = &center.calendar;
+            let in_window = windows
+                .get(windows.partition_point(|w| w.end_ms <= now))
+                .is_some_and(|w| w.start_ms <= now);
+            let recurring = if let (Some(key), Some(place)) = (&center.recurring, &graph.workplace)
+            {
+                let time = place
+                    .start()
+                    .checked_add_signed(chrono::TimeDelta::milliseconds(now as i64))
+                    .ok_or_else(|| anyhow::anyhow!("Дата вне календаря ТО"))?;
+                place
+                    .clock
+                    .calendars
+                    .get(key)
+                    .is_some_and(|cal| cal.on_duty(time))
+            } else {
+                false
+            };
+            if in_window || recurring {
+                stopped.insert(id.as_str());
+            }
+        }
+        Ok(stopped)
     }
 
     pub fn unavailable(&self, id: &str, now: u64) -> bool {
@@ -233,8 +281,11 @@ impl Availability {
                 && c.life.is_none()
             {
                 // Constant failure probability per working millisecond: E[lifetime] = MTBF.
-                let u = c.rng.sample::<f64, _>(rand::distributions::Open01);
-                c.life = Some((u.ln() / (-1.0 / r.mtbf_ms as f64).ln_1p()).floor() as u64 + 1);
+                let life = self.draws.sample(Uptime, id, "", "").map_or_else(
+                    || crate::des::planning::geometric(&mut c.rng, r.mtbf_ms),
+                    |v| v as u64,
+                );
+                c.life = Some(life);
             }
             let until = c
                 .calendar
@@ -250,8 +301,9 @@ impl Availability {
                     self.failures += 1;
                     ensure!(self.failures <= 200_000, "too many failures in one trial");
                     c.repairs.push(Maintenance {
+                        duration_unit: String::new(),
                         start_ms: now,
-                        end_ms: now + r.repair_ms,
+                        end_ms: now + self.draws.time(Repair, id, "", r.repair_ms),
                     });
                     c.life = None;
                 }
@@ -298,6 +350,7 @@ impl Availability {
                         "technology run exceeds the event limit"
                     );
                     windows.push(Maintenance {
+                        duration_unit: String::new(),
                         start_ms: cursor,
                         end_ms: next,
                     });

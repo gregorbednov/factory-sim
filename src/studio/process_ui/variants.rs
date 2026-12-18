@@ -6,15 +6,20 @@ use super::Edit;
 use super::Language;
 use crate::project::{
     Project,
-    diagram::{DiagramKind, DiagramVariant, InstrumentNotation, LinkChange, ProcessDiagram},
+    diagram::{
+        DiagramKind, DiagramVariant, InstrumentNotation, LinkChange, ProcessDiagram, SpdsView,
+    },
 };
 
 #[derive(Default)]
 pub(super) struct Controls {
     pub active: Option<String>,
     new_name: String,
+    create_open: bool,
     new_kind: DiagramKind,
     new_notation: InstrumentNotation,
+    new_spds: Option<SpdsView>,
+    new_circuit: Option<String>,
     rename: String,
     source: Option<String>,
     selected_links: BTreeSet<LinkChange>,
@@ -49,46 +54,9 @@ impl Controls {
                         ui.selectable_value(&mut self.active, Some(id.clone()), &variant.name);
                     }
                 });
-            ui.menu_button(language.text("New variant…"), |ui| {
-                ui.add(
-                    TextEdit::singleline(&mut self.new_name)
-                        .hint_text(language.text("Variant name")),
-                );
-                kind_picker(ui, language, &mut self.new_kind);
-                notation_picker(ui, language, &mut self.new_notation);
-                if ui.button(language.text("Create variant")).clicked() {
-                    let serial = (1..)
-                        .find(|number| {
-                            !project
-                                .diagram_variants
-                                .contains_key(&format!("diagram-{number}"))
-                        })
-                        .unwrap();
-                    let id = format!("diagram-{serial}");
-                    let name = if self.new_name.trim().is_empty() {
-                        format!("{} {serial}", language.text("Variant"))
-                    } else {
-                        self.new_name.trim().to_owned()
-                    };
-                    let mut variants = project.diagram_variants.clone();
-                    variants.insert(
-                        id.clone(),
-                        DiagramVariant {
-                            name: name.clone(),
-                            sheet: ProcessDiagram {
-                                kind: self.new_kind,
-                                notation: self.new_notation,
-                                ..Default::default()
-                            },
-                        },
-                    );
-                    edit.variants = Some(variants);
-                    self.new_name.clear();
-                    self.rename = name;
-                    self.active = Some(id);
-                    ui.close();
-                }
-            });
+            if ui.button(language.text("New variant…")).clicked() {
+                self.create_open = true;
+            }
             if let Some(id) = self.active.clone()
                 && let Some(variant) = project.diagram_variants.get(&id)
             {
@@ -122,6 +90,97 @@ impl Controls {
                 });
             }
         });
+        if self.create_open {
+            let dialog = eframe::egui::Modal::new(eframe::egui::Id::unique("new-fsa-variant"))
+                .show(ui.ctx(), |ui| {
+                    ui.heading(language.text("New variant…"));
+                    ui.add(
+                        TextEdit::singleline(&mut self.new_name)
+                            .hint_text(language.text("Variant name")),
+                    );
+                    ComboBox::from_id_salt("new-sheet-format")
+                        .selected_text(
+                            self.new_spds
+                                .map_or(language.text("Standard diagram"), |view| {
+                                    super::spds::label(view, language)
+                                }),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.new_spds,
+                                None,
+                                language.text("Standard diagram"),
+                            );
+                            for view in [SpdsView::Simplified, SpdsView::Expanded, SpdsView::Structural] {
+                                ui.selectable_value(
+                                    &mut self.new_spds,
+                                    Some(view),
+                                    super::spds::label(view, language),
+                                );
+                            }
+                        });
+                    if self.new_spds.is_none() {
+                        kind_picker(ui, language, &mut self.new_kind);
+                        notation_picker(ui, language, &mut self.new_notation);
+                    }
+                    if self.new_spds == Some(SpdsView::Structural) {
+                        structural_circuit_picker(ui, project, language, &mut self.new_circuit);
+                    }
+                    let ready = self.new_spds != Some(SpdsView::Structural)
+                        || self.new_circuit.as_ref().is_some_and(|id| project.automation_design.circuits.contains_key(id));
+                    if ui.add_enabled(ready, eframe::egui::Button::new(language.text("Create variant"))).clicked() {
+                        let serial = (1..)
+                            .find(|number| {
+                                !project
+                                    .diagram_variants
+                                    .contains_key(&format!("diagram-{number}"))
+                            })
+                            .unwrap();
+                        let id = format!("diagram-{serial}");
+                        let name = if self.new_name.trim().is_empty() {
+                            format!("{} {serial}", language.text("Variant"))
+                        } else {
+                            self.new_name.trim().to_owned()
+                        };
+                        let variant = if let Some(view) = self.new_spds {
+                            let variant = if view == SpdsView::Structural {
+                                project.new_structural_variant(&id, &name, self.new_circuit.as_deref().unwrap_or_default())
+                            } else {
+                                project.new_spds_variant(&id, &name, view)
+                            };
+                            match variant {
+                                Ok(variant) => variant,
+                                Err(error) => {
+                                    ui.label(error.to_string());
+                                    return;
+                                }
+                            }
+                        } else {
+                            DiagramVariant {
+                                name: name.clone(),
+                                sheet: ProcessDiagram {
+                                    kind: self.new_kind,
+                                    notation: self.new_notation,
+                                    ..Default::default()
+                                },
+                            }
+                        };
+                        let mut variants = project.diagram_variants.clone();
+                        variants.insert(id.clone(), variant);
+                        edit.variants = Some(variants);
+                        self.new_name.clear();
+                        self.rename = name;
+                        self.active = Some(id);
+                        self.create_open = false;
+                    }
+                    if ui.button(language.text("Cancel")).clicked() {
+                        self.create_open = false;
+                    }
+                });
+            if dialog.should_close() {
+                self.create_open = false;
+            }
+        }
         if self.active == previous {
             return false;
         }
@@ -239,6 +298,24 @@ impl Controls {
                     .apply_links(std::mem::take(&mut self.selected_links));
             }
         });
+    }
+}
+
+pub(super) fn structural_circuit_picker(ui: &mut Ui, project: &Project, language: Language, circuit: &mut Option<String>) {
+    let design = &project.automation_design;
+    let title = |id: &str| design.circuits.get(id).map_or_else(|| id.to_owned(),
+        |item| format!("{} · {}", item.number, item.name));
+    ComboBox::from_id_salt("structural-circuit")
+        .selected_text(circuit.as_deref().map_or_else(|| language.text("Choose circuit").to_owned(), title))
+        .show_ui(ui, |ui| {
+            let mut choices: Vec<_> = design.circuits.iter().collect();
+            choices.sort_by_key(|(_, entry)| entry.number);
+            for (id, _) in choices {
+                ui.selectable_value(circuit, Some(id.clone()), title(id));
+            }
+        });
+    if design.circuits.is_empty() {
+        ui.label(language.text("Create a circuit and add its instruments"));
     }
 }
 

@@ -1,6 +1,8 @@
 const revision = new URL(import.meta.url).search;
 const { loadEngine } = await import("./engine.js" + revision);
 const { renderTechnology } = await import("./technology-editor.js" + revision);
+const { statistic } = await import("./planning-inputs.js" + revision);
+const { routeViewEdit } = await import("./route-map.js" + revision);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -194,7 +196,8 @@ function drawGraph(graph, selected, selectStep, moveStep, fit) {
   return viewport;
 }
 
-export function mountRouteEditor({root, read, write, stand, scene, showLegacyTools, addMissing}) {
+export function mountRouteEditor({root, read, write, stand, scene, showLegacyTools, addMissing, download,
+  writeSynced = write, initializeEngine = loadEngine}) {
   let product = "";
   let tab;
   let technologyState = {};
@@ -221,17 +224,40 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
   let engine;
   let presets;
   let addingMissing = false;
+  let syncedScenario;
+  let syncError;
+  let projectSource;
 
   const refresh = async () => {
     const current = ++revision;
     if (!read().trim()) return;
     try {
-      engine ??= await loadEngine();
+      engine ??= await initializeEngine();
       if (current !== revision) return;
       const source = stand()?.project_json() ?? await scene();
       if (current !== revision) return;
+      projectSource = source;
       const json = read();
       const view = JSON.parse(engine.production_editor_state(json, product));
+      const system = view.scenario.technology?.system;
+      // Refresh property panels from committed state, including undo and calendar changes.
+      if (technologyState.draft) technologyState.draft = structuredClone(view.scenario.technology?.nodes.find(n=>n.id===technologyState.draft.id));
+      if (technologyState.operation?.id) technologyState.operation = structuredClone(system?.operations.find(o=>o.id===technologyState.operation.id));
+      const unresolved = view.legacy_material_mappings?.some(entry => entry.candidates.length !== 1);
+      if (technologyState.networkPage === "maps" && system && system.routes.length <= 1 && !unresolved && syncedScenario !== json) {
+        syncedScenario = json;
+        syncError = undefined;
+        try {
+          const synced = engine.production_editor_edit(json, JSON.stringify({kind:"technology", edit:{kind:"network", edit:routeViewEdit("sync")}}));
+          if (JSON.stringify(JSON.parse(synced)) !== JSON.stringify(JSON.parse(json))) {
+            syncedScenario = synced;
+            writeSynced(synced);
+            return;
+          }
+        } catch (error) {
+          syncError = "Не удалось синхронизировать маршруты: " + String(error);
+        }
+      }
       const equipmentRows = tab === "equipment" || tab === "operations"
         ? JSON.parse(engine.production_equipment_rows(json, source ?? undefined)) : [];
       product = view.product || "";
@@ -248,7 +274,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
 
   function update(action, success = "") {
     try {
-      const edited = engine.production_editor_edit(read(), JSON.stringify(action));
+      const edited = engine.production_editor_edit(read(), JSON.stringify(action), projectSource ?? undefined);
       if (action.kind === "technology" && ["add","paste"].includes(action.edit.kind)) {
         technologyState.physicalLink = undefined;
         technologyState.draft = JSON.parse(edited).technology.nodes.at(-1);
@@ -279,6 +305,16 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       return true;
     } catch (error) {
       message = String(error);
+      if (action.kind === "technology" && action.edit.kind === "network") {
+        const errors = new Map([
+          ["each source port has one outgoing arrow", "Выход заготовки уже занят. Добавьте выход в свойствах карточки."],
+          ["assembly needs all component arrows and one output", "У сборки может быть только одна выходная стрелка."],
+          ["each machining pair needs one input and at least one output", "Этот вход обработки уже занят. Добавьте пару портов в свойствах операции."],
+          ["technological route contains a cycle", "Эта стрелка замыкает цикл. Для повторной обработки добавьте отдельное посещение операции."],
+          ["specify a valid product and quantity on each arrow", "Проверьте код изделия и количество на стрелке (от 1 до 100 000)."],
+        ]);
+        message = errors.get(message) ?? message;
+      }
       const notice = root.querySelector(".route-feedback");
       messageError = true;
       if (notice) {
@@ -315,7 +351,8 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
     }
   }
 
-  function render({scenario, operations, graph, pairs, material_choices: materials, next_operation_id: nextOperationId}, project, equipmentRows, standNodes) {
+  function render({scenario, operations, graph, pairs, material_choices: materials, next_operation_id: nextOperationId,
+    legacy_material_mappings: legacyMappings, builtin_products: builtinProducts}, project, equipmentRows, standNodes) {
     const products = Object.keys(scenario.products);
     const productItem = scenario.products[product];
     const stages = scenario.stages.map(cell => [cell.id, cell.name?.trim() || cell.id]);
@@ -346,7 +383,10 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       control.hidden = !system && control.dataset.technologyPage !== "equipment";
       control.disabled = false;
       if (control.dataset.technologyPage === "catalog") {
-        control.setAttribute("aria-pressed", String(Boolean(technologyState.libraryOpen)));
+        const readOnly = technologyState.networkPage === "maps" && (scenario.technology?.system?.routes.length > 1 ||
+          Boolean(syncError) || legacyMappings?.some(entry => entry.candidates.length !== 1));
+        control.disabled = readOnly;
+        control.setAttribute("aria-pressed", String(!readOnly && Boolean(technologyState.libraryOpen)));
         continue;
       }
       const current = tab === "technology" && (technologyState.networkPage ?? "equipment") === control.dataset.technologyPage;
@@ -361,9 +401,17 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       }
       presets ??= JSON.parse(engine.production_stand_presets());
       renderTechnology({block, graph:scenario.technology, stand:standNodes, state:technologyState, passages,
+        start: project?.production_model ? undefined : update,
         presets, calendarStart: scenario.planning_origin ?? project?.production?.start ?? "2026-01-05T08:00:00", sceneParts: project?.parts ?? [], materialize, canMaterialize: Boolean(project) && !addingMissing
           && !Boolean(stand() && JSON.parse(stand().status()).running),
-        apply: edit => update({kind:"technology",edit}), refresh, element, button, row, field, input, select, form});
+        apply: edit => update({kind:"technology",edit}), refresh, element, button, row, field, input, select, form,
+        products:{...builtinProducts, ...scenario.products, ...project?.products}, outputPlan:scenario.output_plan, syncError, legacyMappings,
+        previewDelete: step => JSON.parse(engine.production_route_delete_impact(read(), step)),
+        migration: download && {
+          preview: bytes => JSON.parse(engine.preview_route_migration(bytes)),
+          apply: (bytes, sha256) => engine.apply_route_migration(bytes, sha256),
+          download: (bytes, name) => download(bytes, name, "application/octet-stream"),
+        }});
     }
 
     if (tab === "route") {
@@ -453,11 +501,13 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
             refresh();
           }));
         }
-        fields.append(button(insert ? "Добавить шаг" : "Сохранить шаг", () => {
+        const saveStep = () => {
           const [stage, operation] = JSON.parse(place.value);
           update({kind: insert ? "insert_step" : "step", product: branch, ...(insert ? {before: index} : {index}),
             stage, operation, consume_bom: consume.checked});
-        }, Boolean(choices.length)));
+        };
+        if(insert)fields.append(button("Добавить шаг",saveStep,Boolean(choices.length)));
+        else if(choices.length)fields.addEventListener("change",saveStep);
         if (!insert) {
           fields.append(
             button("Переместить раньше", () => update({kind: "move_step", product: branch, index, to: index - 1}), index > 0),
@@ -484,7 +534,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       const output = materialField("Тип результата", operation.output);
       const assembly = materialField("Тип результата", operation.kind === "assembly" ? operation.output : "", true);
       const saveAndAssign = catalogFromEquipment && !selectedOperation;
-      const save = button(saveAndAssign ? "Сохранить и назначить" : "Сохранить операцию", () => {
+      const save = button(saveAndAssign ? "Создать и назначить" : "Создать операцию", () => {
         const assembling = kind.value === "assembly", result = assembling ? assembly : output;
         const id = selectedOperation || nextOperationId;
         if (update({kind: saveAndAssign ? "save_and_assign" : "save_operation", id,
@@ -538,6 +588,10 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
         element("p", "В каталог входят операции, уже используемые на оборудовании.", "route-hint"),
         row(field("Название", name), field("Тип операции", kind)), description, row(source.wrapper, output.wrapper, assembly.wrapper),
         row(field("Длительность, мс или формула", duration), field("Вероятность брака или формула", scrap)), save);
+      if(selectedOperation){
+        save.remove();
+        operationForm.addEventListener("change",e=>{if(e.target!==chooser)save.click();});
+      }
       operationForm.classList.add("operation-form");
       if (catalogFromEquipment) block.append(button("К оборудованию", () => {
         catalogFromEquipment = false;
@@ -590,7 +644,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       const accumulator = select(linkedPart, accumulatorChoices);
       const comparison = element("small", "", "route-hint");
       comparison.setAttribute("role", "status");
-      const saveCell = button(editCell ? "Сохранить ячейку" : "Создать ячейку", () => {
+      const saveCell = button("Создать ячейку", () => {
         update({kind: "save_stage", id: editCell?.id ?? null, name: cellName.value.trim(),
           capacity: capacity.valueAsNumber,
           accumulator: {part: accumulator.value || null}}, "Ячейка сохранена.");
@@ -629,7 +683,8 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       cellEditor.append(element("summary", "Производственные ячейки"),
         row(field("Ячейка", cellChoice), field("Название ячейки", cellName), field("Ёмкость выходного буфера, шт.", capacity)),
         row(field("Накопитель на стенде", accumulator), comparison),
-        row(saveCell));
+        ...(editCell?[]:[row(saveCell)]));
+      if(editCell)for(const box of [cellName,capacity,accumulator])box.addEventListener("change",()=>saveCell.click());
       block.append(row(placement, cellEditor));
       const board = element("div", "", "technology-board");
       const list = form(element("strong", "Оборудование")), card = form();
@@ -748,10 +803,21 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
         if (assignmentOperation) {
           const duration = input(existing?.duration_ms ?? ""), scrap = input(existing?.scrap_probability ?? "");
           const valid = Boolean(stage && operations[assignmentOperation] && compatible(chosen, assignmentOperation));
+          const submitAssignment=()=>assign(chosen, assignmentOperation, stage, numericOrFormula(duration), numericOrFormula(scrap));
+          if(existing && valid)for(const box of [duration,scrap])box.addEventListener("change",submitAssignment);
+          const ownField = (name, box, metric, property) => {
+            const control = field(name, box);
+            const value = existing?.[property] ?? operations[assignmentOperation]?.[property] ?? 0;
+            if (!existing || typeof value !== "number" || (metric==="duration" && existing.observation)) return control;
+            const target = {field:metric,node:node.id,operation:assignmentOperation};
+            const configured = scenario.random_inputs?.some(r => r.target.field===metric &&
+              r.target.node===node.id && r.target.operation===assignmentOperation);
+            return statistic(control,target,configured);
+          };
           card.append(element("strong", operations[assignmentOperation]?.name ?? assignmentOperation),
-            row(field("Своя длительность, мс", duration), field("Своя вероятность брака", scrap)),
-            button(existing ? "Сохранить назначение" : "Назначить для DES", () =>
-              assign(chosen, assignmentOperation, stage, numericOrFormula(duration), numericOrFormula(scrap)), valid));
+            row(ownField("Своя длительность, мс", duration, "duration","duration_ms"),
+              ownField("Своя вероятность брака", scrap, "scrap","scrap_probability")),
+            ...(existing?[]:[button("Назначить для DES",submitAssignment,valid)]));
           if (chosen.on_stand) {
             const active = project?.active_operations?.[equipment];
             if (active) card.append(element("small", "Активный рецепт · " + (operations[active]?.name ?? active)));
@@ -767,10 +833,16 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
       graphScroll = previousGraph.dataset.product === product
         ? [previousGraph.scrollLeft, previousGraph.scrollTop] : [0, 0];
     }
-    const wireHadFocus = document.activeElement?.matches(".transfer-hit") && root.contains(document.activeElement);
+    const focused = document.activeElement;
+    const wireHadFocus = root.contains(focused) && focused.matches(".transfer-hit");
+    const copyHadFocus = focused?.id === "copy-route-card";
+    const cardHadFocus = focused?.matches(".route-card > .technology-node-title") && root.contains(focused);
+    if (!block.querySelector(".route-map-canvas")) technologyState.routeMapCamera = undefined;
     root.replaceChildren(block);
     block.querySelector(".technology-diagram")?.dispatchEvent(new Event("graph-mounted"));
     if (wireHadFocus) block.querySelector('.transfer-hit[aria-pressed="true"]')?.focus({preventScroll:true});
+    if (copyHadFocus) block.querySelector("#copy-route-card")?.focus({preventScroll:true});
+    if (cardHadFocus) block.querySelector(".route-card-active > .technology-node-title")?.focus({preventScroll:true});
     block.querySelector(".route-viewport")?.scrollTo(...(graphFit ? [0, 0] : graphScroll));
     if (returnToStep) {
       const node = [...block.querySelectorAll("[data-step]")].find(el => el.dataset.step === JSON.stringify(returnToStep));
@@ -785,6 +857,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
 
   function restoreGraph() {
     graphSelection = routeReturn = undefined;
+    syncedScenario = syncError = undefined;
     technologyState = {networkPage: technologyState.networkPage,clipboard:technologyState.clipboard,hideProperties:technologyState.hideProperties,libraryOpen:technologyState.libraryOpen};
     cellEdit = "";
     message = "";
@@ -801,7 +874,7 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
     },
     selectTransfer(route, link) {
       tab = "technology";
-      Object.assign(technologyState,{route,link,networkPage:"maps",step:undefined,logicalOutput:undefined,capacityAfter:undefined});
+      Object.assign(technologyState,{route,link,networkPage:"maps",routeSetup:false,step:undefined,card:undefined,logicalOutput:undefined,capacityAfter:undefined});
       refresh();
     },
     selectNode(node) {
@@ -815,18 +888,25 @@ export function mountRouteEditor({root, read, write, stand, scene, showLegacyToo
   }, selectTechnologyPage(page) {
     if (page === "properties") technologyState.hideProperties = !technologyState.hideProperties;
     else if (page === "catalog") technologyState.libraryOpen = !technologyState.libraryOpen;
-    else technologyState.networkPage = page;
+    else {
+      technologyState.routeSetup = undefined;
+      if (page === "maps" && technologyState.networkPage !== page) syncedScenario = undefined;
+      technologyState.networkPage = page;
+    }
     tab = "technology";
     routeReturn = assignmentRemoval = undefined;
     message = "";
     refresh();
-  }, reset() {
+  }, captureStart() {
+    const {startDismissed, standSelection} = technologyState;
+    return {startDismissed, standSelection};
+  }, reset(start) {
     product = "";
     restoreGraph();
     graphScroll = [0, 0];
     cellsOpen = false;
     tab = undefined;
-    technologyState = {};
+    technologyState = {...start};
     equipment = stage = assignmentOperation = equipmentSearch = "";
     equipmentGroup = routeReturn = assignmentRemoval = undefined;
     catalogFromEquipment = false;

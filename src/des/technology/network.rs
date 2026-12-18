@@ -6,10 +6,17 @@ use serde::{Deserialize, Serialize};
 use super::{FULL, Kind, Recipe, Technology};
 use crate::des::{MAX_TIME, identifier};
 
+#[path = "route_view.rs"]
+mod route_view;
 #[path = "simulation.rs"]
 mod simulation;
+pub use route_view::RouteViewEdit;
 pub(crate) const MAX_ROUTE_RELEASES: usize = 10_000;
+/// Cards one technological route may hold. The editor plans an import against it.
+pub(crate) const MAX_ROUTE_STEPS: usize = 64;
+pub(crate) const MAX_ROUTE_LINKS: usize = 256;
 pub(super) use self::simulation::run;
+pub(super) use self::simulation::run_controlled;
 #[cfg(any(feature = "studio", feature = "web", test))]
 pub(crate) use self::simulation::run_prepared;
 
@@ -29,7 +36,7 @@ pub struct Assignment {
 }
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum Target {
     Source(String),
@@ -326,6 +333,8 @@ pub struct System {
     pub routes: Vec<Route>,
     pub exclusions: Vec<Path>,
     pub capacities: Vec<Capacity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_view: Option<route_view::RouteView>,
 }
 
 #[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
@@ -333,6 +342,9 @@ pub struct System {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Edit {
     Enable,
+    RouteView {
+        edit: RouteViewEdit,
+    },
     SaveOperation {
         operation: Operation,
     },
@@ -386,6 +398,7 @@ impl System {
                 path.route != route.id || route.links.iter().any(|link| link.id == path.link)
             });
         }
+        self.view_remove_equipment(id);
     }
 
     pub fn operation(&self, id: &str) -> Option<&Operation> {
@@ -395,6 +408,7 @@ impl System {
     pub fn edit(&mut self, edit: Edit, nodes: &[super::Node]) -> Result<()> {
         match edit {
             Edit::Enable => {}
+            Edit::RouteView { .. } => anyhow::bail!("route view edits require a technology graph"),
             Edit::SaveOperation { operation } => {
                 let recipe = &operation.recipe;
                 ensure!(
@@ -442,11 +456,19 @@ impl System {
                 }
             }
             Edit::SaveRoute { route } => {
+                if self.route_view.is_some() {
+                    return self.save_view_route(route, nodes);
+                }
+                let existing = self.routes.iter().position(|map| map.id == route.id);
+                ensure!(
+                    existing.is_some() || self.routes.is_empty(),
+                    "a second route cannot be created"
+                );
                 self.check_route(&route, nodes, false)?;
                 self.exclusions.retain(|path| {
                     path.route != route.id || route.links.iter().any(|link| link.id == path.link)
                 });
-                if let Some(index) = self.routes.iter().position(|map| map.id == route.id) {
+                if let Some(index) = existing {
                     self.routes[index] = route;
                 } else {
                     self.routes.push(route);
@@ -502,7 +524,12 @@ impl System {
         }
     }
 
-    fn check_route(&self, route: &Route, nodes: &[super::Node], complete: bool) -> Result<()> {
+    pub(super) fn check_route(
+        &self,
+        route: &Route,
+        nodes: &[super::Node],
+        complete: bool,
+    ) -> Result<()> {
         ensure!(
             identifier(&route.id)
                 && !route.name.trim().is_empty()
@@ -514,7 +541,7 @@ impl System {
             "invalid route name or release schedule"
         );
         ensure!(
-            route.steps.len() <= 64 && route.links.len() <= 256,
+            route.steps.len() <= MAX_ROUTE_STEPS && route.links.len() <= MAX_ROUTE_LINKS,
             "route is too large"
         );
         let mut steps = BTreeMap::new();
@@ -564,7 +591,7 @@ impl System {
             ensure!(
                 identifier(&link.id)
                     && links.insert(&link.id)
-                    && identifier(&link.product)
+                    && crate::des::product_code(&link.product)
                     && (1..=100_000).contains(&link.quantity),
                 "specify a valid product and quantity on each arrow"
             );
@@ -704,6 +731,30 @@ impl System {
         Ok(output)
     }
 
+    /// Shared by DES dispatch and calendar availability. Exclusions apply to
+    /// complete equipment paths, including intermediate buffers.
+    pub(crate) fn equipment_paths<'a>(
+        &self,
+        graph: &Technology,
+        route: &'a Route,
+    ) -> Result<Compiled<'a>> {
+        let mut by_link = BTreeMap::<String, Vec<Vec<String>>>::new();
+        for passage in self.passages(graph, route)? {
+            if !passage.excluded {
+                by_link
+                    .entry(passage.path.link)
+                    .or_default()
+                    .push(passage.path.equipment);
+            }
+        }
+        let variants = route
+            .links
+            .iter()
+            .map(|link| by_link.remove(&link.id).unwrap_or_default())
+            .collect();
+        Ok(Compiled { route, variants })
+    }
+
     pub(crate) fn compile<'a>(&'a self, graph: &Technology) -> Result<Vec<Compiled<'a>>> {
         ensure!(!self.routes.is_empty(), "create a technological route");
         let mut operation_ids = BTreeSet::new();
@@ -739,23 +790,15 @@ impl System {
                 "too many route releases"
             );
             self.check_route(route, &graph.nodes, true)?;
-            let passages = self.passages(graph, route)?;
-            let mut variants = Vec::new();
-            for link in &route.links {
-                let options: Vec<_> = passages
-                    .iter()
-                    .filter(|option| !option.excluded && option.path.link == link.id)
-                    .map(|option| option.path.equipment.clone())
-                    .collect();
+            let item = self.equipment_paths(graph, route)?;
+            for (link, options) in route.links.iter().zip(&item.variants) {
                 ensure!(
                     !options.is_empty(),
                     "route {} has no allowed equipment path for {}",
                     route.name,
                     link.product
                 );
-                variants.push(options);
             }
-            let item = Compiled { route, variants };
             item.plan(|_, _| (0, 0))?;
             compiled.push(item);
         }
@@ -782,6 +825,21 @@ impl Compiled<'_> {
         allowed: impl Fn(usize, &[String]) -> bool,
         score: impl Fn(&MaterialLink, &[String]) -> (usize, u128),
     ) -> Result<Vec<Vec<String>>> {
+        self.try_plan_allowed(allowed, score)?.with_context(|| {
+            format!(
+                "no consistent equipment combination for route {}",
+                self.route.name
+            )
+        })
+    }
+
+    // Absence of a path is a normal temporary condition during maintenance.
+    // Keep search-limit errors distinct from an actual outage.
+    pub(crate) fn try_plan_allowed(
+        &self,
+        allowed: impl Fn(usize, &[String]) -> bool,
+        score: impl Fn(&MaterialLink, &[String]) -> (usize, u128),
+    ) -> Result<Option<Vec<Vec<String>>>> {
         fn choose(
             compiled: &Compiled<'_>,
             order: &[usize],
@@ -847,25 +905,20 @@ impl Compiled<'_> {
         let mut order: Vec<_> = (0..sorted.len()).collect();
         order.sort_by_key(|&i| sorted[i].len());
         let mut paths = vec![Vec::new(); sorted.len()];
-        ensure!(
-            choose(
-                self,
-                &order,
-                &sorted,
-                &mut BTreeMap::new(),
-                &mut paths,
-                0,
-                &mut 0
-            )?,
-            "no consistent equipment combination for route {}",
-            self.route.name
-        );
-        Ok(paths)
+        let found = choose(
+            self,
+            &order,
+            &sorted,
+            &mut BTreeMap::new(),
+            &mut paths,
+            0,
+            &mut 0,
+        )?;
+        Ok(found.then_some(paths))
     }
 }
 
 impl Route {
-    #[cfg(feature = "studio")]
     pub fn new(id: String, name: String) -> Self {
         Self {
             id,

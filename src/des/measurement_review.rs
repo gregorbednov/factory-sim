@@ -17,6 +17,7 @@ pub struct Target {
 
 #[derive(Default, Serialize)]
 pub struct Machine {
+    pub setup: bool,
     pub physical: String,
     pub name: String,
     pub completed: usize,
@@ -120,9 +121,28 @@ pub fn review(s: &Scenario, source: &ObservationFile) -> Review {
             }
         }
     }
-    let mut machines = BTreeMap::<&str, Machine>::new();
+    if let Some(graph) = &s.technology
+        && graph.system.is_some()
+        && source.replications.iter().flat_map(|r| &r.samples).any(|s| s.setup)
+    {
+        use super::technology::{Kind, workforce::SetupMode};
+        for n in graph.nodes.iter().filter(|n| matches!(n.kind, Kind::Machine | Kind::Assembly)) {
+            let norm = n.work.as_ref().filter(|w| w.setup != SetupMode::None).map(|w| w.mean_setup_ms());
+            targets.push(Target {
+                node: n.id.clone(),
+                operation: String::new(),
+                stand: n.stand_id().map(str::to_owned),
+                label: format!("{} · переналадка", n.name),
+                current: norm.map_or_else(|| "Без переналадки".into(), |v| format!("{v} мс")),
+                norm_ms: norm.map(|v| v as f64),
+                formula: false,
+            });
+        }
+    }
+    let mut machines = BTreeMap::<(&str, bool), Machine>::new();
     for sample in source.replications.iter().flat_map(|r| &r.samples) {
-        let row = machines.entry(&sample.node).or_insert_with(|| Machine {
+        let row = machines.entry((&sample.node, sample.setup)).or_insert_with(|| Machine {
+            setup: sample.setup,
             physical: sample.node.clone(),
             name: source
                 .equipment_names
@@ -143,10 +163,13 @@ pub fn review(s: &Scenario, source: &ObservationFile) -> Review {
         }
     }
     for row in machines.values_mut() {
+        if row.setup {
+            row.name.push_str(" · переналадка");
+        }
         let mut matches = targets
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.stand.as_deref() == Some(row.physical.as_str()));
+            .filter(|(_, t)| t.operation.is_empty() == row.setup && t.stand.as_deref() == Some(row.physical.as_str()));
         if let Some((index, _)) = matches.next()
             && matches.next().is_none()
             && row.completed > 0
@@ -166,6 +189,10 @@ pub fn review(s: &Scenario, source: &ObservationFile) -> Review {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct TravelTarget {
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub manual: bool,
     pub from: String,
     pub to: String,
     pub product: String,
@@ -194,6 +221,8 @@ pub fn travel_targets(s: &Scenario) -> Vec<TravelTarget> {
         result
             .entry((from.to_owned(), to.to_owned(), product.to_owned()))
             .or_insert_with(|| TravelTarget {
+                duration_unit: delay.map(|d| d.duration_unit.clone()).unwrap_or_default(),
+                manual: delay.is_some_and(|d| d.evidence.is_none() && d.measurement.is_none()),
                 from: from.into(),
                 to: to.into(),
                 product: product.into(),
@@ -265,6 +294,7 @@ pub fn set_travel_norm(
     product: &str,
     ms: u64,
     measurement: Option<crate::experiment::TravelTime>,
+    duration_unit: String,
 ) -> Result<()> {
     ensure!(
         ms <= super::MAX_TIME
@@ -289,6 +319,7 @@ pub fn set_travel_norm(
     }
     delays.retain(|d| d.from_node != from || d.to_node != to || d.product != product);
     delays.push(super::HandoffDelay {
+        duration_unit,
         from_node: from.into(),
         to_node: to.into(),
         product: product.into(),
@@ -296,6 +327,7 @@ pub fn set_travel_norm(
         evidence: None,
         measurement,
     });
+    super::planning::sync(s);
     Ok(())
 }
 
